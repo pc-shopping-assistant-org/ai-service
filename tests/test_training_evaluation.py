@@ -206,3 +206,174 @@ def test_cli_export_and_captured_response_report(tmp_path, monkeypatch, capsys):
     assert report["validated"] == report["total"] == 1
     assert report["dependency_lock_hash"] and report["responses_hash"]
     assert report["run"]["model_id"] == "scripted-test"
+
+
+def test_sft_jsonl_behavioral_evaluation_and_compare_compatibility(
+    tmp_path, monkeypatch
+):
+    from ai_service.training.compare import compare_reports
+    from ai_service.training.evaluation import main as evaluate_main
+    from ai_service.training.qwen_data import load_sft_jsonl_file
+
+    sft_dir = tmp_path / "merged_sft"
+    sft_dir.mkdir()
+    test_rows = [
+        {
+            "messages": [
+                {"role": "system", "content": 'ctx {"saved_build": {"parts": []}}'},
+                {
+                    "role": "user",
+                    "content": "Đổi GPU đi, không lấy MSI, nguồn tối thiểu 650W",
+                },
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call_1",
+                            "type": "function",
+                            "function": {
+                                "name": "propose_requirements",
+                                "arguments": json.dumps(
+                                    {
+                                        "items": [
+                                            {
+                                                "subject": "GPU",
+                                                "predicate": "brand",
+                                                "operator": "NEQ",
+                                                "value": "MSI",
+                                                "quote": "không lấy MSI",
+                                            },
+                                            {
+                                                "subject": "PSU",
+                                                "predicate": "wattage",
+                                                "operator": "GTE",
+                                                "value": 650,
+                                                "unit": "W",
+                                                "quote": "nguồn tối thiểu 650W",
+                                            },
+                                        ]
+                                    },
+                                    ensure_ascii=False,
+                                ),
+                            },
+                        }
+                    ],
+                },
+            ],
+            "tools": [
+                {"type": "function", "function": {"name": "propose_requirements"}},
+                {"type": "function", "function": {"name": "search_catalog"}},
+            ],
+        },
+        {
+            "messages": [
+                {"role": "system", "content": "ctx"},
+                {"role": "user", "content": "Xin chào"},
+                {"role": "assistant", "content": "Chào bạn!"},
+            ],
+            "tools": [
+                {"type": "function", "function": {"name": "propose_requirements"}},
+            ],
+        },
+    ]
+    test_file = sft_dir / "test.jsonl"
+    test_file.write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False) for r in test_rows) + "\n"
+    )
+    examples = load_sft_jsonl_file(test_file, split="test")
+
+    # Baseline fails sample 1 (wrong operator EQ instead of NEQ), passes sample 2.
+    baseline_preds = [
+        {
+            "sample_id": examples[0]["sample_id"],
+            "request_hash": examples[0]["request_hash"],
+            "response": {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "p1",
+                        "type": "function",
+                        "function": {
+                            "name": "propose_requirements",
+                            "arguments": json.dumps(
+                                {
+                                    "items": [
+                                        {
+                                            "subject": "GPU",
+                                            "predicate": "brand",
+                                            "operator": "EQ",
+                                            "value": "MSI",
+                                            "quote": "không lấy MSI",
+                                        }
+                                    ]
+                                },
+                                ensure_ascii=False,
+                            ),
+                        },
+                    }
+                ],
+            },
+        },
+        {
+            "sample_id": examples[1]["sample_id"],
+            "request_hash": examples[1]["request_hash"],
+            "response": examples[1]["target"],
+        },
+    ]
+    # Adapted model passes both samples (including NEQ + 650W quote_span check).
+    adapted_preds = [
+        {
+            "sample_id": ex["sample_id"],
+            "request_hash": ex["request_hash"],
+            "response": ex["target"],
+        }
+        for ex in examples
+    ]
+
+    base_run = tmp_path / "base_run.json"
+    base_run.write_text(run_config().model_dump_json())
+    adapted_run = tmp_path / "adapted_run.json"
+    adapted_run.write_text(
+        run_config().model_copy(update={"adapter_revision": "lora-v1"}).model_dump_json()
+    )
+    base_preds_path = tmp_path / "base_preds.jsonl"
+    base_preds_path.write_text("\n".join(json.dumps(p) for p in baseline_preds) + "\n")
+    adapted_preds_path = tmp_path / "adapted_preds.jsonl"
+    adapted_preds_path.write_text(
+        "\n".join(json.dumps(p) for p in adapted_preds) + "\n"
+    )
+    base_out = tmp_path / "base_report.json"
+    adapted_out = tmp_path / "adapted_report.json"
+
+    for preds_path, cfg_path, out_path in (
+        (base_preds_path, base_run, base_out),
+        (adapted_preds_path, adapted_run, adapted_out),
+    ):
+        monkeypatch.setattr(
+            "sys.argv",
+            [
+                "evaluate",
+                str(sft_dir),
+                "--split",
+                "test",
+                "--responses",
+                str(preds_path),
+                "--run-config",
+                str(cfg_path),
+                "--output",
+                str(out_path),
+            ],
+        )
+        evaluate_main()
+
+    before = json.loads(base_out.read_text())
+    after = json.loads(adapted_out.read_text())
+    assert before["validated"] == 1 and before["propose_keys_matched"] == 0
+    assert before["cases"][0]["error"] == "PROPOSE_KEYS_MISMATCH"
+    assert after["validated"] == 2 and after["propose_keys_matched"] == 1
+    assert after["saved_build_validated"] == 1 and after["saved_build_total"] == 1
+
+    diff = compare_reports(before, after)
+    assert diff["validated_delta"] == 1

@@ -5,7 +5,8 @@ Hướng dẫn chuẩn: [Qwen baseline → SFT/QLoRA → evaluate → serving](.
 
 | Asset | Vai trò |
 | --- | --- |
-| qwen3-8b.json | Pinned model revision, batch/context/LoRA/decoding config |
+| qwen3-8b.json | Pinned model revision, QLoRA 4-bit batch/context/LoRA/decoding config |
+| qwen3-8b-a100-bf16.json | BF16 LoRA (`load_in_4bit: false`, `adamw_torch_fused`) cho A100 80GB / H100 (không lệch lượng tử hóa; có thể đổi `attn_implementation` sang `"flash_attention_2"` khi cài `flash-attn`) |
 | serving-requirements.txt | vLLM pin cho môi trường serving riêng |
 | pilot-v1/ | 51 authored DRAFT labels, snapshots và manifest; chưa được duyệt |
 | artifacts/ | Local outputs được git-ignore; không có sẵn trained weights |
@@ -17,6 +18,8 @@ hỗ trợ cả thư mục dataset đã duyệt (`manifest.json`) lẫn thư m�
 (`train.jsonl` + `val.jsonl` / `validation.jsonl`, ví dụ `training_workspace_2/data/merged_sft`),
 tự áp dụng `MaskedLossSFTTrainer` (tiết kiệm VRAM), `paged_adamw_8bit`, cosine warmup, và tự
 chuẩn hóa double prefix PEFT trong `adapter_model.safetensors`.
+`python -m ai_service.training.evaluation <sft_dir> --split test --responses <preds.jsonl> --run-config <run.json> --output <report.json>`
+chấm hành vi trực tiếp trên `test.jsonl` (wire contract, `quote_span`, đúng tên tool, đúng `(subject, predicate, operator)` và tập `saved_build`), tương thích với `python -m ai_service.training.compare`.
 
 Canonical exporter không xuất test targets thành SFT. Qwen preprocessing giữ
 native chat template, schema context và loss ở completion cuối; không silently

@@ -171,18 +171,18 @@ def train(directory: Path, output: Path, config: QwenConfig) -> dict[str, Any]:
         "gpu": torch.cuda.get_device_name(0),
     }
     write_json(output / "run.json", run)
-    quantization = transformers.BitsAndBytesConfig(
-        load_in_4bit=True,
-        bnb_4bit_quant_type="nf4",
-        bnb_4bit_use_double_quant=True,
-        bnb_4bit_compute_dtype=dtype,
-    )
     model_kwargs: dict[str, Any] = {
         "revision": config.model_revision,
-        "quantization_config": quantization,
         "device_map": {"": 0},
         "dtype": dtype,
     }
+    if config.load_in_4bit:
+        model_kwargs["quantization_config"] = transformers.BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_use_double_quant=True,
+            bnb_4bit_compute_dtype=dtype,
+        )
     if config.attn_implementation is not None:
         model_kwargs["attn_implementation"] = config.attn_implementation
     model = transformers.AutoModelForCausalLM.from_pretrained(
@@ -190,9 +190,12 @@ def train(directory: Path, output: Path, config: QwenConfig) -> dict[str, Any]:
         **model_kwargs,
     )
     model.config.use_cache = False
-    model = peft.prepare_model_for_kbit_training(
-        model, gradient_checkpointing_kwargs={"use_reentrant": False}
-    )
+    if config.load_in_4bit:
+        model = peft.prepare_model_for_kbit_training(
+            model, gradient_checkpointing_kwargs={"use_reentrant": False}
+        )
+    elif hasattr(model, "enable_input_require_grads"):
+        model.enable_input_require_grads()
     model = peft.get_peft_model(
         model,
         peft.LoraConfig(

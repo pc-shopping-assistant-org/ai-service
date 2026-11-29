@@ -20,6 +20,7 @@ class QwenConfig(Contract):
     learning_rate: float = Field(default=1e-4, gt=0, allow_inf_nan=False)
     lr_scheduler_type: str = Field(default="cosine", min_length=1)
     warmup_ratio: float = Field(default=0.05, ge=0, lt=1, allow_inf_nan=False)
+    load_in_4bit: bool = True
     optim: str = Field(default="paged_adamw_8bit", min_length=1)
     attn_implementation: str | None = "sdpa"
     pad_to_multiple_of: int | None = Field(default=8, ge=1)

@@ -111,6 +111,10 @@ def test_unreviewed_dataset_fails_before_loading_gpu_libraries(tmp_path):
 def test_checked_in_qwen_config_is_readable():
     path = Path(__file__).parents[1] / "training" / "qwen3-8b.json"
     assert QwenConfig.model_validate_json(path.read_bytes()).model_id == "Qwen/Qwen3-8B"
+    bf16_path = Path(__file__).parents[1] / "training" / "qwen3-8b-a100-bf16.json"
+    bf16_cfg = QwenConfig.model_validate_json(bf16_path.read_bytes())
+    assert bf16_cfg.load_in_4bit is False
+    assert bf16_cfg.optim == "adamw_torch_fused"
 
 
 def test_completed_tool_history_is_context_not_training_target():
@@ -354,3 +358,89 @@ def test_train_accepts_preexported_sft_jsonl_directory_and_normalizes_peft_prefi
     (bad_dir / "val.jsonl").write_text(json.dumps(val_row) + "\n")
     with pytest.raises(ValueError, match="INVALID_SFT_JSONL_ROW"):
         load_sft_jsonl_splits(bad_dir)
+
+
+def test_bf16_lora_mode_skips_4bit_quantization_and_enables_input_grads(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace as NS
+
+    import ai_service.training.train as module
+
+    sft_dir = tmp_path / "sft"
+    sft_dir.mkdir()
+    row = {
+        "messages": [
+            {"role": "user", "content": "Hi"},
+            {"role": "assistant", "content": "Hello!"},
+        ]
+    }
+    (sft_dir / "train.jsonl").write_text(json.dumps(row) + "\n")
+    (sft_dir / "val.jsonl").write_text(json.dumps(row) + "\n")
+
+    called = {"kbit": False, "input_grads": False, "model_kwargs": None}
+
+    class SavedTokenizer(Tokenizer):
+        def save_pretrained(self, path):
+            (path / "tokenizer_config.json").write_text("{}")
+
+    class FakeTrainer:
+        def __init__(self, **kwargs):
+            pass
+
+        def train(self):
+            return NS(metrics={"train_loss": 0.1})
+
+        def save_model(self, path):
+            target = Path(path)
+            target.mkdir()
+            (target / "adapter_config.json").write_text("{}")
+
+    def fake_from_pretrained(model_id, **kwargs):
+        called["model_kwargs"] = kwargs
+        return NS(
+            config=NS(use_cache=True),
+            enable_input_require_grads=lambda: called.__setitem__("input_grads", True),
+        )
+
+    modules = {
+        "torch": NS(
+            cuda=NS(
+                is_available=lambda: True,
+                is_bf16_supported=lambda: True,
+                get_device_name=lambda device: "A100-80GB",
+            ),
+            bfloat16="bf16",
+            float16="fp16",
+        ),
+        "transformers": NS(
+            set_seed=lambda seed: None,
+            AutoTokenizer=NS(from_pretrained=lambda *a, **kw: SavedTokenizer()),
+            AutoModelForCausalLM=NS(from_pretrained=fake_from_pretrained),
+            BitsAndBytesConfig=lambda **kw: (_ for _ in ()).throw(
+                AssertionError("BitsAndBytesConfig must not be used in BF16 mode")
+            ),
+            DataCollatorForSeq2Seq=lambda *a, **kw: NS(**kw),
+        ),
+        "datasets": NS(Dataset=NS(from_list=lambda rows: rows)),
+        "peft": NS(
+            prepare_model_for_kbit_training=lambda model, **kw: called.__setitem__(
+                "kbit", True
+            ),
+            get_peft_model=lambda model, config: model,
+            LoraConfig=lambda **kw: NS(**kw),
+        ),
+        "trl": NS(SFTConfig=lambda **kw: NS(**kw), SFTTrainer=FakeTrainer),
+    }
+    monkeypatch.setattr(module, "import_module", modules.__getitem__)
+    cfg = QwenConfig(
+        load_in_4bit=False,
+        optim="adamw_torch_fused",
+        attn_implementation="flash_attention_2",
+    )
+    manifest = module.train(sft_dir, tmp_path / "bf16_out", cfg)
+    assert called["kbit"] is False
+    assert called["input_grads"] is True
+    assert "quantization_config" not in called["model_kwargs"]
+    assert called["model_kwargs"]["attn_implementation"] == "flash_attention_2"
+    assert manifest["config"]["load_in_4bit"] is False
