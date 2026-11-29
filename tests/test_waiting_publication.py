@@ -61,6 +61,11 @@ async def test_new_pending_artifact_preserves_snapshot_and_does_not_complete_tas
     )
     assert (prepared.pending_resolution is not None) == unresolved
     assert (prepared.pending_proposal is not None) != unresolved
+    if unresolved:
+        assert "RAM 32" in prepared.assistant_message
+        assert "32 GB" in prepared.assistant_message
+    else:
+        assert "state" not in prepared.assistant_message.casefold()
 
 
 @pytest.mark.asyncio
@@ -197,6 +202,7 @@ async def test_waiting_continuation_is_rederived_from_accepted_artifact_and_stor
     assert prepared.pending_proposal.target_revision == 2
     assert prepared.snapshot.requirement_state == canonical
     assert prepared.task_outcomes[0].status == "UNRESOLVED"
+    assert "state" not in prepared.assistant_message.casefold()
     with pytest.raises(ValueError):
         prepare_waiting_publication(
             terminal,

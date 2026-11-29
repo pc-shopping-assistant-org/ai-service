@@ -448,7 +448,7 @@ def build_loop_nodes(
                     return wait_for_build_input(
                         state,
                         AskClarificationAction(
-                            question="Cần xác định rõ sản phẩm hoặc cấu hình để hoàn thành yêu cầu.",
+                            question="Bạn chọn giúp mình đúng sản phẩm hoặc cấu hình muốn hỏi ở bên dưới để mình tư vấn chính xác nhất nhé!",
                             missing_fields=unresolved,
                         ),
                         decision,
@@ -519,7 +519,7 @@ def build_loop_nodes(
                 return wait_for_build_input(
                     state,
                     AskClarificationAction(
-                        question="Cần xác định rõ sản phẩm hoặc cấu hình để hoàn thành yêu cầu.",
+                        question="Bạn chọn giúp mình đúng sản phẩm hoặc cấu hình muốn hỏi ở bên dưới để mình tư vấn chính xác nhất nhé!",
                         missing_fields=pending_fields,
                     ),
                     decision,
