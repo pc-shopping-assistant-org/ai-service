@@ -10,10 +10,108 @@ from ai_service.training.artifacts import code_provenance, file_hash, write_json
 from ai_service.training.dataset import DatasetSplit, load_dataset
 from ai_service.training.export import build_example
 from ai_service.training.qwen_config import QwenConfig
-from ai_service.training.qwen_data import IGNORE_LABEL, tokenize_example
+from ai_service.training.qwen_data import (
+    IGNORE_LABEL,
+    load_sft_jsonl_splits,
+    tokenize_example,
+)
+
+_DOUBLE_PEFT_PREFIX = "base_model.model.base_model.model."
+_SINGLE_PEFT_PREFIX = "base_model.model."
 
 
-def train(directory: Path, output: Path, config: QwenConfig) -> dict[str, Any]:
+def normalize_peft_safetensors_prefixes(adapter_dir: Path) -> int:
+    """Fix duplicated PEFT key prefixes on saved safetensors adapters when present."""
+    safetensors_path = adapter_dir / "adapter_model.safetensors"
+    if not safetensors_path.is_file():
+        return 0
+    try:
+        st_torch = import_module("safetensors.torch")
+    except (ImportError, KeyError):
+        return 0
+    tensors = st_torch.load_file(str(safetensors_path))
+    bad_keys = [k for k in tensors if _DOUBLE_PEFT_PREFIX in k]
+    if not bad_keys:
+        return 0
+    fixed = {
+        k.replace(_DOUBLE_PEFT_PREFIX, _SINGLE_PEFT_PREFIX): v
+        for k, v in tensors.items()
+    }
+    st_torch.save_file(fixed, str(safetensors_path))
+    return len(bad_keys)
+
+
+def _build_masked_loss_trainer(base_trainer_cls: type[Any], torch: Any) -> type[Any]:
+    """Project lm_head and compute cross-entropy only on supervised tokens to cut VRAM."""
+
+    class MaskedLossSFTTrainer(base_trainer_cls):  # type: ignore[valid-type, misc]
+        def compute_loss(
+            self,
+            model: Any,
+            inputs: dict[str, Any],
+            return_outputs: bool = False,
+            num_items_in_batch: Any = None,
+        ) -> Any:
+            labels = inputs.get("labels")
+            if labels is None:
+                return super().compute_loss(
+                    model,
+                    inputs,
+                    return_outputs=return_outputs,
+                    num_items_in_batch=num_items_in_batch,
+                )
+            unwrapped = model.module if hasattr(model, "module") else model
+            base_causal = (
+                unwrapped.get_base_model()
+                if hasattr(unwrapped, "get_base_model")
+                else unwrapped
+            )
+            outputs = base_causal.model(
+                input_ids=inputs["input_ids"],
+                attention_mask=inputs.get("attention_mask"),
+                use_cache=False,
+            )
+            hidden_states = outputs[0]
+            shift_hidden = hidden_states[..., :-1, :].contiguous()
+            shift_labels = labels[..., 1:].contiguous()
+            valid_mask = shift_labels != IGNORE_LABEL
+            if valid_mask.any():
+                logits = base_causal.lm_head(shift_hidden[valid_mask]).float()
+                if num_items_in_batch is not None:
+                    loss = (
+                        torch.nn.functional.cross_entropy(
+                            logits, shift_labels[valid_mask], reduction="sum"
+                        )
+                        / num_items_in_batch
+                    )
+                else:
+                    loss = torch.nn.functional.cross_entropy(
+                        logits, shift_labels[valid_mask]
+                    )
+            else:
+                loss = shift_hidden.sum() * 0.0
+            return (loss, outputs) if return_outputs else loss
+
+    return MaskedLossSFTTrainer
+
+
+def _load_training_splits(
+    directory: Path,
+) -> tuple[dict[DatasetSplit, list[dict[str, Any]]], dict[str, Any]]:
+    if (directory / "train.jsonl").is_file() and not (
+        directory / "manifest.json"
+    ).is_file():
+        raw_splits, paths = load_sft_jsonl_splits(directory)
+        examples = {
+            DatasetSplit.TRAIN: raw_splits["train"],
+            DatasetSplit.VALIDATION: raw_splits["validation"],
+        }
+        metadata: dict[str, Any] = {
+            "source_format": "sft_jsonl",
+            "files": {name: file_hash(path) for name, path in paths.items()},
+            "counts": {split.value: len(rows) for split, rows in examples.items()},
+        }
+        return examples, metadata
     loaded = load_dataset(directory, require_approved=True)
     examples = {
         split: [
@@ -25,6 +123,11 @@ def train(directory: Path, output: Path, config: QwenConfig) -> dict[str, Any]:
     }
     if not all(examples.values()):
         raise ValueError("TRAIN_AND_VALIDATION_REQUIRED")
+    return examples, loaded.manifest.model_dump(mode="json")
+
+
+def train(directory: Path, output: Path, config: QwenConfig) -> dict[str, Any]:
+    examples, dataset_meta = _load_training_splits(directory)
     if output.exists():
         raise FileExistsError(output)
     # Keep these packages out of server import/lifecycle and normal CI installs.
@@ -40,6 +143,10 @@ def train(directory: Path, output: Path, config: QwenConfig) -> dict[str, Any]:
     tokenizer = transformers.AutoTokenizer.from_pretrained(
         config.model_id, revision=config.model_revision
     )
+    if getattr(tokenizer, "pad_token", None) is None and hasattr(
+        tokenizer, "eos_token"
+    ):
+        tokenizer.pad_token = tokenizer.eos_token
     tokenized = {
         split: [
             tokenize_example(example, tokenizer, max_length=config.max_length)
@@ -52,7 +159,7 @@ def train(directory: Path, output: Path, config: QwenConfig) -> dict[str, Any]:
     run = {
         "schema_version": 1,
         "config": config.model_dump(mode="json"),
-        "dataset": loaded.manifest.model_dump(mode="json"),
+        "dataset": dataset_meta,
         "code": provenance,
         "request_hashes": {
             example["sample_id"]: example["request_hash"]
@@ -70,12 +177,17 @@ def train(directory: Path, output: Path, config: QwenConfig) -> dict[str, Any]:
         bnb_4bit_use_double_quant=True,
         bnb_4bit_compute_dtype=dtype,
     )
+    model_kwargs: dict[str, Any] = {
+        "revision": config.model_revision,
+        "quantization_config": quantization,
+        "device_map": {"": 0},
+        "dtype": dtype,
+    }
+    if config.attn_implementation is not None:
+        model_kwargs["attn_implementation"] = config.attn_implementation
     model = transformers.AutoModelForCausalLM.from_pretrained(
         config.model_id,
-        revision=config.model_revision,
-        quantization_config=quantization,
-        device_map={"": 0},
-        dtype=dtype,
+        **model_kwargs,
     )
     model.config.use_cache = False
     model = peft.prepare_model_for_kbit_training(
@@ -101,6 +213,9 @@ def train(directory: Path, output: Path, config: QwenConfig) -> dict[str, Any]:
         per_device_eval_batch_size=1,
         gradient_accumulation_steps=config.gradient_accumulation_steps,
         learning_rate=config.learning_rate,
+        lr_scheduler_type=config.lr_scheduler_type,
+        warmup_ratio=config.warmup_ratio,
+        optim=config.optim,
         num_train_epochs=config.epochs,
         gradient_checkpointing=True,
         gradient_checkpointing_kwargs={"use_reentrant": False},
@@ -118,27 +233,30 @@ def train(directory: Path, output: Path, config: QwenConfig) -> dict[str, Any]:
         report_to="none",
         push_to_hub=False,
     )
-    trainer = trl.SFTTrainer(
+    collator_kwargs: dict[str, Any] = {"label_pad_token_id": IGNORE_LABEL}
+    if config.pad_to_multiple_of is not None:
+        collator_kwargs["pad_to_multiple_of"] = config.pad_to_multiple_of
+    trainer_cls = _build_masked_loss_trainer(trl.SFTTrainer, torch)
+    trainer = trainer_cls(
         model=model,
         args=arguments,
         processing_class=tokenizer,
         train_dataset=datasets.Dataset.from_list(tokenized[DatasetSplit.TRAIN]),
         eval_dataset=datasets.Dataset.from_list(tokenized[DatasetSplit.VALIDATION]),
-        data_collator=transformers.DataCollatorForSeq2Seq(
-            tokenizer, label_pad_token_id=IGNORE_LABEL
-        ),
+        data_collator=transformers.DataCollatorForSeq2Seq(tokenizer, **collator_kwargs),
     )
     result = trainer.train()
-    trainer.save_model(str(output / "adapter"))
-    tokenizer.save_pretrained(output / "adapter")
+    adapter_dir = output / "adapter"
+    trainer.save_model(str(adapter_dir))
+    tokenizer.save_pretrained(adapter_dir)
+    normalized_keys = normalize_peft_safetensors_prefixes(adapter_dir)
     adapter_files = {
-        path.name: file_hash(path)
-        for path in (output / "adapter").iterdir()
-        if path.is_file()
+        path.name: file_hash(path) for path in adapter_dir.iterdir() if path.is_file()
     }
     manifest = {
         **run,
         "adapter_files": adapter_files,
+        "normalized_peft_prefix_keys": normalized_keys,
         "metrics": result.metrics,
         "selection": "minimum validation eval_loss; not a semantic promotion gate",
     }

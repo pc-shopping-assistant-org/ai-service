@@ -224,3 +224,133 @@ def test_recipe_builds_nf4_adapter_and_artifacts_without_real_gpu(
     assert observed["trainer"]["train_dataset"][0]["labels"] == [-100, 2]
     assert result["adapter_files"]["adapter_model.safetensors"]
     assert json.loads((output / "manifest.json").read_text())["compute_dtype"] == "bf16"
+    assert observed["sft"]["optim"] == "paged_adamw_8bit"
+    assert observed["sft"]["lr_scheduler_type"] == "cosine"
+    assert observed["collator"]["pad_to_multiple_of"] == 8
+
+
+def test_train_accepts_preexported_sft_jsonl_directory_and_normalizes_peft_prefixes(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace as NS
+
+    import ai_service.training.train as module
+    from ai_service.training.qwen_data import load_sft_jsonl_splits
+
+    sft_dir = tmp_path / "merged_sft"
+    sft_dir.mkdir()
+    train_row = {
+        "messages": [
+            {"role": "system", "content": "sys"},
+            {"role": "user", "content": "Build PC 25 trieu"},
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "function": {
+                            "name": "propose_requirements",
+                            "arguments": '{"items":[]}',
+                        }
+                    }
+                ],
+            },
+        ],
+        "tools": [{"type": "function", "function": {"name": "propose_requirements"}}],
+    }
+    val_row = {
+        "messages": [
+            {"role": "system", "content": "sys"},
+            {"role": "user", "content": "Chao ban"},
+            {"role": "assistant", "content": "Chao ban!"},
+        ],
+        "tools": [],
+    }
+    (sft_dir / "train.jsonl").write_text(json.dumps(train_row) + "\n")
+    (sft_dir / "val.jsonl").write_text(json.dumps(val_row) + "\n")
+
+    splits, _ = load_sft_jsonl_splits(sft_dir)
+    assert len(splits["train"]) == 1 and len(splits["validation"]) == 1
+    tok_row = tokenize_example(splits["train"][0], Tokenizer(), max_length=2048)
+    supervised = bytes(t for t in tok_row["labels"] if t != -100).decode()
+    assert "propose_requirements" in supervised
+    assert "Build PC 25 trieu" not in supervised
+
+    saved_tensors: dict[str, dict[str, str]] = {}
+
+    class SavedTokenizer(Tokenizer):
+        pad_token = None
+        eos_token = "<eos>"
+
+        def save_pretrained(self, path):
+            (path / "tokenizer_config.json").write_text("{}")
+
+    class FakeTrainer:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+        def train(self):
+            return NS(metrics={"train_loss": 0.2})
+
+        def save_model(self, path):
+            target = Path(path)
+            target.mkdir()
+            (target / "adapter_config.json").write_text("{}")
+            (target / "adapter_model.safetensors").write_text("stub")
+
+    def fake_load_file(path):
+        return {
+            "base_model.model.base_model.model.layers.0.lora_A.weight": "w1",
+            "base_model.model.layers.1.lora_B.weight": "w2",
+        }
+
+    def fake_save_file(tensors, path):
+        saved_tensors[path] = tensors
+
+    model = NS(config=NS(use_cache=True))
+    modules = {
+        "torch": NS(
+            cuda=NS(
+                is_available=lambda: True,
+                is_bf16_supported=lambda: True,
+                get_device_name=lambda device: "A100",
+            ),
+            bfloat16="bf16",
+            float16="fp16",
+        ),
+        "transformers": NS(
+            set_seed=lambda seed: None,
+            AutoTokenizer=NS(from_pretrained=lambda *a, **kw: SavedTokenizer()),
+            AutoModelForCausalLM=NS(from_pretrained=lambda *a, **kw: model),
+            BitsAndBytesConfig=lambda **kw: NS(**kw),
+            DataCollatorForSeq2Seq=lambda *a, **kw: NS(**kw),
+        ),
+        "datasets": NS(Dataset=NS(from_list=lambda rows: rows)),
+        "peft": NS(
+            prepare_model_for_kbit_training=lambda model, **kw: model,
+            get_peft_model=lambda model, config: model,
+            LoraConfig=lambda **kw: NS(**kw),
+        ),
+        "trl": NS(SFTConfig=lambda **kw: NS(**kw), SFTTrainer=FakeTrainer),
+        "safetensors.torch": NS(load_file=fake_load_file, save_file=fake_save_file),
+    }
+    monkeypatch.setattr(module, "import_module", modules.__getitem__)
+    output = tmp_path / "out"
+    manifest = module.train(sft_dir, output, QwenConfig())
+    assert manifest["dataset"]["source_format"] == "sft_jsonl"
+    assert manifest["dataset"]["counts"] == {"train": 1, "validation": 1}
+    assert manifest["normalized_peft_prefix_keys"] == 1
+    adapter_file = str(output / "adapter" / "adapter_model.safetensors")
+    assert set(saved_tensors[adapter_file]) == {
+        "base_model.model.layers.0.lora_A.weight",
+        "base_model.model.layers.1.lora_B.weight",
+    }
+
+    bad_dir = tmp_path / "bad_sft"
+    bad_dir.mkdir()
+    (bad_dir / "train.jsonl").write_text(
+        json.dumps({"messages": [{"role": "user", "content": "no assistant"}]}) + "\n"
+    )
+    (bad_dir / "val.jsonl").write_text(json.dumps(val_row) + "\n")
+    with pytest.raises(ValueError, match="INVALID_SFT_JSONL_ROW"):
+        load_sft_jsonl_splits(bad_dir)

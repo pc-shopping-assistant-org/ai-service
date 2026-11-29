@@ -12,6 +12,11 @@ Hướng dẫn chuẩn: [Qwen baseline → SFT/QLoRA → evaluate → serving](.
 
 Python commands nằm ở src/ai_service/training/: dataset validation, export,
 inference, train, compare và serve. Normal CI không chạy GPU jobs.
+`python -m ai_service.training.train <dataset_dir> --config training/qwen3-8b.json --output <out>`
+hỗ trợ cả thư mục dataset đã duyệt (`manifest.json`) lẫn thư mục SFT JSONL đã export sẵn
+(`train.jsonl` + `val.jsonl` / `validation.jsonl`, ví dụ `training_workspace_2/data/merged_sft`),
+tự áp dụng `MaskedLossSFTTrainer` (tiết kiệm VRAM), `paged_adamw_8bit`, cosine warmup, và tự
+chuẩn hóa double prefix PEFT trong `adapter_model.safetensors`.
 
 Canonical exporter không xuất test targets thành SFT. Qwen preprocessing giữ
 native chat template, schema context và loss ở completion cuối; không silently
