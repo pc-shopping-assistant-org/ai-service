@@ -92,6 +92,7 @@ class FlexibleState(TypedDict, total=False):
     unit_reply: dict[str, Any] | None
     ledger: list[dict[str, Any]]
     decision: dict[str, Any] | None
+    last_rejection_reason: str | None
     model_calls: int
     tool_calls: int
     repairs: int

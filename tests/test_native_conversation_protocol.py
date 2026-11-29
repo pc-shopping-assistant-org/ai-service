@@ -2044,3 +2044,130 @@ async def test_saved_build_partial_edit_via_neq_constraints_and_current_slot_swa
         decision_c.action, ctx_a.model_copy(update={"requirements": base_state}), msg_a, 1
     )
     assert isinstance(resolved_c, UserRequirementReceipt)
+
+
+@pytest.mark.asyncio
+async def test_multi_turn_history_quote_promotes_to_proposal_and_repair_reports_reason():
+    from langchain_core.messages import AIMessage
+    from test_flexible_graph import graph
+    from test_react_tools import Catalog
+
+    from ai_service.capabilities.assistant.react.actions import FlexibleDecision
+    from ai_service.capabilities.assistant.react.contracts import (
+        CompletionRequirement,
+        DialogueTurn,
+    )
+    from ai_service.capabilities.assistant.react.proposal_resolution import (
+        resolve_requirement_proposal,
+    )
+    from ai_service.capabilities.assistant.requirements.admission import (
+        RequirementAdmission,
+    )
+    from ai_service.infrastructure.providers.react_model import parse_flexible_response
+
+    # 1. Turn 1: "Tư vấn PC gaming 1440p" (assistant asked for budget in plain text).
+    # Turn 2: "Chắc tầm 15tr thôi đủ không nhỉ?" -> model quotes both turns.
+    ctx = context()
+    ctx.history = [
+        DialogueTurn(
+            user_text="Tư vấn PC gaming 1440p",
+            assistant_text="Bạn dự kiến ngân sách khoảng bao nhiêu?",
+        )
+    ]
+    msg = "Chắc tầm 15tr thôi đủ không nhỉ?"
+    call = ToolCall(
+        call_id="multi_turn_1",
+        name="propose_requirements",
+        arguments={
+            "items": [
+                {
+                    "subject": "SETUP",
+                    "predicate": "budget",
+                    "target": "GOAL",
+                    "operator": "LTE",
+                    "value": 15_000_000,
+                    "unit": "VND",
+                    "quote": "15tr",
+                },
+                {
+                    "subject": "WORKLOAD",
+                    "predicate": "use_case",
+                    "target": "GOAL",
+                    "operator": "EQ",
+                    "value": "GAMING_1440P",
+                    "quote": "gaming 1440p",
+                },
+            ]
+        },
+    )
+    decision = normalize_control(call, [], msg, ctx)
+    assert decision.action.source_text == "Tư vấn PC gaming 1440p\nChắc tầm 15tr thôi đủ không nhỉ?"
+    admission = await resolve_requirement_proposal(decision.action, ctx, msg, 1)
+    assert isinstance(admission, RequirementAdmission)
+    assert admission.disposition == "NEEDS_CONFIRMATION"
+    assert admission.pending is not None
+    assert len(admission.pending.patch.set_goals) == 2
+
+    # 2. Fabricated quote not in message or history still fails and surfaces actionable reason.
+    bad_msg = AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "id": "bad_q",
+                "name": "propose_requirements",
+                "args": {
+                    "items": [
+                        {
+                            "subject": "GPU",
+                            "predicate": "brand",
+                            "operator": "NEQ",
+                            "value": "ASUS",
+                            "quote": "không lấy ASUS",
+                        }
+                    ]
+                },
+                "type": "tool_call",
+            }
+        ],
+    )
+    reasons: list[str] = []
+    assert (
+        parse_flexible_response(
+            bad_msg, (), message=msg, context=ctx, rejection_out=reasons
+        )
+        is None
+    )
+    assert reasons and "Source quote not found" in reasons[0]
+
+    # 3. Flexible loop passes last_rejection_reason into RepairFeedback.missing_fields.
+    seen_feedback = []
+
+    class RejectThenReply:
+        def __init__(self):
+            self.last_rejection_reason: str | None = None
+            self.step = 0
+
+        async def decide(self, message, transcript, allowed, repair, ctx):
+            self.step += 1
+            seen_feedback.append(repair)
+            if self.step == 1:
+                self.last_rejection_reason = reasons[0]
+                return None
+            self.last_rejection_reason = None
+            return FlexibleDecision(
+                action={
+                    "kind": "ASK_CLARIFICATION",
+                    "question": "Ngân sách?",
+                    "missing_fields": ["BUDGET_REQUIRED", "USE_CASE_REQUIRED"],
+                }
+            )
+
+    model = RejectThenReply()
+    await graph(
+        model,
+        Catalog(),
+        context(),
+        required=[CompletionRequirement(kind="BUILD", constraints_revision=0)],
+    ).ainvoke({"message": "Tư vấn"})
+    assert seen_feedback[1] is not None
+    assert any("Source quote not found" in f for f in seen_feedback[1].missing_fields)

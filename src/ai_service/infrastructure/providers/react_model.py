@@ -445,6 +445,7 @@ def parse_flexible_response(
     provider_name: str = "openai",
     context: ToolContext | None = None,
     transcript: list[ToolRecord] | None = None,
+    rejection_out: list[str] | None = None,
 ) -> FlexibleDecision | None:
     """Reject malformed native protocol; plain text never asserts task completion."""
     if response.invalid_tool_calls or len(response.tool_calls) > MAX_NATIVE_TOOL_CALLS:
@@ -484,12 +485,22 @@ def parse_flexible_response(
             if isinstance(error, ValidationError)
             else []
         )
+        call_names = [call.name for call in calls] if "calls" in locals() else []
+        reason = str(error)[:160]
+        if rejection_out is not None:
+            hint = (
+                " (copy exact words from the latest user message, never from saved_build)"
+                if "Source quote not found" in reason
+                else ""
+            )
+            prefix = f"{','.join(call_names)}: " if call_names else ""
+            rejection_out.append(f"{prefix}{reason}{hint}"[:240])
         logger.warning(
             "model.response_rejected calls=%s error_type=%s fields=%s reason=%s",
-            [call.name for call in calls] if "calls" in locals() else [],
+            call_names,
             type(error).__name__,
             locations,
-            str(error)[:160],
+            reason,
         )
         return None
 
@@ -508,6 +519,7 @@ class NativeFlexibleModel:
         self.limits = limits or ReactLimits()
         self._model: ToolCallingModel | None = None
         self.text_sink = text_sink
+        self.last_rejection_reason: str | None = None
 
     async def decide(
         self,
@@ -517,6 +529,7 @@ class NativeFlexibleModel:
         repair: RepairFeedback | None,
         context: ToolContext | None = None,
     ) -> FlexibleDecision | None:
+        self.last_rejection_reason = None
         messages, schemas = build_react_request(
             message,
             transcript,
@@ -543,7 +556,8 @@ class NativeFlexibleModel:
                 else bound.ainvoke(messages)
             )
         )
-        return parse_flexible_response(
+        rejections: list[str] = []
+        decision = parse_flexible_response(
             response,
             allowed,
             repair,
@@ -551,4 +565,8 @@ class NativeFlexibleModel:
             provider_name=self.provider.name,
             context=context,
             transcript=transcript,
+            rejection_out=rejections,
         )
+        if decision is None and rejections:
+            self.last_rejection_reason = rejections[0]
+        return decision

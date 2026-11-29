@@ -4,9 +4,9 @@ from pathlib import Path
 import pytest
 from test_training_dataset import dataset, sample
 
-from ai_service.training.qwen_config import QwenConfig
-from ai_service.training.qwen_data import tokenize_example
-from ai_service.training.train import train
+from training.qwen_config import QwenConfig
+from training.qwen_data import tokenize_example
+from training.train import train
 
 
 class Tokenizer:
@@ -70,8 +70,8 @@ def test_only_final_completion_has_loss_and_schema_reaches_model():
 
 def test_requirement_training_prompt_uses_exact_runtime_qwen_projection():
     from ai_service.infrastructure.providers.qwen_protocol import prepare_qwen_request
-    from ai_service.training.dataset import load_dataset
-    from ai_service.training.export import build_example
+    from training.dataset import load_dataset
+    from training.export import build_example
 
     pilot = Path(__file__).parents[1] / "training" / "pilot-v1"
     loaded = load_dataset(pilot)
@@ -145,7 +145,7 @@ def test_recipe_builds_nf4_adapter_and_artifacts_without_real_gpu(
 ):
     from types import SimpleNamespace as NS
 
-    import ai_service.training.train as module
+    import training.train as module
 
     samples = [
         sample(
@@ -238,8 +238,8 @@ def test_train_accepts_preexported_sft_jsonl_directory_and_normalizes_peft_prefi
 ):
     from types import SimpleNamespace as NS
 
-    import ai_service.training.train as module
-    from ai_service.training.qwen_data import load_sft_jsonl_splits
+    import training.train as module
+    from training.qwen_data import load_sft_jsonl_splits
 
     sft_dir = tmp_path / "merged_sft"
     sft_dir.mkdir()
@@ -365,7 +365,7 @@ def test_bf16_lora_mode_skips_4bit_quantization_and_enables_input_grads(
 ):
     from types import SimpleNamespace as NS
 
-    import ai_service.training.train as module
+    import training.train as module
 
     sft_dir = tmp_path / "sft"
     sft_dir.mkdir()
@@ -451,9 +451,9 @@ def test_publish_normalizes_and_uploads_adapter_or_merged_bf16_to_hf(
 ):
     from types import SimpleNamespace as NS
 
-    import ai_service.training.publish as pub
-    import ai_service.training.train as train_mod
-    from ai_service.training.serve import serving_command
+    import training.publish as pub
+    import training.train as train_mod
+    from training.serve import serving_command
 
     adapter_dir = tmp_path / "final_adapter"
     adapter_dir.mkdir()

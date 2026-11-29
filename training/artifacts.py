@@ -9,7 +9,7 @@ from typing import Any
 from pydantic import JsonValue
 
 from ai_service.capabilities.assistant.provenance import canonical_hash
-from ai_service.training.qwen_config import QwenConfig
+from training.qwen_config import QwenConfig
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 

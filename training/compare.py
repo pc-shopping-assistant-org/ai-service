@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from ai_service.training.artifacts import write_json
+from training.artifacts import write_json
 
 
 def compare_reports(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:

@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from ai_service.training.dataset import validate_dataset
+from training.dataset import validate_dataset
 
 
 def main() -> None:

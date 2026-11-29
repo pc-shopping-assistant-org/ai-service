@@ -14,16 +14,16 @@ from ai_service.capabilities.assistant.provenance import canonical_hash
 from ai_service.config.qwen import QWEN_ADAPTER_NAME
 from ai_service.infrastructure.providers.qwen import QwenChatClient
 from ai_service.infrastructure.providers.qwen_protocol import prepare_qwen_request
-from ai_service.training.artifacts import (
+from training.artifacts import (
     adapter_manifest,
     code_provenance,
     file_hash,
     write_json,
 )
-from ai_service.training.dataset import DatasetSplit, load_dataset
-from ai_service.training.evaluation import EvaluationRun, evaluate_responses
-from ai_service.training.export import build_example
-from ai_service.training.qwen_config import QwenConfig
+from training.dataset import DatasetSplit, load_dataset
+from training.evaluation import EvaluationRun, evaluate_responses
+from training.export import build_example
+from training.qwen_config import QwenConfig
 
 
 async def capture_responses(

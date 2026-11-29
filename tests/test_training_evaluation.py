@@ -3,9 +3,9 @@ import json
 import pytest
 from test_training_dataset import dataset, sample
 
-from ai_service.training.dataset import DatasetSplit, load_dataset
-from ai_service.training.evaluation import EvaluationRun, evaluate_responses
-from ai_service.training.export import build_example
+from training.dataset import DatasetSplit, load_dataset
+from training.evaluation import EvaluationRun, evaluate_responses
+from training.export import build_example
 
 
 def run_config():
@@ -174,8 +174,8 @@ def test_requirement_wrong_amount_is_parsed_but_fails_source_validation(tmp_path
 
 
 def test_cli_export_and_captured_response_report(tmp_path, monkeypatch, capsys):
-    from ai_service.training.evaluation import main as evaluate_main
-    from ai_service.training.export import main as export_main
+    from training.evaluation import main as evaluate_main
+    from training.export import main as export_main
 
     source = dataset(tmp_path / "source", [reviewed()])
     export = tmp_path / "export"
@@ -211,9 +211,9 @@ def test_cli_export_and_captured_response_report(tmp_path, monkeypatch, capsys):
 def test_sft_jsonl_behavioral_evaluation_and_compare_compatibility(
     tmp_path, monkeypatch
 ):
-    from ai_service.training.compare import compare_reports
-    from ai_service.training.evaluation import main as evaluate_main
-    from ai_service.training.qwen_data import load_sft_jsonl_file
+    from training.compare import compare_reports
+    from training.evaluation import main as evaluate_main
+    from training.qwen_data import load_sft_jsonl_file
 
     sft_dir = tmp_path / "merged_sft"
     sft_dir.mkdir()

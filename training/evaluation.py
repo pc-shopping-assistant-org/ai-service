@@ -29,8 +29,8 @@ from ai_service.capabilities.assistant.source_quotes import (
 )
 from ai_service.capabilities.assistant.stateful_contracts import Contract, Text
 from ai_service.infrastructure.providers.react_model import parse_flexible_response
-from ai_service.training.artifacts import file_hash
-from ai_service.training.dataset import (
+from training.artifacts import file_hash
+from training.dataset import (
     DatasetSplit,
     LoadedDataset,
     ReactDecisionSample,
@@ -39,8 +39,8 @@ from ai_service.training.dataset import (
     load_dataset,
     validate_label,
 )
-from ai_service.training.export import build_example
-from ai_service.training.qwen_data import load_sft_jsonl_file
+from training.export import build_example
+from training.qwen_data import load_sft_jsonl_file
 
 
 class CaseStatus(StrEnum):

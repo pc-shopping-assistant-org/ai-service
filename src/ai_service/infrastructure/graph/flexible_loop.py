@@ -357,6 +357,9 @@ def build_loop_nodes(
                 ).model_dump(mode="json")
                 if decision
                 else None,
+                "last_rejection_reason": getattr(model, "last_rejection_reason", None)
+                if decision is None
+                else None,
                 "phase": ReActPhase.REGISTER_REQUEST.code
                 if decision and decision.registration is not None
                 else ReActPhase.DECIDED.code,
@@ -365,7 +368,12 @@ def build_loop_nodes(
 
     async def validate(state: FlexibleState) -> FlexibleState:
         if state.get("decision") is None:
-            return runtime.repair(state, "INVALID_ACTION")
+            reason = state.get("last_rejection_reason")
+            return runtime.repair(
+                state,
+                "INVALID_ACTION",
+                [reason] if isinstance(reason, str) and reason else None,
+            )
         decision = decode_flexible_decision(state["decision"])
         action = decision.action
         ctx = runtime.current(state)

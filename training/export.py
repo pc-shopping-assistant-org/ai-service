@@ -33,7 +33,7 @@ from ai_service.infrastructure.providers.requirement_extractor import (
 from ai_service.infrastructure.providers.task_extractor import (
     build_task_extraction_request,
 )
-from ai_service.training.dataset import (
+from training.dataset import (
     DatasetSnapshot,
     DatasetSplit,
     ReactDecisionSample,

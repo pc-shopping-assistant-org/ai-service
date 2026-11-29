@@ -5,10 +5,15 @@ from enum import StrEnum
 from ai_service.application.ports.web_search import WebPageReadStatus
 from ai_service.capabilities.assistant.requirements.contracts import QuantityValue
 from ai_service.capabilities.assistant.requirements.diagnostics import CompilationReason
+from ai_service.capabilities.assistant.requirements.resolver import RequirementDraft
 from ai_service.capabilities.assistant.requirements.units import (
     UnresolvedQuantityValue,
     is_standalone_money_amount,
     unresolved_amount,
+)
+from ai_service.capabilities.assistant.source_quotes import (
+    QuotedRequirementDraft,
+    quote_span,
 )
 from ai_service.capabilities.assistant.stateful_contracts import Contract
 from ai_service.capabilities.pc_builder.schemas import UseCaseProfile
@@ -127,6 +132,66 @@ def allowed_controls(
     return tuple(controls)
 
 
+def _quote_exists_in(text: str, quote: str) -> bool:
+    try:
+        quote_span(text, quote)
+    except ValueError:
+        return False
+    return True
+
+
+def _bind_proposal_draft(
+    quoted_draft: QuotedRequirementDraft,
+    message: str,
+    source_text: str | None,
+    context: ToolContext | None,
+) -> tuple[RequirementDraft, str | None]:
+    if source_text is not None:
+        return quoted_draft.bind(source_text), source_text
+    try:
+        return quoted_draft.bind(message), None
+    except ValueError as exc:
+        if (
+            str(exc) != "Source quote not found"
+            or context is None
+            or not context.history
+        ):
+            raise
+        remaining_missing: list[str] = []
+        for item in quoted_draft.items:
+            try:
+                quote_span(message, item.quote)
+            except ValueError as item_exc:
+                if str(item_exc) == "Source quote not found":
+                    remaining_missing.append(item.quote)
+        if not remaining_missing:
+            raise
+        matched_reversed: list[str] = []
+        unresolved = list(remaining_missing)
+        for turn in reversed(context.history):
+            prior_text = turn.user_text.strip()
+            if (
+                not prior_text
+                or prior_text == message.strip()
+                or prior_text in matched_reversed
+            ):
+                continue
+            still_unresolved = [
+                quote for quote in unresolved if not _quote_exists_in(prior_text, quote)
+            ]
+            if len(still_unresolved) < len(unresolved):
+                matched_reversed.append(prior_text)
+                unresolved = still_unresolved
+                if not unresolved:
+                    break
+        if unresolved or not matched_reversed:
+            raise
+        combined = "\n".join([*reversed(matched_reversed), message])
+        if len(combined) > 4000:
+            raise
+        return quoted_draft.bind(combined), combined
+
+
 def normalize_control(
     call: ToolCall,
     records: list[ToolRecord],
@@ -136,15 +201,17 @@ def normalize_control(
     name = ControlName(call.name)
     if name == ControlName.PROPOSE_REQUIREMENTS:
         quoted = RequirementProposalInput.model_validate(call.arguments)
-        source_text = quoted.source_text or message
-        draft = quoted.quoted().bind(source_text)
+        draft, bound_source_text = _bind_proposal_draft(
+            quoted.quoted(), message, quoted.source_text, context
+        )
+        effective_source = bound_source_text or message
         # If the model guessed a unit on a unitless quote (e.g. "RAM 32" -> 32 GB),
         # keep it unresolved so the user gets an interactive unit prompt instead of
         # a QUANTITY_EVIDENCE_MISMATCH failure.
         for item in draft.items:
             if (
                 isinstance(item.value, QuantityValue)
-                and unresolved_amount(source_text[item.start : item.end])
+                and unresolved_amount(effective_source[item.start : item.end])
                 == item.value.amount
             ):
                 item.value = UnresolvedQuantityValue(amount=item.value.amount)
@@ -152,7 +219,7 @@ def normalize_control(
         # scope, even when the provider repeats the default REQUIREMENT target.
         if context is not None:
             standalone_money = (
-                quoted.source_text is None and is_standalone_money_amount(message)
+                bound_source_text is None and is_standalone_money_amount(message)
             )
             # A bare amount answers either the server's pending spending-cap question
             # or a plain-text budget question when no budget has been admitted yet.
@@ -201,7 +268,7 @@ def normalize_control(
                     item.target_id = None
         action = ProposeRequirementsAction(
             draft=draft,
-            source_text=quoted.source_text,
+            source_text=bound_source_text,
         )
         return FlexibleDecision(action=action, control_call=call)
     if name == ControlName.ASK_CLARIFICATION:

@@ -6,11 +6,11 @@ from pathlib import Path
 from typing import Any
 
 from ai_service.capabilities.assistant.provenance import canonical_hash
-from ai_service.training.artifacts import code_provenance, file_hash, write_json
-from ai_service.training.dataset import DatasetSplit, load_dataset
-from ai_service.training.export import build_example
-from ai_service.training.qwen_config import QwenConfig
-from ai_service.training.qwen_data import (
+from training.artifacts import code_provenance, file_hash, write_json
+from training.dataset import DatasetSplit, load_dataset
+from training.export import build_example
+from training.qwen_config import QwenConfig
+from training.qwen_data import (
     IGNORE_LABEL,
     load_sft_jsonl_splits,
     tokenize_example,

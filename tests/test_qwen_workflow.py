@@ -5,11 +5,11 @@ import pytest
 from test_training_dataset import dataset, sample
 
 from ai_service.infrastructure.providers.qwen import QwenChatClient
-from ai_service.training.artifacts import file_hash
-from ai_service.training.compare import compare_reports
-from ai_service.training.inference import capture_responses
-from ai_service.training.qwen_config import QwenConfig
-from ai_service.training.serve import serving_command
+from training.artifacts import file_hash
+from training.compare import compare_reports
+from training.inference import capture_responses
+from training.qwen_config import QwenConfig
+from training.serve import serving_command
 
 
 def approved(**changes):

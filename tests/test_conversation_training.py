@@ -19,13 +19,13 @@ from ai_service.infrastructure.providers.react_model import (
     build_react_request,
     parse_flexible_response,
 )
-from ai_service.training.dataset import (
+from training.dataset import (
     ReactDecisionSample,
     load_dataset,
     validate_label,
 )
-from ai_service.training.evaluation import evaluate_responses
-from ai_service.training.export import build_example
+from training.evaluation import evaluate_responses
+from training.export import build_example
 
 PILOT = Path(__file__).parents[1] / "training" / "pilot-v1"
 

@@ -13,9 +13,9 @@ from importlib import import_module
 from pathlib import Path
 from typing import Any
 
-from ai_service.training.artifacts import adapter_manifest, file_hash, write_json
-from ai_service.training.qwen_config import QwenConfig
-from ai_service.training.train import normalize_peft_safetensors_prefixes
+from training.artifacts import adapter_manifest, file_hash, write_json
+from training.qwen_config import QwenConfig
+from training.train import normalize_peft_safetensors_prefixes
 
 _HF_REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$")
 _TAG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")

@@ -7,8 +7,8 @@ import subprocess
 from pathlib import Path
 
 from ai_service.config.qwen import QWEN_ADAPTER_NAME
-from ai_service.training.artifacts import adapter_manifest
-from ai_service.training.qwen_config import QwenConfig
+from training.artifacts import adapter_manifest
+from training.qwen_config import QwenConfig
 
 
 def serving_command(
