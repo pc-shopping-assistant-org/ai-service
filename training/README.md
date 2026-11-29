@@ -11,17 +11,17 @@ Hướng dẫn chuẩn: [Qwen baseline → SFT/QLoRA → evaluate → serving](.
 | pilot-v1/ | 51 authored DRAFT labels, snapshots và manifest; chưa được duyệt |
 | artifacts/ | Local outputs được git-ignore; không có sẵn trained weights |
 
-Python commands nằm ở src/ai_service/training/: dataset validation, export,
-inference, train, compare và serve. Normal CI không chạy GPU jobs.
-`python -m ai_service.training.train <dataset_dir> --config training/qwen3-8b.json --output <out>`
+Python commands nằm trực tiếp ở `training/` (top-level package, tách khỏi runtime `src/ai_service/`): dataset validation, export,
+inference, train, publish, compare và serve. Normal CI không chạy GPU jobs.
+`python -m training.train <dataset_dir> --config training/qwen3-8b.json --output <out>`
 hỗ trợ cả thư mục dataset đã duyệt (`manifest.json`) lẫn thư mục SFT JSONL đã export sẵn
 (`train.jsonl` + `val.jsonl` / `validation.jsonl`, ví dụ `training_workspace_2/data/merged_sft`),
 tự áp dụng `MaskedLossSFTTrainer` (tiết kiệm VRAM), `paged_adamw_8bit`, cosine warmup, và tự
 chuẩn hóa double prefix PEFT trong `adapter_model.safetensors`.
-`python -m ai_service.training.evaluation <sft_dir> --split test --responses <preds.jsonl> --run-config <run.json> --output <report.json>`
-chấm hành vi trực tiếp trên `test.jsonl` (wire contract, `quote_span`, đúng tên tool, đúng `(subject, predicate, operator)` và tập `saved_build`), tương thích với `python -m ai_service.training.compare`.
-`HF_TOKEN=... python -m ai_service.training.publish <artifact_dir> --config training/qwen3-8b.json --repo-id <owner>/<repo> [--merge] [--revision-tag v1.0.0] --execute`
-chuẩn hóa PEFT prefix (và tùy chọn `--merge` vào base BF16 gốc), đẩy lên Hugging Face (mặc định dry-run & repo `private`). Sau đó chạy vLLM trực tiếp từ HF qua `python -m ai_service.training.serve --config training/qwen3-8b.json --adapter-repo <owner>/<repo>` (hoặc `--merged-repo`).
+`python -m training.evaluation <sft_dir> --split test --responses <preds.jsonl> --run-config <run.json> --output <report.json>`
+chấm hành vi trực tiếp trên `test.jsonl` (wire contract, `quote_span`, đúng tên tool, đúng `(subject, predicate, operator)` và tập `saved_build`), tương thích với `python -m training.compare`.
+`HF_TOKEN=... python -m training.publish <artifact_dir> --config training/qwen3-8b.json --repo-id <owner>/<repo> [--merge] [--revision-tag v1.0.0] --execute`
+chuẩn hóa PEFT prefix (và tùy chọn `--merge` vào base BF16 gốc), đẩy lên Hugging Face (mặc định dry-run & repo `private`). Sau đó chạy vLLM trực tiếp từ HF qua `python -m training.serve --config training/qwen3-8b.json --adapter-repo <owner>/<repo>` (hoặc `--merged-repo`).
 
 Canonical exporter không xuất test targets thành SFT. Qwen preprocessing giữ
 native chat template, schema context và loss ở completion cuối; không silently

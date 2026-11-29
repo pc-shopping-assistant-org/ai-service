@@ -54,10 +54,10 @@ jobs:
         run: uv sync --locked
 
       - name: Run lint
-        run: uv run --no-sync ruff check src tests integration_tests migrations
+        run: uv run --no-sync ruff check src training tests integration_tests migrations
 
       - name: Run typecheck
-        run: uv run --no-sync mypy src
+        run: uv run --no-sync mypy src training
 
       - name: Run core tests
         run: uv run --no-sync pytest -q

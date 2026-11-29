@@ -12,5 +12,5 @@ evals
 flows
 training_workspace
 training_workspace_2
-training/artifacts
+training
 *.jsonl

@@ -453,7 +453,7 @@ def main() -> None:
             report = evaluate_responses(loaded, responses, run, split=args.split)
         report["responses_hash"] = hashlib.sha256(raw).hexdigest()
         report["dependency_lock_hash"] = hashlib.sha256(
-            (Path(__file__).parents[3] / "uv.lock").read_bytes()
+            (Path(__file__).resolve().parents[1] / "uv.lock").read_bytes()
         ).hexdigest()
         with args.output.open("x", encoding="utf-8") as stream:
             stream.write(json.dumps(report, ensure_ascii=False, indent=2) + "\n")

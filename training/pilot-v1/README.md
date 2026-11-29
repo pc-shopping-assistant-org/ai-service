@@ -39,7 +39,7 @@ export vẫn cần model-specific chat template/schema mapping trước khi SFT.
 ## Kiểm tra từ ai-service/
 
 ```bash
-uv run python -m ai_service.training training/pilot-v1
+uv run python -m training training/pilot-v1
 uv run pytest -q tests/test_training_dataset.py
 ```
 
@@ -52,7 +52,7 @@ uv run python -m json.tool --json-lines training/pilot-v1/samples.jsonl
 Gate duyệt dữ liệu (hiện phải exit1 vì toàn bộ còn DRAFT):
 
 ```bash
-uv run python -m ai_service.training training/pilot-v1 --require-approved
+uv run python -m training training/pilot-v1 --require-approved
 ```
 
 Sửa data phải cập nhật SHA-256 trong manifest và tạo version mới trước release.

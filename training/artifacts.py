@@ -11,7 +11,7 @@ from pydantic import JsonValue
 from ai_service.capabilities.assistant.provenance import canonical_hash
 from training.qwen_config import QwenConfig
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 def write_json(path: Path, value: Any) -> None:
@@ -29,7 +29,10 @@ def code_provenance() -> dict[str, str]:
     ).strip()
     files: dict[str, JsonValue] = {
         str(path.relative_to(PROJECT_ROOT)): file_hash(path)
-        for path in sorted((PROJECT_ROOT / "src").rglob("*.py"))
+        for path in [
+            *sorted((PROJECT_ROOT / "src").rglob("*.py")),
+            *sorted((PROJECT_ROOT / "training").glob("*.py")),
+        ]
     }
     files["training/serving-requirements.txt"] = file_hash(
         PROJECT_ROOT / "training/serving-requirements.txt"
