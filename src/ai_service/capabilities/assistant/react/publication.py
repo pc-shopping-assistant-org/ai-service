@@ -100,6 +100,7 @@ def bind_publication_context(
                 run_id=context.run_id,
                 message=user_message,
                 catalog=context.catalog,
+                saved_build=context.saved_build.snapshot if context.saved_build else None,
             )
     if confirmation is not None or user_receipts:
         tasks = [

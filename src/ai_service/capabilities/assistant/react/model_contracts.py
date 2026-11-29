@@ -6,6 +6,9 @@ from uuid import UUID
 
 from pydantic import Field, StrictInt
 
+from ai_service.capabilities.assistant.requirements.compiler import (
+    SUPPORTED_PROPOSAL_PREDICATES,
+)
 from ai_service.capabilities.assistant.requirements.contracts import (
     QuantityValue,
     Subject,
@@ -31,7 +34,11 @@ class RequirementInput(Contract):
     )
     predicate: str = Field(
         pattern=r"^[a-z][a-z0-9_]{0,63}$",
-        description="Property only: budget, accessory_budget, use_case, capacity, media, brand, model, identity, selection, scope. Never include the subject or spaces.",
+        description=(
+            "Property only: "
+            + ", ".join(SUPPORTED_PROPOSAL_PREDICATES)
+            + ". Never include the subject or spaces."
+        ),
     )
     value: StrictInt | str | None = None
     unit: QuantityUnit | None = None
@@ -44,7 +51,10 @@ class RequirementInput(Contract):
         default=None,
         description="For an update or CLEAR, copy the existing matching requirement ID from application context. Omit only for a new requirement.",
     )
-    operator: Literal["EQ", "GTE", "LTE", "NEQ"] = "EQ"
+    operator: Literal["EQ", "GTE", "LTE", "NEQ"] = Field(
+        default="EQ",
+        description="EQ (match), GTE (at least), LTE (at most), NEQ (exclude/avoid a brand, model, spec, or current saved_build part).",
+    )
     strength: Literal["HARD", "SOFT"] = "HARD"
 
     def quoted(self) -> QuotedDraftItem:

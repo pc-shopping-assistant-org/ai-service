@@ -91,6 +91,34 @@ _COLOR_ALIASES: dict[str, str] = {
 _TRUTHY_TEXT = frozenset({"true", "yes", "1", "co", "có", "wifi", "modular", "full", "semi"})
 _FALSY_TEXT = frozenset({"false", "no", "0", "khong", "không", "none"})
 
+SUPPORTED_COMPONENT_PREDICATES: tuple[str, ...] = (
+    "capacity",
+    "media",
+    "interface",
+    "wattage",
+    "vram_gb",
+    "socket",
+    "ram_type",
+    "form_factor",
+    "cooler_type",
+    "efficiency_rating",
+    "modular",
+    "chipset",
+    "wifi",
+    "color",
+    "brand",
+    "model",
+    "identity",
+)
+SUPPORTED_PROPOSAL_PREDICATES: tuple[str, ...] = (
+    "budget",
+    "accessory_budget",
+    "use_case",
+    "scope",
+    "selection",
+    *SUPPORTED_COMPONENT_PREDICATES,
+)
+
 
 def _norm_alnum(value: str) -> str:
     return "".join(char for char in value.casefold() if char.isalnum())

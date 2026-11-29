@@ -77,7 +77,14 @@ CONTROL_DESCRIPTIONS = {
         'Workload: subject="WORKLOAD", predicate="use_case", target="GOAL", operator="EQ", value one of '
         + ", ".join(profile.value for profile in UseCaseProfile)
         + '; never guess a profile. RAM/storage: subject="RAM"/"STORAGE", predicate="capacity", numeric value with GB/TB; '
-        'SSD/HDD: subject="STORAGE", predicate="media", text value. Capacity is HARD; preferences SOFT. Exact identity text resolves through catalog. '
+        'SSD/HDD: subject="STORAGE", predicate="media", text value; '
+        'PSU wattage: subject="PSU", predicate="wattage", unit="W"; GPU VRAM: subject="GPU", predicate="vram_gb", unit="GB"; '
+        "also supports brand, model, socket, ram_type, form_factor, cooler_type, efficiency_rating, modular, chipset, wifi, color, interface. "
+        'Use operator="NEQ" to exclude/avoid a brand, model, spec, or use predicate="identity", operator="NEQ", value="CURRENT" '
+        "to swap/exclude the current part of that slot in saved_build. "
+        "To modify, swap, upgrade, exclude, or add constraints to an existing saved_build, ALWAYS call propose_requirements first; "
+        "search_catalog only inspects products and never updates saved_build. "
+        "Capacity/hard constraints are HARD; preferences SOFT. Exact identity text resolves through catalog. "
         "Owned uses RESOURCE; paid pins use identity requirements. "
         "If subject/predicate already exists, SET/CLEAR must copy its target_id from context; do not add a second budget. "
         "source_text is only your own suggestion (requires consent)."

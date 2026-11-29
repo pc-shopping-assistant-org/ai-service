@@ -645,6 +645,7 @@ def build_loop_nodes(
                     run_id=ctx.run_id,
                     message=state["message"],
                     catalog=ctx.catalog,
+                    saved_build=ctx.saved_build.snapshot if ctx.saved_build else None,
                 )
                 update.update(
                     {

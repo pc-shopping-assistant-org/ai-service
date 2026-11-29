@@ -30,6 +30,7 @@ async def resolve_requirement_proposal(
     message: str,
     conversation_revision: int,
 ) -> RequirementAdmission | PendingResolution | UserRequirementReceipt:
+    saved_build = context.saved_build.snapshot if context.saved_build else None
     if action.source_text is None:
         receipt = admit_source_draft(
             context.requirements,
@@ -37,6 +38,7 @@ async def resolve_requirement_proposal(
             run_id=context.run_id,
             message=message,
             catalog=context.catalog,
+            saved_build=saved_build,
         )
         if receipt is not None:
             return receipt
@@ -48,6 +50,7 @@ async def resolve_requirement_proposal(
         message=text,
         state=context.requirements,
         catalog=context.catalog,
+        saved_build=saved_build,
     )
     if resolution.patch is None:
         return PendingResolution(

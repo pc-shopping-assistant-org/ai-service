@@ -10,6 +10,7 @@ from uuid import UUID, uuid5
 from pydantic import Field, StrictInt
 
 from ai_service.capabilities.assistant.provenance import CatalogRowV1
+from ai_service.capabilities.assistant.public_contracts import PublicBuildV1
 from ai_service.capabilities.assistant.stateful_contracts import (
     ClarificationReplyV1,
     ClarificationSelectionV1,
@@ -203,6 +204,7 @@ def resolve_draft(
     quantity_confirmations: dict[int, QuantityConfirmation] | None = None,
     item_sources: dict[int, DraftSource] | None = None,
     discarded_items: list[int] | None = None,
+    saved_build: PublicBuildV1 | None = None,
 ) -> Resolution:
     if isinstance(draft, RequirementDraft):
         draft = RequirementDraft.model_validate(draft.model_dump())
@@ -325,40 +327,62 @@ def resolve_draft(
                 )
                 continue
             text = _normalized(value.text)
-            if text not in _normalized(quote):
-                raise ValueError("Identity mention absent from source evidence")
-            candidates = [
-                row
-                for row in catalog
-                if row.component.category == item.subject
+            saved_part = (
+                next(
+                    (
+                        part
+                        for part in saved_build.parts
+                        if part.slot == item.subject
+                    ),
+                    None,
+                )
+                if allow_neq_identity and saved_build is not None
+                else None
+            )
+            if (
+                saved_part is not None
+                and saved_part.variant_id is not None
                 and (
-                    text in _normalized(row.component.name)
-                    or text == _normalized(row.sku)
+                    text == "current"
+                    or (bool(text) and text in _normalized(saved_part.name))
                 )
-            ]
-            exact = [
-                row
-                for row in candidates
-                if text in (_normalized(row.component.name), _normalized(row.sku))
-            ]
-            selected = (selections or {}).get(index)
-            if selected is not None:
-                if selected not in {row.variant_id for row in candidates}:
-                    raise ValueError("Unavailable clarification candidate")
-                value = ReferenceValue(variant_id=selected)
-            elif len(candidates) == 1 and len(exact) == 1:
-                value = ReferenceValue(variant_id=exact[0].variant_id)
+            ):
+                value = ReferenceValue(variant_id=saved_part.variant_id)
             else:
-                pending.append(
-                    Pending(
-                        item_index=index,
-                        reason="AMBIGUOUS_VARIANT"
-                        if candidates
-                        else "VARIANT_NOT_FOUND",
-                        candidate_ids=[row.variant_id for row in candidates[:20]],
+                if text not in _normalized(quote):
+                    raise ValueError("Identity mention absent from source evidence")
+                candidates = [
+                    row
+                    for row in catalog
+                    if row.component.category == item.subject
+                    and (
+                        text in _normalized(row.component.name)
+                        or text == _normalized(row.sku)
                     )
-                )
-                continue
+                ]
+                exact = [
+                    row
+                    for row in candidates
+                    if text in (_normalized(row.component.name), _normalized(row.sku))
+                ]
+                selected = (selections or {}).get(index)
+                if selected is not None:
+                    if selected not in {row.variant_id for row in candidates}:
+                        raise ValueError("Unavailable clarification candidate")
+                    value = ReferenceValue(variant_id=selected)
+                elif len(candidates) == 1 and len(exact) == 1:
+                    value = ReferenceValue(variant_id=exact[0].variant_id)
+                else:
+                    pending.append(
+                        Pending(
+                            item_index=index,
+                            reason="AMBIGUOUS_VARIANT"
+                            if candidates
+                            else "VARIANT_NOT_FOUND",
+                            candidate_ids=[row.variant_id for row in candidates[:20]],
+                        )
+                    )
+                    continue
         if item.target == "RESOURCE":
             assert isinstance(value, ReferenceValue)
             patch.set_resources.append(
