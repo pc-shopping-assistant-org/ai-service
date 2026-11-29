@@ -9,3 +9,8 @@ __pycache__
 *.py[cod]
 tests
 evals
+flows
+training_workspace
+training_workspace_2
+training/artifacts
+*.jsonl
