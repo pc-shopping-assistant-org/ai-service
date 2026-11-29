@@ -74,7 +74,7 @@ jobs:
     name: Build image
     needs: verify
     if: >-
-      startsWith(github.ref, 'refs/heads/release/') &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')) &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -85,15 +85,21 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Resolve image version from release branch
+      - name: Resolve image tag
         id: version
         shell: bash
         run: |
           set -euo pipefail
-          version=${GITHUB_REF_NAME#release/v}
-          version_pattern='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?'
-          [[ "$GITHUB_REF_NAME" == release/v* && "$version" =~ ^${version_pattern}$ ]] || { echo 'Use release/vX.Y.Z or release/vX.Y.Z-rc.N' >&2; exit 2; }
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+            echo "semver=" >> "$GITHUB_OUTPUT"
+            echo "tag=sha-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          else
+            version=${GITHUB_REF_NAME#release/v}
+            version_pattern='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?'
+            [[ "$GITHUB_REF_NAME" == release/v* && "$version" =~ ^${version_pattern}$ ]] || { echo 'Use release/vX.Y.Z or release/vX.Y.Z-rc.N' >&2; exit 2; }
+            echo "semver=$version" >> "$GITHUB_OUTPUT"
+            echo "tag=$version" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -112,7 +118,7 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
-            type=raw,value=${{ steps.version.outputs.version }}
+            type=raw,value=${{ steps.version.outputs.semver }},enable=${{ steps.version.outputs.semver != '' }}
             type=sha,format=long,prefix=sha-
 
       - name: Build and publish image
@@ -134,11 +140,11 @@ jobs:
         env:
           INFRA_RELEASE_APP_ID: ${{ secrets.INFRA_RELEASE_APP_ID }}
           INFRA_RELEASE_APP_PRIVATE_KEY: ${{ secrets.INFRA_RELEASE_APP_PRIVATE_KEY }}
-          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
-          if [[ "$VERSION" == *-rc.* ]]; then
-            echo "::notice::Skipping automatic infra release bump for prerelease tag $VERSION."
+          if [[ "$TAG" == *-rc.* ]]; then
+            echo "::notice::Skipping automatic infra release bump for prerelease tag $TAG."
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           elif [[ -z "${INFRA_RELEASE_APP_ID:-}" || -z "${INFRA_RELEASE_APP_PRIVATE_KEY:-}" ]]; then
             echo "::notice::INFRA_RELEASE_APP_ID or INFRA_RELEASE_APP_PRIVATE_KEY is not configured; skipping automatic infra release bump."
@@ -162,12 +168,12 @@ jobs:
         shell: bash
         env:
           INFRA_RELEASE_TOKEN: ${{ steps.infra_app_token.outputs.token }}
-          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
           payload=$(jq -n \
             --arg service "ai" \
-            --arg tag "$VERSION" \
+            --arg tag "$TAG" \
             --arg source_repo "$GITHUB_REPOSITORY" \
             --arg source_sha "$GITHUB_SHA" \
             '{event_type: "bump-image", client_payload: {service: $service, tag: $tag, source_repo: $source_repo, source_sha: $source_sha}}')
@@ -177,4 +183,4 @@ jobs:
             -H "X-GitHub-Api-Version: 2022-11-28" \
             "https://api.github.com/repos/${GITHUB_REPOSITORY_OWNER}/infra/dispatches" \
             -d "$payload"
-          echo "Dispatched bump-image (ai=$VERSION) to ${GITHUB_REPOSITORY_OWNER}/infra."
+          echo "Dispatched bump-image (ai=$TAG) to ${GITHUB_REPOSITORY_OWNER}/infra."
