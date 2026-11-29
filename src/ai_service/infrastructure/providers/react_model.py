@@ -485,7 +485,8 @@ def parse_flexible_response(
             else []
         )
         logger.warning(
-            "model.response_rejected error_type=%s fields=%s reason=%s",
+            "model.response_rejected calls=%s error_type=%s fields=%s reason=%s",
+            [call.name for call in calls] if "calls" in locals() else [],
             type(error).__name__,
             locations,
             str(error)[:160],

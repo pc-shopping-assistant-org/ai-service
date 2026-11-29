@@ -23,6 +23,10 @@ from ai_service.capabilities.assistant.source_quotes import (
 def test_unicode_quote_binding_uses_python_character_positions():
     message = "Tư vấn RAM 32GB nhé"
     assert quote_span(message, "RAM 32GB") == {"start": 7, "end": 15}
+    assert quote_span("Đổi card đồ họa sang mẫu khác đi", "đổi card đồ họa") == {
+        "start": 0,
+        "end": 15,
+    }
 
 
 @pytest.mark.parametrize("message, quote", [("RAM RAM", "RAM"), ("Build PC", "GPU")])

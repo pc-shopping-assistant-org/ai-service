@@ -27,6 +27,24 @@ from ai_service.capabilities.assistant.stateful_contracts import (
 from .contracts import ProductReview, WebExcerpt
 from .submissions import ResultSelection, SubmitResults
 
+_QUANTITY_PREDICATES = frozenset(
+    {"capacity", "wattage", "vram", "vram_gb", "budget", "accessory_budget", "fps"}
+)
+_COMPACT_UNIT_MAP: dict[str, QuantityUnit] = {
+    "gb": "GB",
+    "tb": "TB",
+    "gib": "GiB",
+    "tib": "TiB",
+    "w": "W",
+    "fps": "FPS",
+    "vnd": "VND",
+    "vnđ": "VND",
+    "đ": "VND",
+}
+_COMPACT_QUANTITY_RE = re.compile(
+    r"^([0-9]+)\s*(gb|tb|gib|tib|w|fps|vnd|vnđ|đ)$", re.IGNORECASE
+)
+
 
 class RequirementInput(Contract):
     subject: Subject = Field(
@@ -43,7 +61,7 @@ class RequirementInput(Contract):
     value: StrictInt | str | None = None
     unit: QuantityUnit | None = None
     quote: Text = Field(
-        description="Copy the exact words from the latest user message. For a short reply, copy the reply verbatim without expanding it."
+        description="Copy exact words from the latest user message (never from saved_build). For a short reply, copy the reply verbatim without expanding it."
     )
     target: Literal["REQUIREMENT", "GOAL", "RESOURCE"] = "REQUIREMENT"
     operation: Literal["SET", "CLEAR"] = "SET"
@@ -59,19 +77,30 @@ class RequirementInput(Contract):
 
     def quoted(self) -> QuotedDraftItem:
         value = self.value
-        # Provider tool schemas may encode the numeric branch of a union as text.
-        # Normalize exact unsigned integers only when the quantity has a unit.
-        if (
-            self.unit is not None
+        unit = self.unit
+        # Provider tool schemas may encode the numeric branch of a union as text
+        # (e.g. "650" with unit="W", or compact "650W" / "32GB" on quantity predicates).
+        if unit is not None and isinstance(value, str):
+            stripped = value.strip()
+            if re.fullmatch(r"[0-9]+", stripped):
+                value = int(stripped)
+            elif match := re.fullmatch(
+                rf"([0-9]+)\s*{re.escape(unit)}", stripped, re.IGNORECASE
+            ):
+                value = int(match.group(1))
+        elif (
+            unit is None
             and isinstance(value, str)
-            and re.fullmatch(r"[0-9]+", value)
+            and self.predicate in _QUANTITY_PREDICATES
         ):
-            value = int(value)
-        if self.unit is not None and not isinstance(value, int):
+            if match := _COMPACT_QUANTITY_RE.fullmatch(value.strip()):
+                value = int(match.group(1))
+                unit = _COMPACT_UNIT_MAP[match.group(2).casefold()]
+        if unit is not None and not isinstance(value, int):
             raise ValueError("Only a numeric quantity can have a unit")
         projected = (
-            {"kind": "QUANTITY", "amount": value, "unit": self.unit}
-            if self.unit is not None
+            {"kind": "QUANTITY", "amount": value, "unit": unit}
+            if unit is not None
             else {"kind": "UNRESOLVED_QUANTITY", "amount": value}
             if isinstance(value, int)
             else {"kind": "TEXT", "text": value}

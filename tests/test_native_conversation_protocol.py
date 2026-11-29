@@ -2011,3 +2011,36 @@ async def test_saved_build_partial_edit_via_neq_constraints_and_current_slot_swa
         updated_b, build_b.result.receipt.compilation, build_b.result.receipt.build, catalog, observed_use_case=UseCaseProfile.GAMING_1080P
     )
     assert report_b.hard_satisfied is True
+
+    # Case C: Compact string quantity ("650W" without separate unit), lowercased quote,
+    # and saved_build variant_id mistakenly placed in target_id all normalize cleanly.
+    call_c = ToolCall(
+        call_id="tc2_c",
+        name="propose_requirements",
+        arguments={
+            "items": [
+                {
+                    "subject": "GPU",
+                    "predicate": "identity",
+                    "operator": "NEQ",
+                    "target_id": str(gpu_msi.variant_id),
+                    "value": str(gpu_msi.variant_id),
+                    "quote": "đổi card đồ họa đi",
+                },
+                {
+                    "subject": "PSU",
+                    "predicate": "wattage",
+                    "operator": "GTE",
+                    "value": "650W",
+                    "quote": "nguồn tối thiểu 650w",
+                },
+            ]
+        },
+    )
+    decision_c = normalize_control(call_c, [], msg_a, ctx_a.model_copy(update={"requirements": base_state}))
+    assert decision_c.action.draft.items[0].target_id is None
+    assert decision_c.action.draft.items[1].value == QuantityValue(amount=650, unit="W")
+    resolved_c = await resolve_requirement_proposal(
+        decision_c.action, ctx_a.model_copy(update={"requirements": base_state}), msg_a, 1
+    )
+    assert isinstance(resolved_c, UserRequirementReceipt)

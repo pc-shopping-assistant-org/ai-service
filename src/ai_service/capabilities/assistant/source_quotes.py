@@ -1,5 +1,6 @@
 """Model-facing quotes; source offsets belong to application code only."""
 
+import re
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -39,11 +40,18 @@ def quote_span(
         raise ValueError("Empty source quote")
     bound = len(source) if end is None else end
     position = source.find(quote, start, bound)
-    if position < 0:
+    if position >= 0:
+        if source.find(quote, position + 1, bound) >= 0:
+            raise ValueError("Ambiguous source quote")
+        return {"start": position, "end": position + len(quote)}
+    tokens = quote.strip().split()
+    pattern = re.compile(r"\s+".join(re.escape(token) for token in tokens), re.IGNORECASE)
+    matches = list(pattern.finditer(source, start, bound))
+    if not matches:
         raise ValueError("Source quote not found")
-    if source.find(quote, position + 1, bound) >= 0:
+    if len(matches) > 1:
         raise ValueError("Ambiguous source quote")
-    return {"start": position, "end": position + len(quote)}
+    return {"start": matches[0].start(), "end": matches[0].end()}
 
 
 class QuotedEvidence(Contract):
@@ -52,9 +60,10 @@ class QuotedEvidence(Contract):
     def bound(
         self, source: str, *, start: int = 0, end: int | None = None
     ) -> dict[str, str | int]:
+        span = quote_span(source, self.quote, start=start, end=end)
         return {
-            "quote": self.quote,
-            **quote_span(source, self.quote, start=start, end=end),
+            "quote": source[span["start"] : span["end"]],
+            **span,
         }
 
 
@@ -73,7 +82,7 @@ class QuotedTaskBatch(Contract):
             tasks.append(
                 {
                     "kind": task.kind,
-                    "quote": task.quote,
+                    "quote": source[task_span["start"] : task_span["end"]],
                     **task_span,
                     "subjects": [
                         subject.bound(source, **task_span) for subject in task.subjects

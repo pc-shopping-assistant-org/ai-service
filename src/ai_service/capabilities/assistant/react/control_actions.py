@@ -188,6 +188,17 @@ def normalize_control(
                     item.target = "GOAL"
                 elif item.target_id in context.requirements.requirements:
                     item.target = "REQUIREMENT"
+                elif (
+                    item.operation == "SET"
+                    and item.target_id is not None
+                    and item.target_id not in context.requirements.available_resources
+                    and context.saved_build is not None
+                    and any(
+                        part.variant_id == item.target_id
+                        for part in context.saved_build.snapshot.parts
+                    )
+                ):
+                    item.target_id = None
         action = ProposeRequirementsAction(
             draft=draft,
             source_text=quoted.source_text,

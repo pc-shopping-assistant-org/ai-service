@@ -344,6 +344,7 @@ def resolve_draft(
                 and saved_part.variant_id is not None
                 and (
                     text == "current"
+                    or text == str(saved_part.variant_id).casefold()
                     or (bool(text) and text in _normalized(saved_part.name))
                 )
             ):

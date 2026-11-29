@@ -222,10 +222,30 @@ def build_loop_nodes(
         )
         merged = state | loaded if loaded else state
         ctx = runtime.current(merged) if loaded else ctx
-        if not should_build or not (
-            ctx.catalog_ready
-            and compile_requirements(ctx.requirements, ctx.catalog).ready
-        ):
+        compilation = (
+            compile_requirements(ctx.requirements, ctx.catalog)
+            if should_build and ctx.catalog_ready
+            else None
+        )
+        if not should_build or compilation is None or not compilation.ready:
+            if ctx.requirements != runtime.trusted.requirements:
+                preflight = (
+                    compilation
+                    if compilation is not None
+                    else compile_requirements(ctx.requirements, ctx.catalog)
+                )
+                blocked = [
+                    f"{m.subject}.{m.predicate}:{m.status.value}:{m.reason.value}"
+                    for m in preflight.mapping
+                    if m.status != "APPLIED"
+                ]
+                logger.warning(
+                    "[%s] prepare_agent.build_skipped should_build=%s catalog_ready=%s blocked=%s",
+                    str(ctx.run_id)[:8],
+                    should_build,
+                    ctx.catalog_ready,
+                    blocked,
+                )
             if (
                 can_clarify
                 and (
@@ -671,9 +691,19 @@ def build_loop_nodes(
                         else ReActPhase.REQUIREMENTS_UNCHANGED.code,
                     }
                 )
-        except ValueError:
+        except ValueError as exc:
+            logger.warning(
+                "[%s] resolve_proposal.rejected error=%s items=%s",
+                str(ctx.run_id)[:8],
+                str(exc)[:160],
+                [
+                    f"{i.subject}.{i.predicate}:{i.operator}"
+                    for i in action.draft.items[:6]
+                ],
+            )
             return runtime.bounded(
-                state, loaded | runtime.repair(state, "INVALID_ACTION")
+                state,
+                loaded | runtime.repair(state, "INVALID_ACTION", [str(exc)[:160]]),
             )
         return runtime.bounded(
             state, loaded | runtime.acknowledge_control(state, update)
