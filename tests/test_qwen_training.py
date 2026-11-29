@@ -444,3 +444,142 @@ def test_bf16_lora_mode_skips_4bit_quantization_and_enables_input_grads(
     assert "quantization_config" not in called["model_kwargs"]
     assert called["model_kwargs"]["attn_implementation"] == "flash_attention_2"
     assert manifest["config"]["load_in_4bit"] is False
+
+
+def test_publish_normalizes_and_uploads_adapter_or_merged_bf16_to_hf(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace as NS
+
+    import ai_service.training.publish as pub
+    import ai_service.training.train as train_mod
+    from ai_service.training.serve import serving_command
+
+    adapter_dir = tmp_path / "final_adapter"
+    adapter_dir.mkdir()
+    (adapter_dir / "adapter_config.json").write_text('{"r": 16}')
+    (adapter_dir / "adapter_model.safetensors").write_text("stub")
+    (adapter_dir / "tokenizer_config.json").write_text("{}")
+
+    fixed_calls: list[dict[str, str]] = []
+    hf_calls: dict[str, object] = {}
+
+    class FakeHfApi:
+        def __init__(self, token):
+            hf_calls["token"] = token
+
+        def create_repo(self, **kwargs):
+            hf_calls["create_repo"] = kwargs
+
+        def upload_folder(self, **kwargs):
+            hf_calls["upload_folder"] = kwargs
+            hf_calls["uploaded_files"] = sorted(
+                p.name for p in Path(kwargs["folder_path"]).iterdir() if p.is_file()
+            )
+            return NS(commit_url="https://huggingface.co/org/repo/commit/abc")
+
+        def create_tag(self, **kwargs):
+            hf_calls["create_tag"] = kwargs
+
+    fake_st = NS(
+        load_file=lambda p: {
+            "base_model.model.base_model.model.layers.0.lora_A.weight": "w"
+        },
+        save_file=lambda tensors, p: fixed_calls.append(tensors),
+    )
+
+    monkeypatch.setattr(train_mod, "import_module", lambda name: fake_st)
+
+    # 1. Dry-run needs no HF_TOKEN and normalizes in staging copy.
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    dry = pub.publish_artifact(
+        adapter_dir, QwenConfig(), repo_id="gearpc/qwen3-8b-lora", execute=False
+    )
+    assert dry["executed"] is False
+    assert dry["mode"] == "adapter"
+    assert dry["normalized_peft_prefix_keys"] == 1
+    assert "manifest.json" in dry["files"]
+    assert fixed_calls and "base_model.model.layers.0.lora_A.weight" in fixed_calls[0]
+
+    # 2. Execute without HF_TOKEN fails cleanly.
+    with pytest.raises(ValueError, match="MISSING_HF_TOKEN"):
+        pub.publish_artifact(
+            adapter_dir, QwenConfig(), repo_id="gearpc/qwen3-8b-lora", execute=True
+        )
+
+    # 3. Execute adapter upload to private HF repo with tag.
+    monkeypatch.setenv("HF_TOKEN", "hf_test_secret")
+    monkeypatch.setattr(
+        pub,
+        "import_module",
+        lambda name: NS(HfApi=FakeHfApi) if name == "huggingface_hub" else fake_st,
+    )
+    res = pub.publish_artifact(
+        adapter_dir,
+        QwenConfig(),
+        repo_id="gearpc/qwen3-8b-lora",
+        revision_tag="v1.0.0",
+        execute=True,
+    )
+    assert res["executed"] is True
+    assert res["commit_url"] == "https://huggingface.co/org/repo/commit/abc"
+    assert hf_calls["create_repo"]["private"] is True
+    assert hf_calls["create_tag"]["tag"] == "v1.0.0"
+    assert "adapter_model.safetensors" in hf_calls["uploaded_files"]
+
+    # 4. Execute --merge loads base in pure BF16 (no 4-bit), merges, and uploads.
+    merge_obs: dict[str, object] = {}
+
+    class MergedModel:
+        def save_pretrained(self, path, *, safe_serialization):
+            merge_obs["safe_serialization"] = safe_serialization
+            (Path(path) / "model.safetensors").write_text("merged")
+
+    class FakePeft:
+        @staticmethod
+        def from_pretrained(base, path):
+            merge_obs["attached_adapter"] = path
+            return NS(merge_and_unload=lambda: MergedModel())
+
+    class FakeTok:
+        def save_pretrained(self, path):
+            (Path(path) / "tokenizer_config.json").write_text("{}")
+
+    def fake_base_load(model_id, **kwargs):
+        merge_obs["base_kwargs"] = kwargs
+        return NS()
+
+    merge_modules = {
+        "torch": NS(bfloat16="bf16"),
+        "transformers": NS(
+            AutoTokenizer=NS(from_pretrained=lambda *a, **kw: FakeTok()),
+            AutoModelForCausalLM=NS(from_pretrained=fake_base_load),
+        ),
+        "peft": NS(PeftModel=FakePeft),
+        "huggingface_hub": NS(HfApi=FakeHfApi),
+    }
+    monkeypatch.setattr(pub, "import_module", merge_modules.__getitem__)
+    merged_local = tmp_path / "merged_local"
+    merged_res = pub.publish_artifact(
+        adapter_dir,
+        QwenConfig(),
+        repo_id="gearpc/qwen3-8b-merged",
+        merge=True,
+        merged_output=merged_local,
+        execute=True,
+    )
+    assert merged_res["mode"] == "merged-bf16"
+    assert merge_obs["base_kwargs"]["dtype"] == "bf16"
+    assert "quantization_config" not in merge_obs["base_kwargs"]
+    assert merge_obs["safe_serialization"] is True
+    assert (merged_local / "model.safetensors").is_file()
+    assert (merged_local / "publish_manifest.json").is_file()
+
+    # 5. serve.py supports --adapter-repo and --merged-repo directly from HF.
+    cmd_lora = serving_command(QwenConfig(), adapter_repo="gearpc/qwen3-8b-lora")
+    assert "--enable-lora" in cmd_lora
+    assert "gearpc-qwen3-8b=gearpc/qwen3-8b-lora" in cmd_lora
+
+    cmd_merged = serving_command(QwenConfig(), merged_repo="gearpc/qwen3-8b-merged")
+    assert cmd_merged[:3] == ["vllm", "serve", "gearpc/qwen3-8b-merged"]
+    assert "--enable-lora" not in cmd_merged
