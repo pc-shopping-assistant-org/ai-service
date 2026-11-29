@@ -165,20 +165,48 @@ def resolve_result_selection(
         or not set(ids) <= by_id.keys()
     ):
         raise ValueError("Submission requires canonical unique tool selections")
+    known_refs = {
+        ref
+        for record in records
+        if record.result and record.result.status == "COMPLETED"
+        for ref in record.result.evidence_refs
+    }
     build_by_uuid = {
         str(record.result.result.build_ref): record.result.result.build_ref
         for record in records
         if record.result and isinstance(record.result.result, BuildResult)
     }
-    normalized_refs = [
-        f"build:{ref}" if ref in build_by_uuid else ref
-        for ref in selection.evidence_refs
-    ]
+    build_alias_to_ref: dict[str, str] = {}
+    for record in records:
+        if not record.result or not isinstance(record.result.result, BuildResult):
+            continue
+        payload = record.result.result
+        canonical_ref = f"build:{payload.build_ref}"
+        build_alias_to_ref[str(payload.build_ref)] = canonical_ref
+        build_alias_to_ref.setdefault(record.call.call_id, canonical_ref)
+        if payload.receipt.build is not None:
+            for part in payload.receipt.build.parts.values():
+                if part.id is not None:
+                    part_id = str(part.id)
+                    build_alias_to_ref.setdefault(part_id, canonical_ref)
+                    build_alias_to_ref.setdefault(
+                        f"catalog:variant:{part_id}", canonical_ref
+                    )
+
+    def _normalize_ref(ref: str) -> str:
+        if ref in known_refs:
+            return ref
+        return build_alias_to_ref.get(ref, ref)
+
+    normalized_refs = list(
+        dict.fromkeys(_normalize_ref(ref) for ref in selection.evidence_refs)
+    )
     normalized_explanation_refs = (
-        [
-            f"build:{ref}" if ref in build_by_uuid else ref
-            for ref in selection.explanation_evidence_refs
-        ]
+        list(
+            dict.fromkeys(
+                _normalize_ref(ref) for ref in selection.explanation_evidence_refs
+            )
+        )
         if selection.explanation_evidence_refs is not None
         else None
     )
@@ -347,8 +375,63 @@ def derive_final_action(
     if len(parts) == 1:
         if parts[0].task_index != 0:
             raise ValueError("A single result must target the first requested task")
+        part = parts[0]
+        built_records = [
+            record
+            for record in records
+            if record.result
+            and record.result.status == "COMPLETED"
+            and isinstance(record.result.result, BuildResult)
+            and record.result.result.receipt.outcome == "BUILT"
+        ]
+        if len(built_records) == 1 and part.outcome in {"ANSWERED", "BUILT"}:
+            built_record = built_records[0]
+            assert built_record.result is not None
+            assert isinstance(built_record.result.result, BuildResult)
+            known_refs = {
+                ref
+                for record in records
+                if record.result and record.result.status == "COMPLETED"
+                for ref in record.result.evidence_refs
+            }
+            valid_refs = list(
+                dict.fromkeys(
+                    [
+                        *built_record.result.evidence_refs,
+                        *(
+                            ref
+                            for ref in part.answer.evidence_refs
+                            if ref in known_refs
+                        ),
+                    ]
+                )
+            )
+            explanation = part.answer.explanation
+            if explanation is not None:
+                valid_exp_refs = list(
+                    dict.fromkeys(
+                        ref
+                        for ref in explanation.evidence_refs
+                        if ref in set(valid_refs)
+                    )
+                ) or list(built_record.result.evidence_refs)
+                explanation = explanation.model_copy(
+                    update={"evidence_refs": valid_exp_refs}
+                )
+            part = part.model_copy(
+                update={
+                    "outcome": "BUILT",
+                    "answer": part.answer.model_copy(
+                        update={
+                            "build_ref": built_record.result.result.build_ref,
+                            "evidence_refs": valid_refs,
+                            "explanation": explanation,
+                        }
+                    ),
+                }
+            )
         return FinalAnswerAction.model_validate(
-            parts[0].model_dump(exclude={"task_index"})
+            part.model_dump(exclude={"task_index"})
         )
     return FinalAnswerAction(
         outcome="MULTI_TASK",

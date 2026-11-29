@@ -493,7 +493,7 @@ class FlexiblePublicationInput(Contract):
                 raise ValueError("Unresolved free choice cannot change accepted state")
             waiting = pending.model_copy(
                 update={
-                    "waiting_message": "Chưa xác định được lựa chọn. Vui lòng chọn một tùy chọn đã nêu.",
+                    "waiting_message": "Mình chưa nhận ra lựa chọn bạn muốn — bạn bấm vào một gợi ý bên dưới hoặc nhắn rõ hơn giúp mình nhé!",
                     "response": None,
                 }
             )
@@ -548,7 +548,7 @@ class FlexiblePublicationInput(Contract):
                         task_message_id=self.task_message_id,
                         task_message=self.task_message,
                         status="WAITING_INPUT",
-                        waiting_message="Cần xác định rõ sản phẩm hoặc cấu hình để hoàn thành yêu cầu.",
+                        waiting_message="Bạn chọn giúp mình đúng sản phẩm hoặc cấu hình muốn hỏi ở bên dưới để mình tư vấn chính xác nhất nhé!",
                         pending_task_resolution=unresolved,
                     ).model_dump()
                 }

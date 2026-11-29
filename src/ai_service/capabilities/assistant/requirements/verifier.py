@@ -16,7 +16,11 @@ from ai_service.capabilities.pc_builder.optimizer import (
 )
 from ai_service.capabilities.pc_builder.schemas import SelectedBuild, UseCaseProfile
 
-from .compiler import Compilation, predicate_value
+from .compiler import (
+    Compilation,
+    is_supported_component_predicate,
+    predicate_value,
+)
 from .contracts import (
     CanonicalRequirementState,
     QuantityValue,
@@ -251,33 +255,14 @@ def verify_satisfaction(
                 elif r.predicate in ("identity", "use_resource") and isinstance(
                     value, ReferenceValue
                 ):
-                    ok = selected.id == value.variant_id and (
-                        r.predicate != "use_resource" or category in expected_owned
-                    )
-                elif (
-                    r.predicate == "capacity"
-                    and isinstance(value, QuantityValue)
-                    and value.unit in ("GB", "TB")
-                    and selected.capacity_gb is not None
-                ):
-                    amount = value.amount * (1000 if value.unit == "TB" else 1)
-                    ok = (
-                        selected.capacity_gb == amount
-                        if r.operator == "EQ"
-                        else selected.capacity_gb >= amount
-                        if r.operator == "GTE"
-                        else selected.capacity_gb <= amount
-                    )
-                elif r.predicate in ("brand", "media") and isinstance(value, TextValue):
-                    actual = (
-                        selected.brand
-                        if r.predicate == "brand"
-                        else selected.extra_specs.get("storage_media")
-                    )
-                    ok = (
-                        isinstance(actual, str)
-                        and actual.casefold() == value.text.casefold()
-                    )
+                    if r.predicate == "identity" and r.operator == "NEQ":
+                        ok = predicate_value(r, selected) is True
+                    else:
+                        ok = selected.id == value.variant_id and (
+                            r.predicate != "use_resource" or category in expected_owned
+                        )
+                elif is_supported_component_predicate(r):
+                    ok = predicate_value(r, selected) is True
         report.results.append(
             Satisfaction(
                 requirement_id=r.id,

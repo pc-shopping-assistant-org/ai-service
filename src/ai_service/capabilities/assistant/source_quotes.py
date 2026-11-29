@@ -91,7 +91,7 @@ class QuotedDraftItem(Contract):
     target_id: UUID | None = None
     subject: Subject
     predicate: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
-    operator: Literal["EQ", "GTE", "LTE"] = "EQ"
+    operator: Literal["EQ", "GTE", "LTE", "NEQ"] = "EQ"
     strength: Literal["HARD", "SOFT"] = "HARD"
     value: (
         Annotated[

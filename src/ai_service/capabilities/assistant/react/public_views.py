@@ -23,12 +23,16 @@ from ai_service.capabilities.assistant.requirements.contracts import (
     Subject,
     Value,
 )
-from ai_service.capabilities.assistant.requirements.resolver import PendingDraft
+from ai_service.capabilities.assistant.requirements.resolver import (
+    DraftItem,
+    PendingDraft,
+)
 from ai_service.capabilities.assistant.requirements.units import UnresolvedQuantityValue
 from ai_service.capabilities.assistant.schemas import ProductCard
 from ai_service.capabilities.assistant.stateful_contracts import (
     Contract,
     NonNegativeInt,
+    QuantityUnit,
     Text,
 )
 
@@ -62,7 +66,7 @@ class PublicProposalChangeV2(Contract):
     item_id: UUID
     subject: Subject | None = None
     predicate: Text | None = None
-    operator: Literal["EQ", "GTE", "LTE"] | None = None
+    operator: Literal["EQ", "GTE", "LTE", "NEQ"] | None = None
     strength: Literal["HARD", "SOFT"] | None = None
     value: Value | None = None
     variant_id: UUID | None = None
@@ -188,6 +192,29 @@ class RunCompletedV2(RunCompletedV1):
     result: TurnResultV2
 
 
+_ALL_QUANTITY_UNITS: list[QuantityUnit] = [
+    "VND",
+    "GB",
+    "TB",
+    "GiB",
+    "TiB",
+    "W",
+    "FPS",
+]
+
+
+def _unit_options_for_item(item: DraftItem) -> list[QuantityUnit]:
+    if item.predicate in {"capacity", "vram", "vram_gb"}:
+        return ["GB", "TB"]
+    if item.predicate in {"budget", "accessory_budget"}:
+        return ["VND"]
+    if item.predicate == "wattage":
+        return ["W"]
+    if item.predicate == "fps":
+        return ["FPS"]
+    return list(_ALL_QUANTITY_UNITS)
+
+
 def public_resolution_options(
     pending: PendingDraft, catalog: list[CatalogRowV1]
 ) -> PublicClarificationV1:
@@ -207,11 +234,13 @@ def public_resolution_options(
                 reason=item.reason,
                 quantity_amount=value.amount
                 if isinstance(
-                    value := pending.resolution.draft.items[item.item_index].value,
+                    value := (
+                        draft_item := pending.resolution.draft.items[item.item_index]
+                    ).value,
                     UnresolvedQuantityValue,
                 )
                 else None,
-                unit_options=["VND", "GB", "TB", "GiB", "TiB", "W", "FPS"]
+                unit_options=_unit_options_for_item(draft_item)
                 if item.reason == "QUANTITY_UNIT_REQUIRED"
                 else [],
                 options=[

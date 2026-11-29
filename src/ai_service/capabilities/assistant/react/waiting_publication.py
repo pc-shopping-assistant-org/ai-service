@@ -33,9 +33,12 @@ from ai_service.capabilities.assistant.requirements.proposals import (
     ProposalConfirmation,
 )
 from ai_service.capabilities.assistant.requirements.resolver import (
+    DraftItem,
     PendingDraft,
+    Resolution,
     resolve_draft,
 )
+from ai_service.capabilities.assistant.requirements.units import UnresolvedQuantityValue
 from ai_service.capabilities.assistant.requirements.user_admission import (
     UserRequirementReceipt,
 )
@@ -57,26 +60,120 @@ from .outcomes import TaskOutcome
 from .phases import ReActPhase
 from .publication import bind_publication_context, snapshot_for_requirements
 
-_PENDING_REASON_MESSAGES: dict[str, str] = {
-    "QUANTITY_UNIT_REQUIRED": "Vui lòng xác nhận đơn vị đo (ví dụ: GB, TB, VND...) cho thông số bạn vừa nêu.",
-    "QUANTITY_EVIDENCE_MISMATCH": "Thông số số lượng bạn nêu chưa rõ đơn vị hoặc chưa khớp. Bạn vui lòng ghi rõ lại kèm đơn vị (ví dụ: 32GB RAM, 25 triệu VND).",
-    "QUANTITY_EVIDENCE_AMBIGUOUS": "Thông số số lượng đang có nhiều cách hiểu. Bạn vui lòng nêu rõ một mức cụ thể hơn.",
-    "AMBIGUOUS_REFERENCE": "Có nhiều mẫu linh kiện khớp với tên bạn nêu. Bạn vui lòng chọn đúng mẫu mong muốn.",
-    "AMBIGUOUS_PART": "Có nhiều mẫu linh kiện khớp với tên bạn nêu. Bạn vui lòng chọn đúng mẫu mong muốn.",
-    "PART_NOT_FOUND": "Mình chưa tìm thấy mẫu linh kiện khớp chính xác trong catalog hiện tại. Bạn có thể chọn mẫu khác không?",
-    "REPLACEMENT_TARGET_REQUIRED": "Bạn muốn thay đổi yêu cầu nào đã đặt trước đó? Vui lòng nêu rõ để mình cập nhật.",
+_SUBJECT_LABELS: dict[str, str] = {
+    "SETUP": "cấu hình",
+    "WORKLOAD": "nhu cầu",
+    "CPU": "CPU",
+    "MAINBOARD": "mainboard",
+    "RAM": "RAM",
+    "GPU": "GPU",
+    "STORAGE": "ổ cứng",
+    "PSU": "nguồn",
+    "CASE": "vỏ máy",
+    "COOLER": "tản nhiệt",
+    "MONITOR": "màn hình",
+    "KEYBOARD": "bàn phím",
+    "MOUSE": "chuột",
+    "HEADSET": "tai nghe",
 }
-_DEFAULT_PENDING_MESSAGE = "Mình cần bạn làm rõ thêm thông tin yêu cầu trước khi tiếp tục."
+_PENDING_REASON_MESSAGES: dict[str, str] = {
+    "QUANTITY_UNIT_REQUIRED": "Mình thấy có thông số chưa kèm đơn vị — bạn chọn nhanh đơn vị bên dưới (ví dụ GB, TB, VND...) giúp mình nhé!",
+    "QUANTITY_EVIDENCE_MISMATCH": "Thông số bạn vừa nêu chưa khớp rõ đơn vị. Bạn nhắn lại kèm đơn vị giúp mình nhé (ví dụ: 32 GB RAM, 25 triệu VND).",
+    "QUANTITY_EVIDENCE_AMBIGUOUS": "Thông số số lượng này có thể hiểu theo vài cách khác nhau — bạn chốt giúp mình một mức cụ thể hơn nhé!",
+    "AMBIGUOUS_REFERENCE": "Mình tìm thấy vài mẫu linh kiện khớp với tên bạn nêu. Bạn chọn đúng mẫu mình ưng ở bên dưới nhé!",
+    "AMBIGUOUS_PART": "Mình tìm thấy vài mẫu linh kiện khớp với tên bạn nêu. Bạn chọn đúng mẫu mình ưng ở bên dưới nhé!",
+    "PART_NOT_FOUND": "Mình chưa tìm thấy mẫu linh kiện khớp chính xác trong kho hiện tại. Bạn có muốn đổi sang mẫu khác không?",
+    "REPLACEMENT_TARGET_REQUIRED": "Bạn muốn thay đổi yêu cầu nào đã đặt trước đó? Nhắn rõ giúp mình để mình cập nhật ngay nhé!",
+}
+_DEFAULT_PENDING_MESSAGE = "Mình cần bạn làm rõ thêm một chút trước khi tiếp tục nhé!"
 
 
-def _format_pending_resolution_message(reasons: list[str]) -> str:
-    messages = list(
-        dict.fromkeys(
-            _PENDING_REASON_MESSAGES.get(reason, _DEFAULT_PENDING_MESSAGE)
-            for reason in reasons
-        )
+def _unresolved_quantity_hint(item: DraftItem) -> tuple[str, str | None, int | None]:
+    amount = (
+        item.value.amount
+        if isinstance(item.value, UnresolvedQuantityValue)
+        else None
     )
-    return " ".join(messages) if messages else _DEFAULT_PENDING_MESSAGE
+    subject = _SUBJECT_LABELS.get(item.subject, item.subject)
+    if item.predicate == "budget":
+        base, example = "ngân sách", "triệu"
+    elif item.predicate == "accessory_budget":
+        base, example = "ngân sách phụ kiện", "triệu"
+    elif item.predicate == "capacity":
+        base = subject
+        example = (
+            "TB"
+            if item.subject == "STORAGE" and amount is not None and amount <= 8
+            else "GB"
+        )
+    elif item.predicate in {"vram", "vram_gb"}:
+        base, example = "VRAM", "GB"
+    elif item.predicate == "wattage":
+        base = "công suất nguồn" if item.subject == "PSU" else f"công suất {subject}"
+        example = "W"
+    elif item.predicate == "fps":
+        base, example = "mức FPS", "FPS"
+    else:
+        base, example = subject, None
+    label = f"{base} {amount}" if amount is not None else base
+    return label, example, amount
+
+
+def _format_unit_required_message(resolution: Resolution) -> str:
+    hints: list[tuple[str, str | None, int | None]] = []
+    for pending_item in resolution.pending:
+        if pending_item.reason != "QUANTITY_UNIT_REQUIRED":
+            continue
+        if 0 <= pending_item.item_index < len(resolution.draft.items):
+            hints.append(
+                _unresolved_quantity_hint(resolution.draft.items[pending_item.item_index])
+            )
+    if not hints:
+        return _PENDING_REASON_MESSAGES["QUANTITY_UNIT_REQUIRED"]
+    if len(hints) == 1:
+        label, example, amount = hints[0]
+        if example == "triệu" and amount is not None:
+            return (
+                f"Mình thấy bạn ghi **{label}** nhưng chưa rõ đơn vị — "
+                f"bạn nhắn rõ hơn (ví dụ **{amount} triệu**) hoặc chọn đơn vị bên dưới giúp mình nhé!"
+            )
+        if example is not None and amount is not None:
+            return (
+                f"Mình thấy bạn ghi **{label}** nhưng chưa kèm đơn vị — "
+                f"bạn chọn nhanh đơn vị bên dưới (ví dụ **{amount} {example}**) để mình tiếp tục nhé!"
+            )
+        return (
+            f"Mình thấy bạn ghi **{label}** nhưng chưa kèm đơn vị — "
+            "bạn chọn nhanh đơn vị bên dưới để mình tiếp tục nhé!"
+        )
+    joined = ", ".join(f"**{label}**" for label, _, _ in hints)
+    return (
+        f"Mình thấy các thông số {joined} chưa kèm đơn vị — "
+        "bạn chọn nhanh đơn vị bên dưới giúp mình nhé!"
+    )
+
+
+def _format_pending_resolution_message(
+    resolution_or_reasons: Resolution | list[str],
+) -> str:
+    if isinstance(resolution_or_reasons, Resolution):
+        resolution: Resolution | None = resolution_or_reasons
+        reasons = list(
+            dict.fromkeys(item.reason for item in resolution_or_reasons.pending)
+        )
+    else:
+        resolution = None
+        reasons = list(dict.fromkeys(resolution_or_reasons))
+    messages: list[str] = []
+    for reason in reasons:
+        if reason == "QUANTITY_UNIT_REQUIRED" and resolution is not None:
+            messages.append(_format_unit_required_message(resolution))
+        else:
+            messages.append(
+                _PENDING_REASON_MESSAGES.get(reason, _DEFAULT_PENDING_MESSAGE)
+            )
+    deduped = list(dict.fromkeys(messages))
+    return " ".join(deduped) if deduped else _DEFAULT_PENDING_MESSAGE
 
 
 class PreparedWaitingPublication(Contract):
@@ -237,7 +334,9 @@ def prepare_waiting_publication(
                 snapshot=snapshot,
                 task_outcomes=task_outcomes,
                 pending_resolution=actual_resolution,
-                assistant_message="Còn yêu cầu chưa được làm rõ.",
+                assistant_message=_format_pending_resolution_message(
+                    actual_resolution.draft.resolution
+                ),
             )
         expected_proposal = continued.admission.pending if continued.admission else None
         actual_proposal = PendingRequirementProposal.model_validate(
@@ -255,7 +354,7 @@ def prepare_waiting_publication(
             snapshot=snapshot,
             task_outcomes=task_outcomes,
             pending_proposal=actual_proposal,
-            assistant_message="Yêu cầu đã được làm rõ; đề xuất đang chờ bạn xác nhận trước khi thay đổi state.",
+            assistant_message="Mình đã ghi nhận đủ thông tin rồi! Bạn xem nhanh tóm tắt bên dưới rồi bấm xác nhận để mình lên cấu hình nhé.",
         )
     action = decode_flexible_decision(values.get("decision")).action
     if isinstance(action, AskClarificationAction):
@@ -312,9 +411,7 @@ def prepare_waiting_publication(
             snapshot=snapshot,
             task_outcomes=task_outcomes,
             pending_resolution=actual,
-            assistant_message=_format_pending_resolution_message(
-                [item.reason for item in resolution.pending]
-            ),
+            assistant_message=_format_pending_resolution_message(resolution),
         )
     proposal = PendingRequirementProposal.model_validate(values.get("pending_proposal"))
     if (
@@ -336,5 +433,5 @@ def prepare_waiting_publication(
         snapshot=snapshot,
         task_outcomes=task_outcomes,
         pending_proposal=proposal,
-        assistant_message="Đề xuất thay đổi yêu cầu đang chờ bạn xác nhận; yêu cầu đã công bố chưa thay đổi.",
+        assistant_message="Mình đã tổng hợp yêu cầu của bạn ở bên dưới. Bạn kiểm tra nhanh rồi bấm xác nhận để mình tiến hành nhé!",
     )

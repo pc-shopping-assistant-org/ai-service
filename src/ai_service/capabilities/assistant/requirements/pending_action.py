@@ -15,7 +15,7 @@ from .contracts import CanonicalRequirementState
 from .resolver import PendingDraft
 
 DISCARDED_OUTCOME = "PENDING_DISCARDED"
-DISCARDED_ANSWER = "Đã bỏ yêu cầu đang chờ làm rõ. Yêu cầu và cấu hình đã lưu được giữ nguyên."
+DISCARDED_ANSWER = "Mình đã hủy đề xuất này rồi nhé, cấu hình và yêu cầu trước đó của bạn vẫn giữ nguyên."
 
 
 class PendingActionReceipt(Contract):

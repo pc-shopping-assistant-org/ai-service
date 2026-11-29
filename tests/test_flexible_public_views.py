@@ -49,7 +49,7 @@ def test_unit_resolution_projection_retains_original_amount_and_offered_source()
     public = to_public_flexible(state, canonical)
     assert public.clarification.pending_message_id == pending.draft.message_id
     assert public.clarification.items[0].quantity_amount == 1
-    assert "TB" in public.clarification.items[0].unit_options
+    assert public.clarification.items[0].unit_options == ["GB", "TB"]
     raw = public.model_dump_json()
     assert str(owner) not in raw
     assert "source_messages" not in raw

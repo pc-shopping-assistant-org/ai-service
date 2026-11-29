@@ -1064,3 +1064,720 @@ async def test_prepare_agent_short_circuits_infeasible_build_without_calling_mod
     assert revalidated.flexible is not None
     assert revalidated.flexible.answer is not None
     assert revalidated.flexible.answer.outcome == "INFEASIBLE"
+
+
+@pytest.mark.asyncio
+async def test_submit_result_binds_single_built_pc_despite_part_uuids_duplicates_or_catalog_only_refs(
+    realistic_catalog,
+):
+    from test_requirement_pipeline import rows, state
+
+    from ai_service.capabilities.assistant.react.outcomes import validate_final_answer
+
+    trusted = context(state(), rows(realistic_catalog))
+    service = PCBuildApplicationService()
+    dispatcher = ToolDispatcher(Catalog(), service)
+
+    build_call = ToolCall(call_id="build", name="build_pc", arguments={})
+    build_result = await dispatcher.execute(build_call, trusted)
+    assert build_result.result.receipt.outcome == "BUILT"
+    build_ref = str(build_result.result.build_ref)
+    part_ids = [
+        str(part.id)
+        for part in build_result.result.receipt.build.parts.values()
+        if part.id is not None
+    ]
+
+    search_call = ToolCall(
+        call_id="search", name="search_catalog", arguments={"query": "GPU"}
+    )
+    search_result = await dispatcher.execute(search_call, trusted)
+    records = [
+        ToolRecord(call=build_call, result=build_result, origin_run_id=trusted.run_id),
+        ToolRecord(
+            call=search_call, result=search_result, origin_run_id=trusted.run_id
+        ),
+    ]
+
+    # Case 1 (TC1): duplicate build ref + part UUIDs + bogus string ref
+    # Case 2 (TC3 T2): model cites only search_catalog refs and forgets build_ref
+    for args in (
+        {
+            "results": [
+                {
+                    "refs": [
+                        f"build:{build_ref}",
+                        build_ref,
+                        part_ids[0],
+                        f"catalog:variant:{part_ids[1]}",
+                        "RTX 3050",
+                    ],
+                    "explanation": "Cấu hình gaming 1080p hợp lý trong ngân sách.",
+                    "explanation_refs": [build_ref, f"build:{build_ref}", "RTX 3050"],
+                }
+            ]
+        },
+        {
+            "results": [
+                {
+                    "refs": list(search_result.evidence_refs),
+                    "explanation": "Cấu hình gaming 1080p tối ưu cho nhu cầu của bạn.",
+                }
+            ]
+        },
+    ):
+        call = ToolCall(call_id="submit", name="submit_result", arguments=args)
+        decision = normalize_control(call, records, "Build PC 25 triệu 1080p", trusted)
+        assert decision.action.kind == "FINAL_ANSWER"
+        assert decision.action.outcome == "BUILT"
+        assert decision.action.answer.build_ref == build_result.result.build_ref
+        assert f"build:{build_ref}" in decision.action.answer.evidence_refs
+        assert len(decision.action.answer.evidence_refs) == len(
+            set(decision.action.answer.evidence_refs)
+        )
+        validated = validate_final_answer(
+            decision.action,
+            [build_result, search_result],
+            trusted,
+            [
+                CompletionRequirement(
+                    kind="BUILD", constraints_revision=trusted.requirements.revision
+                )
+            ],
+            service,
+        )
+        assert validated.outcome == "BUILT"
+        assert validated.build_ref == build_result.result.build_ref
+
+
+def test_hardware_spec_predicates_compile_filter_and_verify():
+    from datetime import UTC, datetime
+
+    from test_requirement_pipeline import requirement
+
+    from ai_service.application.ports.hardware import ComponentCategory, ComponentSpec
+    from ai_service.capabilities.assistant.provenance import CatalogRowV1
+    from ai_service.capabilities.assistant.requirements.build import (
+        optimize_requirements,
+        verify_receipt,
+    )
+    from ai_service.capabilities.assistant.requirements.compiler import (
+        compile_requirements,
+    )
+    from ai_service.capabilities.assistant.requirements.contracts import (
+        CanonicalRequirementState,
+        QuantityValue,
+        TextValue,
+    )
+    from ai_service.capabilities.assistant.requirements.diagnostics import (
+        CompilationReason,
+        CompilationStatus,
+    )
+
+    def _row(part: ComponentSpec, sku: str) -> CatalogRowV1:
+        vid = uuid4()
+        return CatalogRowV1(
+            variant_id=vid,
+            sku=sku,
+            product_status="ACTIVE",
+            variant_status="ACTIVE",
+            quantity=10,
+            component=part.model_copy(update={"id": vid}),
+            retrieved_at=datetime.now(UTC),
+            evidence_refs=[f"catalog:variant:{vid}"],
+        )
+
+    catalog = [
+        _row(
+            ComponentSpec(
+                name="Core i5-14400F",
+                category=ComponentCategory.CPU,
+                price=4_500_000,
+                socket="LGA1700",
+                tdp_watts=65,
+                brand="Intel",
+            ),
+            "CPU-1",
+        ),
+        _row(
+            ComponentSpec(
+                name="B760M DDR4 Basic",
+                category=ComponentCategory.MAINBOARD,
+                price=2_500_000,
+                socket="LGA1700",
+                ram_type="DDR4",
+                ram_slots=2,
+                form_factor="mATX",
+                extra_specs={"chipset": "B760", "wifi": False},
+            ),
+            "MB-DDR4",
+        ),
+        _row(
+            ComponentSpec(
+                name="B760M DDR5 WiFi",
+                category=ComponentCategory.MAINBOARD,
+                price=3_800_000,
+                socket="LGA1700",
+                ram_type="DDR5",
+                ram_slots=4,
+                form_factor="mATX",
+                extra_specs={"chipset": "B760", "wifi": True},
+            ),
+            "MB-DDR5-WIFI",
+        ),
+        _row(
+            ComponentSpec(
+                name="RAM 16GB DDR4",
+                category=ComponentCategory.RAM,
+                price=1_200_000,
+                ram_type="DDR4",
+                capacity_gb=16,
+            ),
+            "RAM-4",
+        ),
+        _row(
+            ComponentSpec(
+                name="RAM 32GB DDR5",
+                category=ComponentCategory.RAM,
+                price=2_800_000,
+                ram_type="DDR5",
+                capacity_gb=32,
+            ),
+            "RAM-5",
+        ),
+        _row(
+            ComponentSpec(
+                name="RTX 4060 8GB",
+                category=ComponentCategory.GPU,
+                price=7_500_000,
+                tdp_watts=115,
+                vram_gb=8,
+                gpu_length_mm=240,
+            ),
+            "GPU-8G",
+        ),
+        _row(
+            ComponentSpec(
+                name="RTX 4060 Ti 16GB",
+                category=ComponentCategory.GPU,
+                price=11_500_000,
+                tdp_watts=165,
+                vram_gb=16,
+                gpu_length_mm=250,
+            ),
+            "GPU-16G",
+        ),
+        _row(
+            ComponentSpec(
+                name="SSD NVMe 1TB",
+                category=ComponentCategory.STORAGE,
+                price=1_800_000,
+                capacity_gb=1000,
+                extra_specs={"storage_media": "SSD", "interface": "NVMe"},
+            ),
+            "SSD-1",
+        ),
+        _row(
+            ComponentSpec(
+                name="PSU 550W Bronze",
+                category=ComponentCategory.PSU,
+                price=1_100_000,
+                wattage=550,
+                efficiency_rating="bronze",
+            ),
+            "PSU-550",
+        ),
+        _row(
+            ComponentSpec(
+                name="PSU 750W Gold Modular",
+                category=ComponentCategory.PSU,
+                price=2_200_000,
+                wattage=750,
+                efficiency_rating="gold",
+                extra_specs={"modular": "full"},
+            ),
+            "PSU-750",
+        ),
+        _row(
+            ComponentSpec(
+                name="Case Black",
+                category=ComponentCategory.CASE,
+                price=900_000,
+                supported_form_factors=["mATX", "ATX"],
+                max_gpu_length_mm=340,
+                max_cooler_height_mm=165,
+                extra_specs={"color": "Black", "max_radiator_mm": 240},
+            ),
+            "CASE-BLK",
+        ),
+        _row(
+            ComponentSpec(
+                name="Case White",
+                category=ComponentCategory.CASE,
+                price=1_300_000,
+                supported_form_factors=["mATX", "ATX"],
+                max_gpu_length_mm=340,
+                max_cooler_height_mm=165,
+                extra_specs={"color": "White", "max_radiator_mm": 240},
+            ),
+            "CASE-WHT",
+        ),
+        _row(
+            ComponentSpec(
+                name="Air Cooler",
+                category=ComponentCategory.COOLER,
+                price=500_000,
+                cooler_height_mm=150,
+                tdp_watts=180,
+                supported_sockets=["LGA1700"],
+                extra_specs={"cooler_type": "AIR"},
+            ),
+            "COOL-AIR",
+        ),
+        _row(
+            ComponentSpec(
+                name="AIO 240mm",
+                category=ComponentCategory.COOLER,
+                price=1_900_000,
+                tdp_watts=250,
+                supported_sockets=["LGA1700"],
+                extra_specs={"cooler_type": "AIO", "radiator_mm": 240},
+            ),
+            "COOL-AIO",
+        ),
+    ]
+
+    reqs = [
+        requirement(
+            "SETUP", "budget", QuantityValue(amount=35_000_000, unit="VND"), operator="LTE"
+        ),
+        requirement("PSU", "wattage", QuantityValue(amount=750, unit="W"), operator="GTE"),
+        requirement("GPU", "vram_gb", QuantityValue(amount=12, unit="GB"), operator="GTE"),
+        requirement("MAINBOARD", "ram_type", TextValue(text="DDR5")),
+        requirement("MAINBOARD", "form_factor", TextValue(text="Micro-ATX")),
+        requirement("MAINBOARD", "wifi", TextValue(text="true")),
+        requirement("CASE", "color", TextValue(text="trắng")),
+        requirement("COOLER", "cooler_type", TextValue(text="tản nước")),
+        requirement("PSU", "efficiency_rating", TextValue(text="80 Plus Gold")),
+    ]
+    goal = requirement("WORKLOAD", "use_case", TextValue(text="GAMING_1080P"))
+    req_state = CanonicalRequirementState(
+        requirements={r.id: r for r in reqs},
+        goals={goal.id: goal},
+    )
+
+    service = PCBuildApplicationService()
+    receipt = optimize_requirements(req_state, catalog, service)
+    assert receipt.outcome == "BUILT"
+    assert receipt.build is not None
+    assert receipt.build.parts[ComponentCategory.PSU].wattage == 750
+    assert receipt.build.parts[ComponentCategory.GPU].vram_gb == 16
+    assert receipt.build.parts[ComponentCategory.MAINBOARD].ram_type == "DDR5"
+    assert receipt.build.parts[ComponentCategory.CASE].name == "Case White"
+    assert receipt.build.parts[ComponentCategory.COOLER].name == "AIO 240mm"
+    report = verify_receipt(req_state, receipt, catalog)
+    assert report is not None and report.hard_satisfied
+
+    # Unsupported predicates still stay explicitly unsupported
+    unsupported = requirement("GPU", "noise_level", TextValue(text="quiet"))
+    bad_state = CanonicalRequirementState(
+        requirements={**{r.id: r for r in reqs}, unsupported.id: unsupported},
+        goals={goal.id: goal},
+    )
+    compiled = compile_requirements(bad_state, catalog)
+    assert not compiled.ready
+    assert any(
+        m.status == CompilationStatus.UNSUPPORTED
+        and m.reason == CompilationReason.PREDICATE_NOT_SUPPORTED
+        for m in compiled.mapping
+    )
+
+
+@pytest.mark.asyncio
+async def test_soft_preserve_saved_build_keeps_other_parts_when_swapping_one_slot():
+    from datetime import UTC, datetime
+
+    from test_requirement_pipeline import requirement
+
+    from ai_service.application.ports.hardware import ComponentCategory, ComponentSpec
+    from ai_service.capabilities.assistant.provenance import CatalogRowV1
+    from ai_service.capabilities.assistant.public_contracts import (
+        PublicBuildPartV1,
+        PublicBuildV1,
+    )
+    from ai_service.capabilities.assistant.react.contracts import SavedBuildEvidence
+    from ai_service.capabilities.assistant.requirements.contracts import (
+        CanonicalRequirementState,
+        QuantityValue,
+        ReferenceValue,
+        TextValue,
+    )
+    from ai_service.capabilities.assistant.stateful_contracts import CheckpointRefV1
+
+    def _row(part: ComponentSpec, sku: str) -> CatalogRowV1:
+        vid = uuid4()
+        return CatalogRowV1(
+            variant_id=vid,
+            sku=sku,
+            product_status="ACTIVE",
+            variant_status="ACTIVE",
+            quantity=10,
+            component=part.model_copy(update={"id": vid}),
+            retrieved_at=datetime.now(UTC),
+            evidence_refs=[f"catalog:variant:{vid}"],
+        )
+
+    # Two unranked (no performance_score, matching prod) compatible variants per slot:
+    # A = cheaper, B = slightly pricier (saved in previous build).
+    cpu_a = _row(
+        ComponentSpec(name="CPU LGA1700 A", category=ComponentCategory.CPU, price=4_000_000, socket="LGA1700", tdp_watts=65),
+        "CPU-A",
+    )
+    cpu_b = _row(
+        ComponentSpec(name="CPU LGA1700 B", category=ComponentCategory.CPU, price=4_500_000, socket="LGA1700", tdp_watts=65),
+        "CPU-B",
+    )
+    cpu_am5 = _row(
+        ComponentSpec(name="CPU AM5", category=ComponentCategory.CPU, price=5_000_000, socket="AM5", tdp_watts=65),
+        "CPU-AM5",
+    )
+    mb_a = _row(
+        ComponentSpec(name="MB LGA1700 A", category=ComponentCategory.MAINBOARD, price=2_000_000, socket="LGA1700", ram_type="DDR4", ram_slots=2, form_factor="mATX"),
+        "MB-A",
+    )
+    mb_b = _row(
+        ComponentSpec(name="MB LGA1700 B", category=ComponentCategory.MAINBOARD, price=2_500_000, socket="LGA1700", ram_type="DDR4", ram_slots=2, form_factor="mATX"),
+        "MB-B",
+    )
+    mb_am5 = _row(
+        ComponentSpec(name="MB AM5", category=ComponentCategory.MAINBOARD, price=3_000_000, socket="AM5", ram_type="DDR4", ram_slots=2, form_factor="mATX"),
+        "MB-AM5",
+    )
+    ram_a = _row(
+        ComponentSpec(name="RAM 16GB A", category=ComponentCategory.RAM, price=1_000_000, ram_type="DDR4", capacity_gb=16),
+        "RAM-A",
+    )
+    ram_b = _row(
+        ComponentSpec(name="RAM 16GB B", category=ComponentCategory.RAM, price=1_300_000, ram_type="DDR4", capacity_gb=16),
+        "RAM-B",
+    )
+    gpu_a = _row(
+        ComponentSpec(name="GPU A", category=ComponentCategory.GPU, price=6_000_000, tdp_watts=120, gpu_length_mm=240),
+        "GPU-A",
+    )
+    gpu_b = _row(
+        ComponentSpec(name="GPU B", category=ComponentCategory.GPU, price=7_000_000, tdp_watts=120, gpu_length_mm=240),
+        "GPU-B",
+    )
+    ssd_a = _row(
+        ComponentSpec(name="SSD A", category=ComponentCategory.STORAGE, price=1_000_000, capacity_gb=512),
+        "SSD-A",
+    )
+    ssd_b = _row(
+        ComponentSpec(name="SSD B", category=ComponentCategory.STORAGE, price=1_200_000, capacity_gb=512),
+        "SSD-B",
+    )
+    psu_a = _row(
+        ComponentSpec(name="PSU A", category=ComponentCategory.PSU, price=1_000_000, wattage=650),
+        "PSU-A",
+    )
+    psu_b = _row(
+        ComponentSpec(name="PSU B", category=ComponentCategory.PSU, price=1_200_000, wattage=650),
+        "PSU-B",
+    )
+    case_a = _row(
+        ComponentSpec(name="Case A", category=ComponentCategory.CASE, price=800_000, supported_form_factors=["mATX"], max_gpu_length_mm=300, max_cooler_height_mm=160),
+        "CASE-A",
+    )
+    case_b = _row(
+        ComponentSpec(name="Case B", category=ComponentCategory.CASE, price=1_000_000, supported_form_factors=["mATX"], max_gpu_length_mm=300, max_cooler_height_mm=160),
+        "CASE-B",
+    )
+    cooler_a = _row(
+        ComponentSpec(name="Cooler A", category=ComponentCategory.COOLER, price=400_000, cooler_height_mm=150, tdp_watts=150, supported_sockets=["LGA1700", "AM5"]),
+        "COOL-A",
+    )
+    cooler_b = _row(
+        ComponentSpec(name="Cooler B", category=ComponentCategory.COOLER, price=600_000, cooler_height_mm=150, tdp_watts=150, supported_sockets=["LGA1700", "AM5"]),
+        "COOL-B",
+    )
+    catalog = [
+        cpu_a, cpu_b, cpu_am5,
+        mb_a, mb_b, mb_am5,
+        ram_a, ram_b,
+        gpu_a, gpu_b,
+        ssd_a, ssd_b,
+        psu_a, psu_b,
+        case_a, case_b,
+        cooler_a, cooler_b,
+    ]
+    saved_rows = [cpu_b, mb_b, ram_b, gpu_b, ssd_b, psu_b, case_b, cooler_b]
+    saved_snapshot = PublicBuildV1(
+        objective=None,
+        ranking_status="UNRANKED",
+        total_spending_vnd=sum(r.component.price for r in saved_rows),
+        stale=False,
+        parts=[
+            PublicBuildPartV1(
+                slot=r.component.category,
+                variant_id=r.variant_id,
+                name=r.component.name,
+                spending_vnd=r.component.price,
+            )
+            for r in saved_rows
+        ],
+    )
+
+    # Scenario 1: Swap GPU to GPU-A -> keeps ALL 7 other saved B parts!
+    budget = requirement("SETUP", "budget", QuantityValue(amount=30_000_000, unit="VND"), operator="LTE")
+    pin_gpu = requirement("GPU", "identity", ReferenceValue(variant_id=gpu_a.variant_id))
+    goal = requirement("WORKLOAD", "use_case", TextValue(text="GAMING_1080P"))
+    req_state = CanonicalRequirementState(
+        requirements={budget.id: budget, pin_gpu.id: pin_gpu},
+        goals={goal.id: goal},
+    )
+    trusted = context(req_state, catalog)
+    trusted.saved_build = SavedBuildEvidence(
+        source_ref=CheckpointRefV1(thread_id=trusted.conversation_id, checkpoint_id="cp-1"),
+        snapshot=saved_snapshot,
+    )
+    dispatcher = ToolDispatcher(Catalog(), PCBuildApplicationService())
+    res = await dispatcher.execute(ToolCall(call_id="build", name="build_pc", arguments={}), trusted)
+    assert res.result.receipt.outcome == "BUILT"
+    parts = res.result.receipt.build.parts
+    assert parts[ComponentCategory.GPU].id == gpu_a.variant_id
+    for saved in (cpu_b, mb_b, ram_b, ssd_b, psu_b, case_b, cooler_b):
+        assert parts[saved.component.category].id == saved.variant_id
+
+    # Scenario 2: Swap CPU to AM5 -> replaces ONLY mainboard (MB-AM5), still preserves the other 6 saved B parts!
+    pin_cpu = requirement("CPU", "identity", ReferenceValue(variant_id=cpu_am5.variant_id))
+    req_state_am5 = CanonicalRequirementState(
+        requirements={budget.id: budget, pin_cpu.id: pin_cpu},
+        goals={goal.id: goal},
+    )
+    trusted_am5 = context(req_state_am5, catalog)
+    trusted_am5.saved_build = SavedBuildEvidence(
+        source_ref=CheckpointRefV1(thread_id=trusted_am5.conversation_id, checkpoint_id="cp-2"),
+        snapshot=saved_snapshot,
+    )
+    res_am5 = await dispatcher.execute(ToolCall(call_id="build2", name="build_pc", arguments={}), trusted_am5)
+    assert res_am5.result.receipt.outcome == "BUILT"
+    parts_am5 = res_am5.result.receipt.build.parts
+    assert parts_am5[ComponentCategory.CPU].id == cpu_am5.variant_id
+    assert parts_am5[ComponentCategory.MAINBOARD].id == mb_am5.variant_id
+    for saved in (ram_b, gpu_b, ssd_b, psu_b, case_b, cooler_b):
+        assert parts_am5[saved.component.category].id == saved.variant_id
+
+
+@pytest.mark.asyncio
+async def test_neq_operator_excludes_brand_model_and_identity_end_to_end():
+    from datetime import UTC, datetime
+
+    from test_requirement_pipeline import requirement
+
+    from ai_service.application.ports.hardware import ComponentCategory, ComponentSpec
+    from ai_service.capabilities.assistant.provenance import CatalogRowV1
+    from ai_service.capabilities.assistant.requirements.build import (
+        optimize_requirements,
+    )
+    from ai_service.capabilities.assistant.requirements.contracts import (
+        CanonicalRequirementState,
+        QuantityValue,
+        ReferenceValue,
+        TextValue,
+    )
+    from ai_service.capabilities.assistant.requirements.resolver import resolve_draft
+    from ai_service.capabilities.assistant.requirements.verifier import (
+        verify_satisfaction,
+    )
+    from ai_service.capabilities.pc_builder.schemas import UseCaseProfile
+
+    def _row(spec: ComponentSpec, sku: str) -> CatalogRowV1:
+        vid = uuid4()
+        return CatalogRowV1(
+            variant_id=vid,
+            sku=sku,
+            product_status="ACTIVE",
+            variant_status="ACTIVE",
+            quantity=5,
+            component=spec.model_copy(update={"id": vid}),
+            retrieved_at=datetime.now(UTC),
+            evidence_refs=[f"catalog:variant:{vid}"],
+        )
+
+    gpu_asus = _row(
+        ComponentSpec(
+            name="ASUS RTX 4060 Dual",
+            category=ComponentCategory.GPU,
+            brand="ASUS",
+            price=8_000_000,
+            tdp_watts=115,
+            vram_gb=8,
+            gpu_length_mm=230,
+        ),
+        "GPU-ASUS-4060",
+    )
+    gpu_msi = _row(
+        ComponentSpec(
+            name="MSI RTX 4060 Ti Ventus",
+            category=ComponentCategory.GPU,
+            brand="MSI",
+            price=10_500_000,
+            tdp_watts=160,
+            vram_gb=8,
+            gpu_length_mm=240,
+        ),
+        "GPU-MSI-4060TI",
+    )
+    catalog = [
+        _row(
+            ComponentSpec(
+                name="Intel Core i5-14400F",
+                category=ComponentCategory.CPU,
+                brand="Intel",
+                price=4_500_000,
+                socket="LGA1700",
+                tdp_watts=65,
+            ),
+            "CPU-14400F",
+        ),
+        _row(
+            ComponentSpec(
+                name="MSI B760M",
+                category=ComponentCategory.MAINBOARD,
+                brand="MSI",
+                price=3_000_000,
+                socket="LGA1700",
+                ram_type="DDR5",
+                ram_slots=2,
+                form_factor="mATX",
+            ),
+            "MB-B760M",
+        ),
+        _row(
+            ComponentSpec(
+                name="Corsair 32GB DDR5",
+                category=ComponentCategory.RAM,
+                brand="Corsair",
+                price=2_500_000,
+                ram_type="DDR5",
+                capacity_gb=32,
+            ),
+            "RAM-32",
+        ),
+        gpu_asus,
+        gpu_msi,
+        _row(
+            ComponentSpec(
+                name="WD 1TB NVMe",
+                category=ComponentCategory.STORAGE,
+                brand="WD",
+                price=1_800_000,
+                capacity_gb=1000,
+                extra_specs={"storage_media": "SSD"},
+            ),
+            "SSD-1TB",
+        ),
+        _row(
+            ComponentSpec(
+                name="Seasonic 650W",
+                category=ComponentCategory.PSU,
+                brand="Seasonic",
+                price=1_600_000,
+                wattage=650,
+            ),
+            "PSU-650",
+        ),
+        _row(
+            ComponentSpec(
+                name="Case M",
+                category=ComponentCategory.CASE,
+                price=1_000_000,
+                supported_form_factors=["mATX"],
+                max_gpu_length_mm=300,
+                max_cooler_height_mm=160,
+            ),
+            "CASE-M",
+        ),
+        _row(
+            ComponentSpec(
+                name="Cooler A",
+                category=ComponentCategory.COOLER,
+                price=500_000,
+                cooler_height_mm=150,
+                tdp_watts=150,
+                supported_sockets=["LGA1700"],
+            ),
+            "COOL-A",
+        ),
+    ]
+
+    # 1. Model control normalization + draft resolution supports NEQ on brand and identity.
+    message = "Không lấy GPU ASUS, cũng bỏ qua ASUS RTX 4060 Dual"
+    call = ToolCall(
+        call_id="neq_1",
+        name="propose_requirements",
+        arguments={
+            "items": [
+                {
+                    "subject": "GPU",
+                    "predicate": "brand",
+                    "operator": "NEQ",
+                    "value": "ASUS",
+                    "quote": "Không lấy GPU ASUS",
+                },
+                {
+                    "subject": "GPU",
+                    "predicate": "identity",
+                    "operator": "NEQ",
+                    "value": "ASUS RTX 4060 Dual",
+                    "quote": "ASUS RTX 4060 Dual",
+                },
+            ]
+        },
+    )
+    decision = normalize_control(call, [], message, context())
+    resolution = resolve_draft(
+        decision.action.draft,
+        message_id=uuid4(),
+        message=message,
+        state=context().requirements,
+        catalog=catalog,
+    )
+    assert resolution.patch is not None
+    assert [r.operator for r in resolution.patch.set_requirements] == ["NEQ", "NEQ"]
+    assert isinstance(resolution.patch.set_requirements[1].value, ReferenceValue)
+    assert resolution.patch.set_requirements[1].value.variant_id == gpu_asus.variant_id
+
+    # 2. Optimizer + verifier enforce NEQ on brand, model, and identity.
+    budget = requirement(
+        "SETUP", "budget", QuantityValue(amount=30_000_000, unit="VND"), operator="LTE"
+    )
+    goal = requirement("WORKLOAD", "use_case", TextValue(text="GAMING_1080P"))
+    service = PCBuildApplicationService()
+    for extra in (
+        requirement("GPU", "brand", TextValue(text="ASUS"), operator="NEQ"),
+        requirement("GPU", "model", TextValue(text="ASUS RTX 4060 Dual"), operator="NEQ"),
+        requirement(
+            "GPU",
+            "identity",
+            ReferenceValue(variant_id=gpu_asus.variant_id),
+            operator="NEQ",
+        ),
+    ):
+        req_state = CanonicalRequirementState(
+            requirements={budget.id: budget, extra.id: extra},
+            goals={goal.id: goal},
+        )
+        receipt = optimize_requirements(req_state, catalog, service)
+        assert receipt.outcome == "BUILT"
+        assert receipt.build is not None
+        assert receipt.build.parts[ComponentCategory.GPU].id == gpu_msi.variant_id
+        report = verify_satisfaction(
+            req_state,
+            receipt.compilation,
+            receipt.build,
+            catalog,
+            observed_use_case=UseCaseProfile.GAMING_1080P,
+        )
+        assert report.hard_satisfied is True

@@ -12,6 +12,10 @@ from ai_service.capabilities.assistant.provenance import (
     canonical_hash,
 )
 from ai_service.capabilities.assistant.stateful_contracts import Contract, Text
+from ai_service.capabilities.pc_builder.compatibility import (
+    case_supported_form_factors,
+    normalize_form_factor,
+)
 from ai_service.capabilities.pc_builder.schemas import (
     ConstraintSource,
     ConstraintValue,
@@ -59,25 +63,181 @@ class Compilation(Contract):
         )
 
 
-def predicate_value(requirement: Requirement, part: ComponentSpec) -> bool | None:
-    """Known match/known mismatch/unknown; never infer specs from a product name."""
+_COOLER_TYPE_ALIASES: dict[str, str] = {
+    "aio": "aio",
+    "liquid": "aio",
+    "water": "aio",
+    "tannuoc": "aio",
+    "nuoc": "aio",
+    "air": "air",
+    "tankhi": "air",
+    "khi": "air",
+}
+
+_COLOR_ALIASES: dict[str, str] = {
+    "trang": "white",
+    "white": "white",
+    "den": "black",
+    "black": "black",
+    "bac": "silver",
+    "silver": "silver",
+    "xam": "gray",
+    "grey": "gray",
+    "gray": "gray",
+    "hong": "pink",
+    "pink": "pink",
+}
+
+_TRUTHY_TEXT = frozenset({"true", "yes", "1", "co", "có", "wifi", "modular", "full", "semi"})
+_FALSY_TEXT = frozenset({"false", "no", "0", "khong", "không", "none"})
+
+
+def _norm_alnum(value: str) -> str:
+    return "".join(char for char in value.casefold() if char.isalnum())
+
+
+def _compare_numeric(
+    actual: int, requested: int, operator: Literal["EQ", "GTE", "LTE", "NEQ"]
+) -> bool:
+    return {
+        "EQ": actual == requested,
+        "GTE": actual >= requested,
+        "LTE": actual <= requested,
+        "NEQ": actual != requested,
+    }[operator]
+
+
+def _normalize_color(value: str) -> str:
+    stripped = (
+        value.strip()
+        .casefold()
+        .replace("ắ", "a")
+        .replace("ằ", "a")
+        .replace("đ", "d")
+        .replace("é", "e")
+        .replace("è", "e")
+        .replace("á", "a")
+        .replace("à", "a")
+        .replace("ạ", "a")
+        .replace("ồ", "o")
+        .replace("ô", "o")
+    )
+    return _COLOR_ALIASES.get(_norm_alnum(stripped), _norm_alnum(value))
+
+
+def _normalize_cooler_type(value: str) -> str:
+    key = (
+        value.strip()
+        .casefold()
+        .replace("ả", "a")
+        .replace("ư", "u")
+        .replace("ớ", "o")
+        .replace("í", "i")
+    )
+    alnum = _norm_alnum(key)
+    for alias, canonical in _COOLER_TYPE_ALIASES.items():
+        if alias == alnum or alias in alnum:
+            return canonical
+    return alnum
+
+
+def is_supported_component_predicate(requirement: Requirement) -> bool:
+    if requirement.subject not in set(ComponentCategory):
+        return False
+    category = ComponentCategory(requirement.subject)
+    v = requirement.value
+    if (
+        requirement.predicate == "capacity"
+        and category in (ComponentCategory.RAM, ComponentCategory.STORAGE)
+        and isinstance(v, QuantityValue)
+        and v.unit in ("GB", "TB")
+    ):
+        return True
+    if (
+        requirement.predicate == "wattage"
+        and category == ComponentCategory.PSU
+        and isinstance(v, QuantityValue)
+        and v.unit == "W"
+    ):
+        return True
+    if (
+        requirement.predicate in ("vram", "vram_gb")
+        and category == ComponentCategory.GPU
+        and isinstance(v, QuantityValue)
+        and v.unit == "GB"
+    ):
+        return True
+    if (
+        requirement.predicate == "identity"
+        and requirement.operator == "NEQ"
+        and isinstance(v, ReferenceValue)
+    ):
+        return True
+    if requirement.operator not in ("EQ", "NEQ") or not isinstance(v, TextValue):
+        return False
+    if requirement.predicate == "model" and requirement.operator == "NEQ":
+        return True
+    if requirement.predicate == "brand":
+        return True
+    if requirement.predicate == "media" and category == ComponentCategory.STORAGE:
+        return True
+    if requirement.predicate == "interface" and category == ComponentCategory.STORAGE:
+        return True
+    if requirement.predicate == "socket" and category in (
+        ComponentCategory.CPU,
+        ComponentCategory.MAINBOARD,
+    ):
+        return True
+    if requirement.predicate == "ram_type" and category in (
+        ComponentCategory.RAM,
+        ComponentCategory.MAINBOARD,
+    ):
+        return True
+    if requirement.predicate == "form_factor" and category in (
+        ComponentCategory.MAINBOARD,
+        ComponentCategory.CASE,
+    ):
+        return True
+    if requirement.predicate == "cooler_type" and category == ComponentCategory.COOLER:
+        return True
+    if (
+        requirement.predicate == "efficiency_rating"
+        and category == ComponentCategory.PSU
+    ):
+        return True
+    if requirement.predicate == "modular" and category == ComponentCategory.PSU:
+        return True
+    if (
+        requirement.predicate in ("chipset", "wifi")
+        and category == ComponentCategory.MAINBOARD
+    ):
+        return True
+    return requirement.predicate == "color" and category == ComponentCategory.CASE
+
+
+_FORM_FACTOR_ALIASES: dict[str, str] = {
+    "MICROATX": "MATX",
+    "MINIITX": "ITX",
+    "EXTENDEDATX": "EATX",
+}
+
+
+def _canonical_form_factor(value: str | None) -> str:
+    norm = normalize_form_factor(value)
+    return _FORM_FACTOR_ALIASES.get(norm, norm)
+
+
+def _predicate_equality_match(
+    requirement: Requirement, part: ComponentSpec
+) -> bool | None:
     value = requirement.value
     if requirement.predicate == "identity" and isinstance(value, ReferenceValue):
         return part.id == value.variant_id
     if requirement.predicate == "model" and isinstance(value, TextValue):
         # Canonical variant/model name only, not an inferred performance tier.
-        needle = "".join(char for char in value.text.casefold() if char.isalnum())
-        name = "".join(char for char in part.name.casefold() if char.isalnum())
+        needle = _norm_alnum(value.text)
+        name = _norm_alnum(part.name)
         return bool(needle) and needle in name
-    if requirement.predicate == "capacity" and isinstance(value, QuantityValue):
-        if value.unit not in ("GB", "TB") or part.capacity_gb is None:
-            return None
-        requested = value.amount * (1000 if value.unit == "TB" else 1)
-        return {
-            "EQ": part.capacity_gb == requested,
-            "GTE": part.capacity_gb >= requested,
-            "LTE": part.capacity_gb <= requested,
-        }[requirement.operator]
     if requirement.predicate in ("brand", "media") and isinstance(value, TextValue):
         actual = (
             part.brand
@@ -89,11 +249,113 @@ def predicate_value(requirement: Requirement, part: ComponentSpec) -> bool | Non
             if isinstance(actual, str)
             else None
         )
+    if requirement.predicate == "socket" and isinstance(value, TextValue):
+        if not part.socket:
+            return None
+        return _norm_alnum(part.socket) == _norm_alnum(value.text)
+    if requirement.predicate == "ram_type" and isinstance(value, TextValue):
+        if not part.ram_type:
+            return None
+        return _norm_alnum(part.ram_type) == _norm_alnum(value.text)
+    if requirement.predicate == "form_factor" and isinstance(value, TextValue):
+        target_ff = _canonical_form_factor(value.text)
+        if not target_ff:
+            return None
+        if part.category == ComponentCategory.CASE:
+            supported = case_supported_form_factors(part)
+            return (
+                target_ff in {_canonical_form_factor(ff) for ff in supported}
+                if supported is not None
+                else None
+            )
+        if not part.form_factor:
+            return None
+        return _canonical_form_factor(part.form_factor) == target_ff
+    if requirement.predicate == "cooler_type" and isinstance(value, TextValue):
+        actual = part.extra_specs.get("cooler_type")
+        if not isinstance(actual, str) or not actual.strip():
+            return None
+        return _normalize_cooler_type(actual) == _normalize_cooler_type(value.text)
+    if requirement.predicate == "efficiency_rating" and isinstance(value, TextValue):
+        if not part.efficiency_rating:
+            return None
+        actual_norm = _norm_alnum(part.efficiency_rating)
+        target_norm = _norm_alnum(value.text)
+        return bool(target_norm) and (
+            actual_norm == target_norm
+            or target_norm in actual_norm
+            or actual_norm in target_norm
+        )
+    if requirement.predicate == "chipset" and isinstance(value, TextValue):
+        actual = part.extra_specs.get("chipset")
+        if not isinstance(actual, str) or not actual.strip():
+            return None
+        return _norm_alnum(actual) == _norm_alnum(value.text)
+    if requirement.predicate == "interface" and isinstance(value, TextValue):
+        actual = part.interface
+        if not actual:
+            return None
+        actual_norm = _norm_alnum(actual)
+        target_norm = _norm_alnum(value.text)
+        return bool(target_norm) and (
+            actual_norm == target_norm or target_norm in actual_norm
+        )
+    if requirement.predicate == "color" and isinstance(value, TextValue):
+        actual = part.extra_specs.get("color")
+        if not isinstance(actual, str) or not actual.strip():
+            return None
+        return _normalize_color(actual) == _normalize_color(value.text)
+    if requirement.predicate in ("wifi", "modular") and isinstance(value, TextValue):
+        actual = part.extra_specs.get(requirement.predicate)
+        if actual is None:
+            return None
+        target_key = value.text.strip().casefold()
+        if isinstance(actual, bool):
+            if target_key in _TRUTHY_TEXT:
+                return actual is True
+            if target_key in _FALSY_TEXT:
+                return actual is False
+            return None
+        if isinstance(actual, str) and actual.strip():
+            actual_norm = _norm_alnum(actual)
+            target_norm = _norm_alnum(value.text)
+            if target_key in _TRUTHY_TEXT and target_norm not in ("full", "semi"):
+                return actual_norm not in _FALSY_TEXT
+            if target_key in _FALSY_TEXT:
+                return actual_norm in _FALSY_TEXT
+            return bool(target_norm) and (
+                actual_norm == target_norm or target_norm in actual_norm
+            )
     return None
 
 
+def predicate_value(requirement: Requirement, part: ComponentSpec) -> bool | None:
+    """Known match/known mismatch/unknown; never infer specs from a product name."""
+    value = requirement.value
+    if requirement.predicate == "capacity" and isinstance(value, QuantityValue):
+        if value.unit not in ("GB", "TB") or part.capacity_gb is None:
+            return None
+        requested = value.amount * (1000 if value.unit == "TB" else 1)
+        return _compare_numeric(part.capacity_gb, requested, requirement.operator)
+    if requirement.predicate == "wattage" and isinstance(value, QuantityValue):
+        if value.unit != "W" or part.wattage is None:
+            return None
+        return _compare_numeric(part.wattage, value.amount, requirement.operator)
+    if requirement.predicate in ("vram", "vram_gb") and isinstance(value, QuantityValue):
+        if value.unit != "GB" or part.vram_gb is None:
+            return None
+        return _compare_numeric(part.vram_gb, value.amount, requirement.operator)
+    matched = _predicate_equality_match(requirement, part)
+    if matched is None:
+        return None
+    return (not matched) if requirement.operator == "NEQ" else matched
+
+
 def compile_requirements(
-    state: CanonicalRequirementState, catalog: list[CatalogRowV1]
+    state: CanonicalRequirementState,
+    catalog: list[CatalogRowV1],
+    *,
+    preferred_variant_ids: set[UUID] | None = None,
 ) -> Compilation:
     state = CanonicalRequirementState.model_validate(state.model_dump())
     catalog = [CatalogRowV1.model_validate(row.model_dump()) for row in catalog]
@@ -137,8 +399,9 @@ def compile_requirements(
             outcome(r, status, reason)
         elif r.strength == "SOFT":
             supported = r.subject in set(ComponentCategory) and (
-                (
-                    r.predicate in ("brand", "model")
+                is_supported_component_predicate(r)
+                or (
+                    r.predicate == "model"
                     and r.operator == "EQ"
                     and isinstance(v, TextValue)
                 )
@@ -146,18 +409,6 @@ def compile_requirements(
                     r.predicate == "identity"
                     and r.operator == "EQ"
                     and isinstance(v, ReferenceValue)
-                )
-                or (
-                    r.predicate == "capacity"
-                    and r.subject in ("RAM", "STORAGE")
-                    and isinstance(v, QuantityValue)
-                    and v.unit in ("GB", "TB")
-                )
-                or (
-                    r.predicate == "media"
-                    and r.subject == "STORAGE"
-                    and r.operator == "EQ"
-                    and isinstance(v, TextValue)
                 )
             )
             if supported:
@@ -261,25 +512,7 @@ def compile_requirements(
                         if is_owned
                         else CompilationReason.PINNED_IDENTITY,
                     )
-            elif (
-                (
-                    r.predicate == "capacity"
-                    and category in (ComponentCategory.RAM, ComponentCategory.STORAGE)
-                    and isinstance(v, QuantityValue)
-                    and v.unit in ("GB", "TB")
-                )
-                or (
-                    r.predicate == "brand"
-                    and r.operator == "EQ"
-                    and isinstance(v, TextValue)
-                )
-                or (
-                    r.predicate == "media"
-                    and category == ComponentCategory.STORAGE
-                    and r.operator == "EQ"
-                    and isinstance(v, TextValue)
-                )
-            ):
+            elif is_supported_component_predicate(r):
                 predicates.setdefault(category, []).append(r)
                 outcome(
                     r, CompilationStatus.APPLIED, CompilationReason.CANDIDATE_PREDICATE
@@ -405,6 +638,48 @@ def compile_requirements(
     if any(m.status != CompilationStatus.APPLIED for m in mapping):
         return result
     assert budget is not None and use_case is not None
+    keep_ids = preferred_variant_ids or set()
+    if keep_ids:
+        preference_scores: dict[UUID, float] = {}
+        for row in usable:
+            if not isinstance(row.component, ComponentSpec):
+                continue
+            soft_ratio = (
+                sum(
+                    predicate_value(rule, row.component) is True
+                    for rule in soft
+                    if rule.subject == row.component.category
+                )
+                / len(soft)
+                if soft
+                else 0.0
+            )
+            keep_bonus = (
+                0.15
+                if (
+                    row.variant_id in keep_ids
+                    and pinned.get(row.component.category) in {None, row.variant_id}
+                )
+                else 0.0
+            )
+            score = min(1.0, round(soft_ratio * 0.8 + keep_bonus, 6))
+            if score > 0.0 or soft:
+                preference_scores[row.variant_id] = score
+    else:
+        preference_scores = (
+            {
+                row.variant_id: sum(
+                    predicate_value(rule, row.component) is True
+                    for rule in soft
+                    if rule.subject == row.component.category
+                    and isinstance(row.component, ComponentSpec)
+                )
+                / len(soft)
+                for row in usable
+            }
+            if soft
+            else {}
+        )
     constraints = PCBuildConstraints(
         target_budget_vnd=ConstraintValue[int](
             value=budget - (setup.spending if setup else 0),
@@ -414,18 +689,7 @@ def compile_requirements(
             value=use_case, source=ConstraintSource.USER
         ),
         pinned_parts=pinned,
-        preference_scores={
-            row.variant_id: sum(
-                predicate_value(rule, row.component) is True
-                for rule in soft
-                if rule.subject == row.component.category
-                and isinstance(row.component, ComponentSpec)
-            )
-            / len(soft)
-            for row in usable
-        }
-        if soft
-        else {},
+        preference_scores=preference_scores,
         owned_parts=[
             OwnedComponent(category=category, component=part)
             for category, identifier in owned.items()
