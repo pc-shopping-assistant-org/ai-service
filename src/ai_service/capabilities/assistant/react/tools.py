@@ -460,9 +460,21 @@ class ToolDispatcher:
                     evidence_refs=web_evidence_refs(result_web_pages(payload)),
                 )
             else:
+                keep_ids = (
+                    {
+                        part.variant_id
+                        for part in context.saved_build.snapshot.parts
+                        if part.variant_id is not None
+                    }
+                    if context.saved_build is not None
+                    else set()
+                )
                 receipt = await run_cpu(
                     lambda: optimize_requirements(
-                        context.requirements, context.catalog, self.service
+                        context.requirements,
+                        context.catalog,
+                        self.service,
+                        preferred_variant_ids=keep_ids or None,
                     )
                 )
                 report = verify_receipt(context.requirements, receipt, context.catalog)
@@ -477,6 +489,7 @@ class ToolDispatcher:
                         self.service,
                         receipt,
                         build_ref=ref,
+                        preferred_variant_ids=keep_ids or None,
                     ),
                 )
                 return ToolResult(

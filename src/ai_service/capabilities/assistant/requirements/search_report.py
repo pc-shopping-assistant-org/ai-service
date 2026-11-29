@@ -20,12 +20,15 @@ def search_report(
     receipt: BuildReceipt,
     *,
     build_ref: UUID,
+    preferred_variant_ids: set[UUID] | None = None,
 ) -> BuildSearchEvidence | None:
     receipt = BuildReceipt.model_validate(receipt.model_dump())
     trace = receipt.search_trace
     if trace is None or receipt.search_policy_hash is None:
         return None  # Legacy checkpoints have no observed execution evidence.
-    compiled = compile_requirements(state, catalog)
+    compiled = compile_requirements(
+        state, catalog, preferred_variant_ids=preferred_variant_ids
+    )
     if (
         not compiled.ready
         or compiled.optimizer_input is None

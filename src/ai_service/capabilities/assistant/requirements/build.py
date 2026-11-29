@@ -1,6 +1,7 @@
 """Build application stages; no graph, provider, HTTP or publication side effects."""
 
 from typing import Literal, Protocol
+from uuid import UUID
 
 from pydantic import Field
 
@@ -68,8 +69,12 @@ def optimize_requirements(
     state: CanonicalRequirementState,
     catalog: list[CatalogRowV1],
     service: PCBuildApplicationService,
+    *,
+    preferred_variant_ids: set[UUID] | None = None,
 ) -> BuildReceipt:
-    compiled = compile_requirements(state, catalog)
+    compiled = compile_requirements(
+        state, catalog, preferred_variant_ids=preferred_variant_ids
+    )
     normalized = compiled.optimizer_input
     if not compiled.ready or normalized is None:
         statuses = {m.status for m in compiled.mapping}

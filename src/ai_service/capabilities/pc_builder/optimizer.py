@@ -806,7 +806,20 @@ class DeterministicPCOptimizer:
                 preferred_non_dominated = [c for c in non_dominated if stable_component_id(c) in preferred_set] or non_dominated
             else:
                 non_dominated = list(pool.all_affordable)
-                preferred_non_dominated = list(pool.preferred) or non_dominated
+                preferred_base = list(pool.preferred) or non_dominated
+                if has_pref_scores:
+                    preferred_ids = {stable_component_id(p) for p in preferred_base}
+                    preferred_non_dominated = list(preferred_base)
+                    for cand in non_dominated:
+                        if (
+                            cand.id is not None
+                            and constraints.preference_scores.get(cand.id, 0) > 0
+                            and stable_component_id(cand) not in preferred_ids
+                        ):
+                            preferred_non_dominated.append(cand)
+                            preferred_ids.add(stable_component_id(cand))
+                else:
+                    preferred_non_dominated = preferred_base
 
             # Sort globally by (spending_price asc, stable_id asc)
             non_dominated.sort(key=lambda c: (get_spending_price(cat, c), stable_component_id(c)))
@@ -826,9 +839,23 @@ class DeterministicPCOptimizer:
 
         # Use envelope-focused pools first only when the full catalog would exceed the evaluation budget
         use_envelope_first = estimated_core_space > self.max_evaluations
+        has_any_positive_pref = any(
+            score > 0 for score in constraints.preference_scores.values()
+        )
         search_passes: list[dict[ComponentCategory, list[ComponentSpec]]] = (
             [preferred_pools, pruned_pools] if use_envelope_first else [pruned_pools]
         )
+        if use_envelope_first and has_any_positive_pref:
+            focused_pools: dict[ComponentCategory, list[ComponentSpec]] = {}
+            for cat in ComponentCategory:
+                pref_only = [
+                    part
+                    for part in pruned_pools.get(cat, [])
+                    if part.id is not None
+                    and constraints.preference_scores.get(part.id, 0) > 0
+                ]
+                focused_pools[cat] = pref_only or preferred_pools.get(cat, [])
+            search_passes = [focused_pools, *search_passes]
 
         best_builds: dict[
             BuildObjective,
@@ -841,7 +868,14 @@ class DeterministicPCOptimizer:
 
         evaluated_combinations = 0
         enumeration_complete = True
-        feasible_record: tuple[tuple[Any, ...], dict[ComponentCategory, ComponentSpec], PowerEstimate] | None = None
+        feasible_record: (
+            tuple[
+                tuple[float, tuple[Any, ...]],
+                dict[ComponentCategory, ComponentSpec],
+                PowerEstimate,
+            ]
+            | None
+        ) = None
 
         case_or_cooler_has_prefs = any(
             (part.id is not None and constraints.preference_scores.get(part.id, 0) != 0)
@@ -1165,8 +1199,21 @@ class DeterministicPCOptimizer:
 
                                         evaluated_combinations += 1
                                         tie_key = build_tie_key(full_parts, total_spending)
-                                        if feasible_record is None or tie_key < feasible_record[0]:
-                                            feasible_record = (tie_key, full_parts, power)
+                                        pref_sum = (
+                                            round(
+                                                sum(
+                                                    constraints.preference_scores.get(part.id, 0.0)
+                                                    for part in full_parts.values()
+                                                    if part.id is not None
+                                                ),
+                                                6,
+                                            )
+                                            if constraints.preference_scores
+                                            else 0.0
+                                        )
+                                        feasible_key = (-pref_sum, tie_key)
+                                        if feasible_record is None or feasible_key < feasible_record[0]:
+                                            feasible_record = (feasible_key, full_parts, power)
 
                                         # Score for all three objectives
                                         for obj in BuildObjective:

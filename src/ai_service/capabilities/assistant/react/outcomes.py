@@ -385,12 +385,22 @@ def validate_search_answer(
     if not set(action.answer.evidence_refs) <= set(selected.evidence_refs):
         raise ValueError("Search answer cites unrelated evidence")
     payload = selected.result
+    keep_ids = (
+        {
+            part.variant_id
+            for part in context.saved_build.snapshot.parts
+            if part.variant_id is not None
+        }
+        if context.saved_build is not None
+        else set()
+    )
     report = search_report(
         context.requirements,
         context.catalog,
         service,
         payload.receipt,
         build_ref=payload.build_ref,
+        preferred_variant_ids=keep_ids or None,
     )
     if (
         report is None
