@@ -20,6 +20,7 @@ def serving_command(
     host: str = "127.0.0.1",
     port: int = 8001,
     executable: str = "vllm",
+    enable_prefix_caching: bool = True,
 ) -> list[str]:
     if sum(item is not None for item in (adapter, adapter_repo, merged_repo)) > 1:
         raise ValueError("CHOOSE_AT_MOST_ONE_ADAPTER_OR_MERGED_SOURCE")
@@ -55,6 +56,8 @@ def serving_command(
             json.dumps({"enable_thinking": False}),
         ]
     )
+    if enable_prefix_caching:
+        command.append("--enable-prefix-caching")
     if adapter is not None:
         manifest = adapter_manifest(adapter, config)
         command.extend(
@@ -89,6 +92,11 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8001)
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--executable", default="vllm")
+    parser.add_argument(
+        "--no-prefix-caching",
+        action="store_true",
+        help="Disable vLLM automatic prefix caching (enabled by default)",
+    )
     args = parser.parse_args()
     try:
         command = serving_command(
@@ -99,6 +107,7 @@ def main() -> None:
             host=args.host,
             port=args.port,
             executable=args.executable,
+            enable_prefix_caching=not args.no_prefix_caching,
         )
         print(shlex.join(command), flush=True)
         if args.execute:

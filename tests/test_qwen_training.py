@@ -115,6 +115,13 @@ def test_checked_in_qwen_config_is_readable():
     bf16_cfg = QwenConfig.model_validate_json(bf16_path.read_bytes())
     assert bf16_cfg.load_in_4bit is False
     assert bf16_cfg.optim == "adamw_torch_fused"
+    assert bf16_cfg.batch_size == 2
+    assert bf16_cfg.gradient_accumulation_steps == 8
+    assert bf16_cfg.group_by_length is True
+    assert bf16_cfg.tf32 is True
+    assert bf16_cfg.weight_decay == 0.01
+    assert bf16_cfg.eval_steps == 50
+    assert bf16_cfg.early_stopping_patience == 3
 
 
 def test_completed_tool_history_is_context_not_training_target():
@@ -583,3 +590,150 @@ def test_publish_normalizes_and_uploads_adapter_or_merged_bf16_to_hf(
     cmd_merged = serving_command(QwenConfig(), merged_repo="gearpc/qwen3-8b-merged")
     assert cmd_merged[:3] == ["vllm", "serve", "gearpc/qwen3-8b-merged"]
     assert "--enable-lora" not in cmd_merged
+    assert "--enable-prefix-caching" in cmd_merged
+
+    cmd_no_apc = serving_command(QwenConfig(), enable_prefix_caching=False)
+    assert "--enable-prefix-caching" not in cmd_no_apc
+
+
+def test_train_optimizations_step_eval_early_stopping_token_stats_and_resume(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace as NS
+
+    import training.train as module
+
+    sft_dir = tmp_path / "sft"
+    sft_dir.mkdir()
+    row_short = {
+        "messages": [
+            {"role": "user", "content": "Hi"},
+            {"role": "assistant", "content": "Hello"},
+        ]
+    }
+    row_long = {
+        "messages": [
+            {"role": "user", "content": "Tu van PC gaming 1440p ngan sach 25 trieu"},
+            {"role": "assistant", "content": "Toi de xuat cau hinh RTX 4070 + i5-14600K."},
+        ]
+    }
+    (sft_dir / "train.jsonl").write_text(
+        json.dumps(row_short) + "\n" + json.dumps(row_long) + "\n"
+    )
+    (sft_dir / "val.jsonl").write_text(json.dumps(row_short) + "\n")
+
+    observed: dict[str, object] = {}
+
+    class SavedTokenizer(Tokenizer):
+        def save_pretrained(self, path):
+            (path / "tokenizer_config.json").write_text("{}")
+
+    class FakeTrainer:
+        def __init__(self, **kwargs):
+            observed["trainer_kwargs"] = kwargs
+
+        def train(self, *, resume_from_checkpoint=None):
+            observed["resume_from_checkpoint"] = resume_from_checkpoint
+            return NS(metrics={"train_loss": 0.12})
+
+        def save_model(self, path):
+            target = Path(path)
+            target.mkdir(exist_ok=True)
+            (target / "adapter_config.json").write_text("{}")
+            (target / "adapter_model.safetensors").write_text("stub")
+
+    model = NS(config=NS(use_cache=True), enable_input_require_grads=lambda: None)
+
+    def capture(name):
+        def _fn(*args, **kwargs):
+            observed[name] = kwargs
+            return NS(**kwargs)
+
+        return _fn
+
+    modules = {
+        "torch": NS(
+            cuda=NS(
+                is_available=lambda: True,
+                is_bf16_supported=lambda: True,
+                get_device_name=lambda device: "A100-80GB",
+            ),
+            bfloat16="bf16",
+            float16="fp16",
+        ),
+        "transformers": NS(
+            set_seed=lambda seed: None,
+            AutoTokenizer=NS(from_pretrained=lambda *a, **kw: SavedTokenizer()),
+            AutoModelForCausalLM=NS(from_pretrained=lambda *a, **kw: model),
+            BitsAndBytesConfig=capture("quantization"),
+            DataCollatorForSeq2Seq=capture("collator"),
+            EarlyStoppingCallback=capture("early_stopping"),
+        ),
+        "datasets": NS(Dataset=NS(from_list=lambda rows: rows)),
+        "peft": NS(
+            prepare_model_for_kbit_training=lambda m, **kw: m,
+            get_peft_model=lambda m, cfg: m,
+            LoraConfig=capture("lora"),
+        ),
+        "trl": NS(SFTConfig=capture("sft"), SFTTrainer=FakeTrainer),
+    }
+    monkeypatch.setattr(module, "import_module", modules.__getitem__)
+
+    cfg = QwenConfig(
+        load_in_4bit=False,
+        optim="adamw_torch_fused",
+        batch_size=2,
+        gradient_accumulation_steps=8,
+        weight_decay=0.02,
+        max_grad_norm=0.5,
+        group_by_length=True,
+        tf32=True,
+        dataloader_num_workers=4,
+        logging_steps=10,
+        eval_steps=50,
+        save_total_limit=4,
+        early_stopping_patience=3,
+        use_rslora=True,
+    )
+
+    # Resume fails cleanly when no checkpoints exist.
+    empty_out = tmp_path / "empty_resume"
+    empty_out.mkdir()
+    with pytest.raises(ValueError, match="NO_CHECKPOINT_TO_RESUME"):
+        module.train(sft_dir, empty_out, cfg, resume=True)
+
+    # Resume picks highest-step checkpoint-* and wires all optimized SFT/LoRA kwargs.
+    resumed_out = tmp_path / "resumed_run"
+    (resumed_out / "checkpoints" / "checkpoint-50").mkdir(parents=True)
+    (resumed_out / "checkpoints" / "checkpoint-150").mkdir(parents=True)
+    (resumed_out / "checkpoints" / "checkpoint-100").mkdir(parents=True)
+
+    manifest = module.train(sft_dir, resumed_out, cfg, resume=True)
+    assert observed["resume_from_checkpoint"] == str(
+        resumed_out / "checkpoints" / "checkpoint-150"
+    )
+    assert observed["lora"]["use_rslora"] is True
+    assert observed["sft"]["weight_decay"] == 0.02
+    assert observed["sft"]["max_grad_norm"] == 0.5
+    assert observed["sft"]["group_by_length"] is True
+    assert observed["sft"]["tf32"] is True
+    assert observed["sft"]["dataloader_num_workers"] == 4
+    assert observed["sft"]["logging_steps"] == 10
+    assert observed["sft"]["eval_strategy"] == "steps"
+    assert observed["sft"]["save_strategy"] == "steps"
+    assert observed["sft"]["eval_steps"] == 50
+    assert observed["sft"]["save_steps"] == 50
+    assert observed["sft"]["save_total_limit"] == 4
+    assert observed["early_stopping"]["early_stopping_patience"] == 3
+    assert len(observed["trainer_kwargs"]["callbacks"]) == 1
+    assert manifest["token_stats"]["train"]["count"] == 2
+    assert (
+        manifest["token_stats"]["train"]["max"] > manifest["token_stats"]["train"]["min"]
+    )
+    assert manifest["resumed_from"] == str(
+        resumed_out / "checkpoints" / "checkpoint-150"
+    )
+
+    # Completed run with manifest.json refuses resume so finished artifacts aren't overwritten.
+    with pytest.raises(FileExistsError):
+        module.train(sft_dir, resumed_out, cfg, resume=True)

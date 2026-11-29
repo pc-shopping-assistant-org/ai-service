@@ -18,15 +18,25 @@ class QwenConfig(Contract):
     batch_size: int = Field(default=1, ge=1)
     gradient_accumulation_steps: int = Field(default=16, ge=1)
     learning_rate: float = Field(default=1e-4, gt=0, allow_inf_nan=False)
+    weight_decay: float = Field(default=0.01, ge=0, allow_inf_nan=False)
+    max_grad_norm: float = Field(default=1.0, gt=0, allow_inf_nan=False)
     lr_scheduler_type: str = Field(default="cosine", min_length=1)
     warmup_ratio: float = Field(default=0.05, ge=0, lt=1, allow_inf_nan=False)
     load_in_4bit: bool = True
     optim: str = Field(default="paged_adamw_8bit", min_length=1)
     attn_implementation: str | None = "sdpa"
     pad_to_multiple_of: int | None = Field(default=8, ge=1)
+    group_by_length: bool = True
+    tf32: bool = True
+    dataloader_num_workers: int = Field(default=2, ge=0)
+    logging_steps: int = Field(default=5, ge=1)
+    eval_steps: int | None = Field(default=None, ge=1)
+    save_total_limit: int = Field(default=3, ge=1)
+    early_stopping_patience: int | None = Field(default=None, ge=1)
     lora_rank: int = Field(default=16, ge=1)
     lora_alpha: int = Field(default=32, ge=1)
     lora_dropout: float = Field(default=0.05, ge=0, lt=1)
+    use_rslora: bool = False
 
     def decoding(self) -> dict[str, JsonValue]:
         return {"temperature": 0, "max_tokens": self.max_new_tokens, "seed": self.seed}

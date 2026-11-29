@@ -6,17 +6,18 @@ Hướng dẫn chuẩn: [Qwen baseline → SFT/QLoRA → evaluate → serving](.
 | Asset | Vai trò |
 | --- | --- |
 | qwen3-8b.json | Pinned model revision, QLoRA 4-bit batch/context/LoRA/decoding config |
-| qwen3-8b-a100-bf16.json | BF16 LoRA (`load_in_4bit: false`, `adamw_torch_fused`) cho A100 80GB / H100 (không lệch lượng tử hóa; có thể đổi `attn_implementation` sang `"flash_attention_2"` khi cài `flash-attn`) |
+| qwen3-8b-a100-bf16.json | BF16 LoRA (`load_in_4bit: false`, `adamw_torch_fused`, `batch_size: 2`, `grad_accum: 8`, `group_by_length: true`, `tf32: true`, `eval_steps: 50`, `early_stopping_patience: 3`) cho A100 80GB / H100 (có thể đổi `attn_implementation` sang `"flash_attention_2"` khi cài `flash-attn`) |
 | serving-requirements.txt | vLLM pin cho môi trường serving riêng |
 | pilot-v1/ | 51 authored DRAFT labels, snapshots và manifest; chưa được duyệt |
 | artifacts/ | Local outputs được git-ignore; không có sẵn trained weights |
 
 Python commands nằm trực tiếp ở `training/` (top-level package, tách khỏi runtime `src/ai_service/`): dataset validation, export,
 inference, train, publish, compare và serve. Normal CI không chạy GPU jobs.
-`python -m training.train <dataset_dir> --config training/qwen3-8b.json --output <out>`
+`python -m training.train <dataset_dir> --config training/qwen3-8b.json --output <out> [--resume]`
 hỗ trợ cả thư mục dataset đã duyệt (`manifest.json`) lẫn thư mục SFT JSONL đã export sẵn
 (`train.jsonl` + `val.jsonl` / `validation.jsonl`, ví dụ `training_workspace_2/data/merged_sft`),
-tự áp dụng `MaskedLossSFTTrainer` (tiết kiệm VRAM), `paged_adamw_8bit`, cosine warmup, và tự
+in thống kê token (`p50/p95/max`) trước khi nạp weights, tự áp dụng `MaskedLossSFTTrainer` (tiết kiệm VRAM),
+`group_by_length`, `weight_decay`, `tf32` (BF16), `eval_steps`/early stopping tùy chọn, hỗ trợ `--resume` từ checkpoint gần nhất, và tự
 chuẩn hóa double prefix PEFT trong `adapter_model.safetensors`.
 `python -m training.evaluation <sft_dir> --split test --responses <preds.jsonl> --run-config <run.json> --output <report.json>`
 chấm hành vi trực tiếp trên `test.jsonl` (wire contract, `quote_span`, đúng tên tool, đúng `(subject, predicate, operator)` và tập `saved_build`), tương thích với `python -m training.compare`.
