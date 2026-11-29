@@ -129,7 +129,7 @@ def _load_training_splits(
 
 def _percentile(values: list[int], ratio: float) -> int:
     ordered = sorted(values)
-    index = min(len(ordered) - 1, max(0, int(round((len(ordered) - 1) * ratio))))
+    index = min(len(ordered) - 1, max(0, round((len(ordered) - 1) * ratio)))
     return ordered[index]
 
 
