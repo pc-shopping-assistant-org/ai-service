@@ -416,10 +416,12 @@ def test_bf16_lora_mode_skips_4bit_quantization_and_enables_input_grads(
                 is_available=lambda: True,
                 is_bf16_supported=lambda: True,
                 get_device_name=lambda device: "A100-80GB",
+                get_device_capability=lambda device: (8, 0),
             ),
             bfloat16="bf16",
             float16="fp16",
         ),
+        "flash_attn": NS(),
         "transformers": NS(
             set_seed=lambda seed: None,
             AutoTokenizer=NS(from_pretrained=lambda *a, **kw: SavedTokenizer()),
@@ -657,10 +659,12 @@ def test_train_optimizations_step_eval_early_stopping_token_stats_and_resume(
                 is_available=lambda: True,
                 is_bf16_supported=lambda: True,
                 get_device_name=lambda device: "A100-80GB",
+                get_device_capability=lambda device: (8, 0),
             ),
             bfloat16="bf16",
             float16="fp16",
         ),
+        "flash_attn": NS(),
         "transformers": NS(
             set_seed=lambda seed: None,
             AutoTokenizer=NS(from_pretrained=lambda *a, **kw: SavedTokenizer()),
@@ -737,3 +741,182 @@ def test_train_optimizations_step_eval_early_stopping_token_stats_and_resume(
     # Completed run with manifest.json refuses resume so finished artifacts aren't overwritten.
     with pytest.raises(FileExistsError):
         module.train(sft_dir, resumed_out, cfg, resume=True)
+
+
+def test_optional_accelerators_fail_fast_on_incompatibilities_and_pack_safely(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace as NS
+
+    import training.train as module
+
+    sft_dir = tmp_path / "sft"
+    sft_dir.mkdir()
+    rows = [
+        {
+            "messages": [
+                {"role": "user", "content": f"Prompt {i}"},
+                {"role": "assistant", "content": f"Reply {i}"},
+            ]
+        }
+        for i in range(3)
+    ]
+    (sft_dir / "train.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    (sft_dir / "val.jsonl").write_text(json.dumps(rows[0]) + "\n")
+
+    def base_modules(*, capability=(8, 0), with_flash=True, with_liger=True):
+        observed: dict[str, object] = {}
+
+        class SavedTokenizer(Tokenizer):
+            def save_pretrained(self, path):
+                (path / "tokenizer_config.json").write_text("{}")
+
+        class FakeTrainer:
+            def __init__(self, **kwargs):
+                observed["trainer_cls"] = type(self)
+                observed["trainer_kwargs"] = kwargs
+
+            def train(self):
+                return NS(metrics={"train_loss": 0.1})
+
+            def save_model(self, path):
+                target = Path(path)
+                target.mkdir(exist_ok=True)
+                (target / "adapter_config.json").write_text("{}")
+                (target / "adapter_model.safetensors").write_text("stub")
+
+        def capture(name):
+            def _fn(*args, **kwargs):
+                observed[name] = kwargs
+                return NS(**kwargs)
+
+            return _fn
+
+        mods = {
+            "torch": NS(
+                cuda=NS(
+                    is_available=lambda: True,
+                    is_bf16_supported=lambda: True,
+                    get_device_name=lambda device: "A100",
+                    get_device_capability=lambda device: capability,
+                ),
+                bfloat16="bf16",
+                float16="fp16",
+                long="int64",
+                tensor=lambda data, dtype=None: {"data": data, "dtype": dtype},
+            ),
+            "transformers": NS(
+                set_seed=lambda seed: None,
+                AutoTokenizer=NS(from_pretrained=lambda *a, **kw: SavedTokenizer()),
+                AutoModelForCausalLM=NS(
+                    from_pretrained=lambda *a, **kw: NS(
+                        config=NS(use_cache=True),
+                        enable_input_require_grads=lambda: None,
+                    )
+                ),
+                BitsAndBytesConfig=capture("quantization"),
+                DataCollatorForSeq2Seq=capture("collator"),
+            ),
+            "datasets": NS(Dataset=NS(from_list=lambda data: data)),
+            "peft": NS(
+                prepare_model_for_kbit_training=lambda m, **kw: m,
+                get_peft_model=lambda m, cfg: m,
+                LoraConfig=capture("lora"),
+            ),
+            "trl": NS(SFTConfig=capture("sft"), SFTTrainer=FakeTrainer),
+        }
+        if with_flash:
+            mods["flash_attn"] = NS()
+        if with_liger:
+            mods["liger_kernel"] = NS()
+        return mods, observed, FakeTrainer
+
+    # 1. Packing without flash_attention_2 fails before loading model.
+    mods, _, _ = base_modules()
+    monkeypatch.setattr(module, "import_module", mods.__getitem__)
+    with pytest.raises(ValueError, match="PACKING_REQUIRES_FLASH_ATTN_2"):
+        module.train(
+            sft_dir,
+            tmp_path / "fail_pack",
+            QwenConfig(load_in_4bit=False, packing=True, attn_implementation="sdpa"),
+        )
+
+    # 2. FlashAttention-2 missing package fails fast.
+    mods, _, _ = base_modules(with_flash=False)
+    monkeypatch.setattr(module, "import_module", mods.__getitem__)
+    with pytest.raises(ValueError, match="FLASH_ATTN_NOT_INSTALLED"):
+        module.train(
+            sft_dir,
+            tmp_path / "fail_fa_pkg",
+            QwenConfig(load_in_4bit=False, attn_implementation="flash_attention_2"),
+        )
+
+    # 3. FlashAttention-2 on pre-Ampere GPU (e.g. T4 SM 7.5) fails fast.
+    mods, _, _ = base_modules(capability=(7, 5), with_flash=True)
+    monkeypatch.setattr(module, "import_module", mods.__getitem__)
+    with pytest.raises(ValueError, match="FLASH_ATTN_REQUIRES_AMPERE_GPU"):
+        module.train(
+            sft_dir,
+            tmp_path / "fail_fa_sm",
+            QwenConfig(load_in_4bit=False, attn_implementation="flash_attention_2"),
+        )
+
+    # 4. Liger Kernel with 4-bit QLoRA fails fast.
+    mods, _, _ = base_modules(with_liger=True)
+    monkeypatch.setattr(module, "import_module", mods.__getitem__)
+    with pytest.raises(ValueError, match="LIGER_KERNEL_REQUIRES_BF16_MODE"):
+        module.train(
+            sft_dir,
+            tmp_path / "fail_liger_4bit",
+            QwenConfig(load_in_4bit=True, use_liger_kernel=True),
+        )
+
+    # 5. Liger Kernel missing package fails fast.
+    mods, _, _ = base_modules(with_liger=False)
+    monkeypatch.setattr(module, "import_module", mods.__getitem__)
+    with pytest.raises(ValueError, match="LIGER_KERNEL_NOT_INSTALLED"):
+        module.train(
+            sft_dir,
+            tmp_path / "fail_liger_pkg",
+            QwenConfig(load_in_4bit=False, use_liger_kernel=True),
+        )
+
+    # 6. Packing isolates position_ids & preserves -100 masks without leaking across docs.
+    packed = module.pack_tokenized_examples(
+        [
+            {"input_ids": [1, 2, 3], "labels": [-100, -100, 3]},
+            {"input_ids": [4, 5], "labels": [4, 5]},
+            {"input_ids": [6, 7, 8, 9], "labels": [-100, -100, 8, 9]},
+        ],
+        max_length=6,
+    )
+    assert len(packed) == 2
+    # Bin 0 packs [6,7,8,9] (len 4) + [4,5] (len 2); boundary label at index 4 forced to -100.
+    assert packed[0]["input_ids"] == [6, 7, 8, 9, 4, 5]
+    assert packed[0]["position_ids"] == [0, 1, 2, 3, 0, 1]
+    assert packed[0]["labels"] == [-100, -100, 8, 9, -100, 5]
+    assert packed[1]["input_ids"] == [1, 2, 3]
+    assert packed[1]["position_ids"] == [0, 1, 2]
+
+    # 7. Happy path: BF16 + flash_attention_2 + packing + liger_kernel.
+    mods, observed, fake_trainer_cls = base_modules()
+    monkeypatch.setattr(module, "import_module", mods.__getitem__)
+    manifest = module.train(
+        sft_dir,
+        tmp_path / "ok_accel",
+        QwenConfig(
+            load_in_4bit=False,
+            attn_implementation="flash_attention_2",
+            packing=True,
+            use_liger_kernel=True,
+        ),
+    )
+    assert observed["sft"]["group_by_length"] is False
+    assert observed["sft"]["remove_unused_columns"] is False
+    assert observed["sft"]["use_liger_kernel"] is True
+    assert observed["trainer_cls"] is fake_trainer_cls
+    assert manifest["token_stats"]["train_packed_bins"]["count"] == 1
+    collated = observed["trainer_kwargs"]["data_collator"](
+        observed["trainer_kwargs"]["train_dataset"]
+    )
+    assert collated["position_ids"]["data"][0].count(0) == 3

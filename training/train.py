@@ -67,11 +67,15 @@ def _build_masked_loss_trainer(base_trainer_cls: type[Any], torch: Any) -> type[
                 if hasattr(unwrapped, "get_base_model")
                 else unwrapped
             )
-            outputs = base_causal.model(
-                input_ids=inputs["input_ids"],
-                attention_mask=inputs.get("attention_mask"),
-                use_cache=False,
-            )
+            model_inputs: dict[str, Any] = {
+                "input_ids": inputs["input_ids"],
+                "use_cache": False,
+            }
+            if inputs.get("attention_mask") is not None:
+                model_inputs["attention_mask"] = inputs["attention_mask"]
+            if inputs.get("position_ids") is not None:
+                model_inputs["position_ids"] = inputs["position_ids"]
+            outputs = base_causal.model(**model_inputs)
             hidden_states = outputs[0]
             shift_hidden = hidden_states[..., :-1, :].contiguous()
             shift_labels = labels[..., 1:].contiguous()
@@ -154,6 +158,101 @@ def _token_length_stats(
     return stats
 
 
+def _validate_accelerators(config: QwenConfig, torch: Any) -> None:
+    """Fail fast before loading weights if optional GPU accelerators are incompatible."""
+    if config.packing and config.attn_implementation != "flash_attention_2":
+        raise ValueError(
+            "PACKING_REQUIRES_FLASH_ATTN_2: pass --flash-attn together with --packing "
+            "to isolate attention across packed samples"
+        )
+    if config.attn_implementation == "flash_attention_2":
+        try:
+            import_module("flash_attn")
+        except (ImportError, KeyError) as error:
+            raise ValueError(
+                "FLASH_ATTN_NOT_INSTALLED: install flash-attn or omit --flash-attn"
+            ) from error
+        get_capability = getattr(torch.cuda, "get_device_capability", None)
+        if callable(get_capability):
+            major, minor = get_capability(0)
+            if (major, minor) < (8, 0):
+                raise ValueError(
+                    f"FLASH_ATTN_REQUIRES_AMPERE_GPU: detected SM {major}.{minor} (< 8.0); "
+                    "omit --flash-attn to use default sdpa"
+                )
+    if config.use_liger_kernel:
+        if config.load_in_4bit:
+            raise ValueError(
+                "LIGER_KERNEL_REQUIRES_BF16_MODE: --liger-kernel is incompatible with "
+                "4-bit QLoRA; use a BF16 config (load_in_4bit=false)"
+            )
+        try:
+            import_module("liger_kernel")
+        except (ImportError, KeyError) as error:
+            raise ValueError(
+                "LIGER_KERNEL_NOT_INSTALLED: install liger-kernel or omit --liger-kernel"
+            ) from error
+
+
+def pack_tokenized_examples(
+    rows: list[dict[str, list[int]]], *, max_length: int
+) -> list[dict[str, list[int]]]:
+    """Pack variable-length examples into <= max_length bins with isolated position_ids."""
+    bins: list[dict[str, list[int]]] = []
+    # First-fit decreasing reduces wasted tail capacity while keeping deterministic order.
+    for row in sorted(rows, key=lambda item: len(item["input_ids"]), reverse=True):
+        ids = row["input_ids"]
+        labels = list(row["labels"])
+        if labels:
+            # First token of each packed document must never be predicted from the previous doc.
+            labels[0] = IGNORE_LABEL
+        pos_ids = list(range(len(ids)))
+        placed = False
+        for bucket in bins:
+            if len(bucket["input_ids"]) + len(ids) <= max_length:
+                bucket["input_ids"].extend(ids)
+                bucket["labels"].extend(labels)
+                bucket["position_ids"].extend(pos_ids)
+                placed = True
+                break
+        if not placed:
+            bins.append(
+                {
+                    "input_ids": list(ids),
+                    "labels": labels,
+                    "position_ids": pos_ids,
+                }
+            )
+    return bins
+
+
+def _build_flattening_collator(torch: Any) -> Any:
+    """Flatten a batch into a single padding-free [1, N] stream preserving -100 masks."""
+
+    def collate(features: list[dict[str, list[int]]]) -> dict[str, Any]:
+        input_ids: list[int] = []
+        labels: list[int] = []
+        position_ids: list[int] = []
+        for feature in features:
+            ids = feature["input_ids"]
+            feat_labels = list(feature["labels"])
+            if feat_labels:
+                feat_labels[0] = IGNORE_LABEL
+            feat_pos = feature.get("position_ids")
+            if feat_pos is None:
+                feat_pos = list(range(len(ids)))
+            input_ids.extend(ids)
+            labels.extend(feat_labels)
+            position_ids.extend(feat_pos)
+        return {
+            "input_ids": torch.tensor([input_ids], dtype=torch.long),
+            "labels": torch.tensor([labels], dtype=torch.long),
+            "position_ids": torch.tensor([position_ids], dtype=torch.long),
+        }
+
+    return collate
+
+
 def _find_latest_checkpoint(checkpoints_dir: Path) -> Path:
     if not checkpoints_dir.is_dir():
         raise ValueError("NO_CHECKPOINT_TO_RESUME")
@@ -193,6 +292,7 @@ def train(
     trl = import_module("trl")
     if not torch.cuda.is_available():
         raise ValueError("QLORA_REQUIRES_CUDA")
+    _validate_accelerators(config, torch)
     transformers.set_seed(config.seed)
     dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
     tokenizer = transformers.AutoTokenizer.from_pretrained(
@@ -210,6 +310,20 @@ def train(
         for split, rows in examples.items()
     }
     token_stats = _token_length_stats(tokenized)
+    train_rows = (
+        pack_tokenized_examples(
+            tokenized[DatasetSplit.TRAIN], max_length=config.max_length
+        )
+        if config.packing
+        else tokenized[DatasetSplit.TRAIN]
+    )
+    eval_rows = tokenized[DatasetSplit.VALIDATION]
+    if config.packing:
+        token_stats["train_packed_bins"] = {
+            "count": len(train_rows),
+            "min": min(len(row["input_ids"]) for row in train_rows),
+            "max": max(len(row["input_ids"]) for row in train_rows),
+        }
     print(
         f"Token stats (max_length={config.max_length}): {json.dumps(token_stats)}",
         flush=True,
@@ -286,7 +400,7 @@ def train(
         "warmup_ratio": config.warmup_ratio,
         "optim": config.optim,
         "num_train_epochs": config.epochs,
-        "group_by_length": config.group_by_length,
+        "group_by_length": False if config.packing else config.group_by_length,
         "dataloader_num_workers": config.dataloader_num_workers,
         "dataloader_pin_memory": True,
         "gradient_checkpointing": True,
@@ -306,22 +420,31 @@ def train(
         "report_to": "none",
         "push_to_hub": False,
     }
+    if config.packing:
+        # Keep position_ids intact when Trainer inspects dataset columns.
+        sft_kwargs["remove_unused_columns"] = False
+    if config.use_liger_kernel:
+        sft_kwargs["use_liger_kernel"] = True
     if config.eval_steps is not None:
         sft_kwargs["eval_steps"] = config.eval_steps
         sft_kwargs["save_steps"] = config.eval_steps
     arguments = trl.SFTConfig(**sft_kwargs)
-    collator_kwargs: dict[str, Any] = {"label_pad_token_id": IGNORE_LABEL}
-    if config.pad_to_multiple_of is not None:
-        collator_kwargs["pad_to_multiple_of"] = config.pad_to_multiple_of
+    if config.packing:
+        data_collator: Any = _build_flattening_collator(torch)
+    else:
+        collator_kwargs: dict[str, Any] = {"label_pad_token_id": IGNORE_LABEL}
+        if config.pad_to_multiple_of is not None:
+            collator_kwargs["pad_to_multiple_of"] = config.pad_to_multiple_of
+        data_collator = transformers.DataCollatorForSeq2Seq(
+            tokenizer, **collator_kwargs
+        )
     trainer_kwargs: dict[str, Any] = {
         "model": model,
         "args": arguments,
         "processing_class": tokenizer,
-        "train_dataset": datasets.Dataset.from_list(tokenized[DatasetSplit.TRAIN]),
-        "eval_dataset": datasets.Dataset.from_list(tokenized[DatasetSplit.VALIDATION]),
-        "data_collator": transformers.DataCollatorForSeq2Seq(
-            tokenizer, **collator_kwargs
-        ),
+        "train_dataset": datasets.Dataset.from_list(train_rows),
+        "eval_dataset": datasets.Dataset.from_list(eval_rows),
+        "data_collator": data_collator,
     }
     if config.early_stopping_patience is not None:
         trainer_kwargs["callbacks"] = [
@@ -329,7 +452,11 @@ def train(
                 early_stopping_patience=config.early_stopping_patience
             )
         ]
-    trainer_cls = _build_masked_loss_trainer(trl.SFTTrainer, torch)
+    trainer_cls = (
+        trl.SFTTrainer
+        if config.use_liger_kernel
+        else _build_masked_loss_trainer(trl.SFTTrainer, torch)
+    )
     trainer = trainer_cls(**trainer_kwargs)
     result = (
         trainer.train(resume_from_checkpoint=str(resume_checkpoint))
@@ -364,14 +491,34 @@ def main() -> None:
         action="store_true",
         help="Resume an interrupted run from the latest checkpoint under output/checkpoints",
     )
+    parser.add_argument(
+        "--flash-attn",
+        action="store_true",
+        help="Use FlashAttention-2 (requires flash-attn package and Ampere+ SM >= 8.0 GPU)",
+    )
+    parser.add_argument(
+        "--packing",
+        action="store_true",
+        help="Pack examples up to max_length with isolated position_ids (requires --flash-attn)",
+    )
+    parser.add_argument(
+        "--liger-kernel",
+        action="store_true",
+        help="Enable Liger Kernel fused ops (requires liger-kernel package and BF16 mode)",
+    )
     args = parser.parse_args()
     try:
-        train(
-            args.directory,
-            args.output,
-            QwenConfig.model_validate_json(args.config.read_bytes()),
-            resume=args.resume,
-        )
+        config = QwenConfig.model_validate_json(args.config.read_bytes())
+        overrides: dict[str, Any] = {}
+        if args.flash_attn:
+            overrides["attn_implementation"] = "flash_attention_2"
+        if args.packing:
+            overrides["packing"] = True
+        if args.liger_kernel:
+            overrides["use_liger_kernel"] = True
+        if overrides:
+            config = config.model_copy(update=overrides)
+        train(args.directory, args.output, config, resume=args.resume)
     except (ValueError, OSError, ImportError) as error:
         parser.exit(1, f"TRAINING_FAILED: {error}\n")
     print(

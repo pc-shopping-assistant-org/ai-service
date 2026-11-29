@@ -27,6 +27,8 @@ class QwenConfig(Contract):
     attn_implementation: str | None = "sdpa"
     pad_to_multiple_of: int | None = Field(default=8, ge=1)
     group_by_length: bool = True
+    packing: bool = False
+    use_liger_kernel: bool = False
     tf32: bool = True
     dataloader_num_workers: int = Field(default=2, ge=0)
     logging_steps: int = Field(default=5, ge=1)

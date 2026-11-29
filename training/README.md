@@ -13,12 +13,13 @@ Hướng dẫn chuẩn: [Qwen baseline → SFT/QLoRA → evaluate → serving](.
 
 Python commands nằm trực tiếp ở `training/` (top-level package, tách khỏi runtime `src/ai_service/`): dataset validation, export,
 inference, train, publish, compare và serve. Normal CI không chạy GPU jobs.
-`python -m training.train <dataset_dir> --config training/qwen3-8b.json --output <out> [--resume]`
+`python -m training.train <dataset_dir> --config training/qwen3-8b.json --output <out> [--resume] [--flash-attn] [--packing] [--liger-kernel]`
 hỗ trợ cả thư mục dataset đã duyệt (`manifest.json`) lẫn thư mục SFT JSONL đã export sẵn
 (`train.jsonl` + `val.jsonl` / `validation.jsonl`, ví dụ `training_workspace_2/data/merged_sft`),
 in thống kê token (`p50/p95/max`) trước khi nạp weights, tự áp dụng `MaskedLossSFTTrainer` (tiết kiệm VRAM),
 `group_by_length`, `weight_decay`, `tf32` (BF16), `eval_steps`/early stopping tùy chọn, hỗ trợ `--resume` từ checkpoint gần nhất, và tự
 chuẩn hóa double prefix PEFT trong `adapter_model.safetensors`.
+Các cờ tăng tốc tùy chọn (`--flash-attn`, `--packing`, `--liger-kernel`) đều kiểm tra tương thích trước khi nạp model (báo lỗi rõ nếu thiếu package, GPU < SM 8.0, bật `--packing` mà thiếu `--flash-attn`, hoặc bật `--liger-kernel` trên config 4-bit).
 `python -m training.evaluation <sft_dir> --split test --responses <preds.jsonl> --run-config <run.json> --output <report.json>`
 chấm hành vi trực tiếp trên `test.jsonl` (wire contract, `quote_span`, đúng tên tool, đúng `(subject, predicate, operator)` và tập `saved_build`), tương thích với `python -m training.compare`.
 `HF_TOKEN=... python -m training.publish <artifact_dir> --config training/qwen3-8b.json --repo-id <owner>/<repo> [--merge] [--revision-tag v1.0.0] --execute`
