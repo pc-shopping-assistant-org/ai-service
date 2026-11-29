@@ -96,11 +96,14 @@ def _norm_alnum(value: str) -> str:
     return "".join(char for char in value.casefold() if char.isalnum())
 
 
-def _compare_numeric(actual: int, requested: int, operator: Literal["EQ", "GTE", "LTE"]) -> bool:
+def _compare_numeric(
+    actual: int, requested: int, operator: Literal["EQ", "GTE", "LTE", "NEQ"]
+) -> bool:
     return {
         "EQ": actual == requested,
         "GTE": actual >= requested,
         "LTE": actual <= requested,
+        "NEQ": actual != requested,
     }[operator]
 
 
@@ -164,8 +167,16 @@ def is_supported_component_predicate(requirement: Requirement) -> bool:
         and v.unit == "GB"
     ):
         return True
-    if requirement.operator != "EQ" or not isinstance(v, TextValue):
+    if (
+        requirement.predicate == "identity"
+        and requirement.operator == "NEQ"
+        and isinstance(v, ReferenceValue)
+    ):
+        return True
+    if requirement.operator not in ("EQ", "NEQ") or not isinstance(v, TextValue):
         return False
+    if requirement.predicate == "model" and requirement.operator == "NEQ":
+        return True
     if requirement.predicate == "brand":
         return True
     if requirement.predicate == "media" and category == ComponentCategory.STORAGE:
@@ -216,8 +227,9 @@ def _canonical_form_factor(value: str | None) -> str:
     return _FORM_FACTOR_ALIASES.get(norm, norm)
 
 
-def predicate_value(requirement: Requirement, part: ComponentSpec) -> bool | None:
-    """Known match/known mismatch/unknown; never infer specs from a product name."""
+def _predicate_equality_match(
+    requirement: Requirement, part: ComponentSpec
+) -> bool | None:
     value = requirement.value
     if requirement.predicate == "identity" and isinstance(value, ReferenceValue):
         return part.id == value.variant_id
@@ -226,19 +238,6 @@ def predicate_value(requirement: Requirement, part: ComponentSpec) -> bool | Non
         needle = _norm_alnum(value.text)
         name = _norm_alnum(part.name)
         return bool(needle) and needle in name
-    if requirement.predicate == "capacity" and isinstance(value, QuantityValue):
-        if value.unit not in ("GB", "TB") or part.capacity_gb is None:
-            return None
-        requested = value.amount * (1000 if value.unit == "TB" else 1)
-        return _compare_numeric(part.capacity_gb, requested, requirement.operator)
-    if requirement.predicate == "wattage" and isinstance(value, QuantityValue):
-        if value.unit != "W" or part.wattage is None:
-            return None
-        return _compare_numeric(part.wattage, value.amount, requirement.operator)
-    if requirement.predicate in ("vram", "vram_gb") and isinstance(value, QuantityValue):
-        if value.unit != "GB" or part.vram_gb is None:
-            return None
-        return _compare_numeric(part.vram_gb, value.amount, requirement.operator)
     if requirement.predicate in ("brand", "media") and isinstance(value, TextValue):
         actual = (
             part.brand
@@ -328,6 +327,28 @@ def predicate_value(requirement: Requirement, part: ComponentSpec) -> bool | Non
                 actual_norm == target_norm or target_norm in actual_norm
             )
     return None
+
+
+def predicate_value(requirement: Requirement, part: ComponentSpec) -> bool | None:
+    """Known match/known mismatch/unknown; never infer specs from a product name."""
+    value = requirement.value
+    if requirement.predicate == "capacity" and isinstance(value, QuantityValue):
+        if value.unit not in ("GB", "TB") or part.capacity_gb is None:
+            return None
+        requested = value.amount * (1000 if value.unit == "TB" else 1)
+        return _compare_numeric(part.capacity_gb, requested, requirement.operator)
+    if requirement.predicate == "wattage" and isinstance(value, QuantityValue):
+        if value.unit != "W" or part.wattage is None:
+            return None
+        return _compare_numeric(part.wattage, value.amount, requirement.operator)
+    if requirement.predicate in ("vram", "vram_gb") and isinstance(value, QuantityValue):
+        if value.unit != "GB" or part.vram_gb is None:
+            return None
+        return _compare_numeric(part.vram_gb, value.amount, requirement.operator)
+    matched = _predicate_equality_match(requirement, part)
+    if matched is None:
+        return None
+    return (not matched) if requirement.operator == "NEQ" else matched
 
 
 def compile_requirements(

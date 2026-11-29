@@ -46,7 +46,7 @@ class DraftItem(Contract):
     target_id: UUID | None = None
     subject: Subject
     predicate: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
-    operator: Literal["EQ", "GTE", "LTE"] = "EQ"
+    operator: Literal["EQ", "GTE", "LTE", "NEQ"] = "EQ"
     strength: Literal["HARD", "SOFT"] = "HARD"
     value: (
         Annotated[
@@ -310,9 +310,14 @@ def resolve_draft(
             )
             continue
         if item.predicate in ("identity", "use_resource") or item.target == "RESOURCE":
+            allow_neq_identity = (
+                item.predicate == "identity"
+                and item.target != "RESOURCE"
+                and item.operator == "NEQ"
+            )
             if (
                 not isinstance(value, TextValue)
-                or item.operator != "EQ"
+                or (item.operator != "EQ" and not allow_neq_identity)
                 or item.strength != "HARD"
             ):
                 pending.append(

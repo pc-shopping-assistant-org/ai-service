@@ -66,7 +66,7 @@ class PublicProposalChangeV2(Contract):
     item_id: UUID
     subject: Subject | None = None
     predicate: Text | None = None
-    operator: Literal["EQ", "GTE", "LTE"] | None = None
+    operator: Literal["EQ", "GTE", "LTE", "NEQ"] | None = None
     strength: Literal["HARD", "SOFT"] | None = None
     value: Value | None = None
     variant_id: UUID | None = None

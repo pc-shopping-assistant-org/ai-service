@@ -1567,3 +1567,217 @@ async def test_soft_preserve_saved_build_keeps_other_parts_when_swapping_one_slo
     assert parts_am5[ComponentCategory.MAINBOARD].id == mb_am5.variant_id
     for saved in (ram_b, gpu_b, ssd_b, psu_b, case_b, cooler_b):
         assert parts_am5[saved.component.category].id == saved.variant_id
+
+
+@pytest.mark.asyncio
+async def test_neq_operator_excludes_brand_model_and_identity_end_to_end():
+    from datetime import UTC, datetime
+
+    from test_requirement_pipeline import requirement
+
+    from ai_service.application.ports.hardware import ComponentCategory, ComponentSpec
+    from ai_service.capabilities.assistant.provenance import CatalogRowV1
+    from ai_service.capabilities.assistant.requirements.build import (
+        optimize_requirements,
+    )
+    from ai_service.capabilities.assistant.requirements.contracts import (
+        CanonicalRequirementState,
+        QuantityValue,
+        ReferenceValue,
+        TextValue,
+    )
+    from ai_service.capabilities.assistant.requirements.resolver import resolve_draft
+    from ai_service.capabilities.assistant.requirements.verifier import (
+        verify_satisfaction,
+    )
+    from ai_service.capabilities.pc_builder.schemas import UseCaseProfile
+
+    def _row(spec: ComponentSpec, sku: str) -> CatalogRowV1:
+        vid = uuid4()
+        return CatalogRowV1(
+            variant_id=vid,
+            sku=sku,
+            product_status="ACTIVE",
+            variant_status="ACTIVE",
+            quantity=5,
+            component=spec.model_copy(update={"id": vid}),
+            retrieved_at=datetime.now(UTC),
+            evidence_refs=[f"catalog:variant:{vid}"],
+        )
+
+    gpu_asus = _row(
+        ComponentSpec(
+            name="ASUS RTX 4060 Dual",
+            category=ComponentCategory.GPU,
+            brand="ASUS",
+            price=8_000_000,
+            tdp_watts=115,
+            vram_gb=8,
+            gpu_length_mm=230,
+        ),
+        "GPU-ASUS-4060",
+    )
+    gpu_msi = _row(
+        ComponentSpec(
+            name="MSI RTX 4060 Ti Ventus",
+            category=ComponentCategory.GPU,
+            brand="MSI",
+            price=10_500_000,
+            tdp_watts=160,
+            vram_gb=8,
+            gpu_length_mm=240,
+        ),
+        "GPU-MSI-4060TI",
+    )
+    catalog = [
+        _row(
+            ComponentSpec(
+                name="Intel Core i5-14400F",
+                category=ComponentCategory.CPU,
+                brand="Intel",
+                price=4_500_000,
+                socket="LGA1700",
+                tdp_watts=65,
+            ),
+            "CPU-14400F",
+        ),
+        _row(
+            ComponentSpec(
+                name="MSI B760M",
+                category=ComponentCategory.MAINBOARD,
+                brand="MSI",
+                price=3_000_000,
+                socket="LGA1700",
+                ram_type="DDR5",
+                ram_slots=2,
+                form_factor="mATX",
+            ),
+            "MB-B760M",
+        ),
+        _row(
+            ComponentSpec(
+                name="Corsair 32GB DDR5",
+                category=ComponentCategory.RAM,
+                brand="Corsair",
+                price=2_500_000,
+                ram_type="DDR5",
+                capacity_gb=32,
+            ),
+            "RAM-32",
+        ),
+        gpu_asus,
+        gpu_msi,
+        _row(
+            ComponentSpec(
+                name="WD 1TB NVMe",
+                category=ComponentCategory.STORAGE,
+                brand="WD",
+                price=1_800_000,
+                capacity_gb=1000,
+                extra_specs={"storage_media": "SSD"},
+            ),
+            "SSD-1TB",
+        ),
+        _row(
+            ComponentSpec(
+                name="Seasonic 650W",
+                category=ComponentCategory.PSU,
+                brand="Seasonic",
+                price=1_600_000,
+                wattage=650,
+            ),
+            "PSU-650",
+        ),
+        _row(
+            ComponentSpec(
+                name="Case M",
+                category=ComponentCategory.CASE,
+                price=1_000_000,
+                supported_form_factors=["mATX"],
+                max_gpu_length_mm=300,
+                max_cooler_height_mm=160,
+            ),
+            "CASE-M",
+        ),
+        _row(
+            ComponentSpec(
+                name="Cooler A",
+                category=ComponentCategory.COOLER,
+                price=500_000,
+                cooler_height_mm=150,
+                tdp_watts=150,
+                supported_sockets=["LGA1700"],
+            ),
+            "COOL-A",
+        ),
+    ]
+
+    # 1. Model control normalization + draft resolution supports NEQ on brand and identity.
+    message = "Không lấy GPU ASUS, cũng bỏ qua ASUS RTX 4060 Dual"
+    call = ToolCall(
+        call_id="neq_1",
+        name="propose_requirements",
+        arguments={
+            "items": [
+                {
+                    "subject": "GPU",
+                    "predicate": "brand",
+                    "operator": "NEQ",
+                    "value": "ASUS",
+                    "quote": "Không lấy GPU ASUS",
+                },
+                {
+                    "subject": "GPU",
+                    "predicate": "identity",
+                    "operator": "NEQ",
+                    "value": "ASUS RTX 4060 Dual",
+                    "quote": "ASUS RTX 4060 Dual",
+                },
+            ]
+        },
+    )
+    decision = normalize_control(call, [], message, context())
+    resolution = resolve_draft(
+        decision.action.draft,
+        message_id=uuid4(),
+        message=message,
+        state=context().requirements,
+        catalog=catalog,
+    )
+    assert resolution.patch is not None
+    assert [r.operator for r in resolution.patch.set_requirements] == ["NEQ", "NEQ"]
+    assert isinstance(resolution.patch.set_requirements[1].value, ReferenceValue)
+    assert resolution.patch.set_requirements[1].value.variant_id == gpu_asus.variant_id
+
+    # 2. Optimizer + verifier enforce NEQ on brand, model, and identity.
+    budget = requirement(
+        "SETUP", "budget", QuantityValue(amount=30_000_000, unit="VND"), operator="LTE"
+    )
+    goal = requirement("WORKLOAD", "use_case", TextValue(text="GAMING_1080P"))
+    service = PCBuildApplicationService()
+    for extra in (
+        requirement("GPU", "brand", TextValue(text="ASUS"), operator="NEQ"),
+        requirement("GPU", "model", TextValue(text="ASUS RTX 4060 Dual"), operator="NEQ"),
+        requirement(
+            "GPU",
+            "identity",
+            ReferenceValue(variant_id=gpu_asus.variant_id),
+            operator="NEQ",
+        ),
+    ):
+        req_state = CanonicalRequirementState(
+            requirements={budget.id: budget, extra.id: extra},
+            goals={goal.id: goal},
+        )
+        receipt = optimize_requirements(req_state, catalog, service)
+        assert receipt.outcome == "BUILT"
+        assert receipt.build is not None
+        assert receipt.build.parts[ComponentCategory.GPU].id == gpu_msi.variant_id
+        report = verify_satisfaction(
+            req_state,
+            receipt.compilation,
+            receipt.build,
+            catalog,
+            observed_use_case=UseCaseProfile.GAMING_1080P,
+        )
+        assert report.hard_satisfied is True

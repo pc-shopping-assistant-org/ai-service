@@ -44,7 +44,7 @@ class RequirementInput(Contract):
         default=None,
         description="For an update or CLEAR, copy the existing matching requirement ID from application context. Omit only for a new requirement.",
     )
-    operator: Literal["EQ", "GTE", "LTE"] = "EQ"
+    operator: Literal["EQ", "GTE", "LTE", "NEQ"] = "EQ"
     strength: Literal["HARD", "SOFT"] = "HARD"
 
     def quoted(self) -> QuotedDraftItem:

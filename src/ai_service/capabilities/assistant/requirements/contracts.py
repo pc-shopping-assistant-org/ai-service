@@ -62,7 +62,7 @@ class Requirement(Contract):
     id: UUID
     subject: Subject
     predicate: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
-    operator: Literal["EQ", "GTE", "LTE"] = "EQ"
+    operator: Literal["EQ", "GTE", "LTE", "NEQ"] = "EQ"
     value: Value
     strength: Literal["HARD", "SOFT"] = "HARD"
     evidence: Evidence

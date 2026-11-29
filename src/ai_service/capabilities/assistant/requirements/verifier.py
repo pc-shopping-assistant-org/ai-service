@@ -255,9 +255,12 @@ def verify_satisfaction(
                 elif r.predicate in ("identity", "use_resource") and isinstance(
                     value, ReferenceValue
                 ):
-                    ok = selected.id == value.variant_id and (
-                        r.predicate != "use_resource" or category in expected_owned
-                    )
+                    if r.predicate == "identity" and r.operator == "NEQ":
+                        ok = predicate_value(r, selected) is True
+                    else:
+                        ok = selected.id == value.variant_id and (
+                            r.predicate != "use_resource" or category in expected_owned
+                        )
                 elif is_supported_component_predicate(r):
                     ok = predicate_value(r, selected) is True
         report.results.append(
