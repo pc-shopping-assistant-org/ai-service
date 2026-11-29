@@ -1064,3 +1064,87 @@ async def test_prepare_agent_short_circuits_infeasible_build_without_calling_mod
     assert revalidated.flexible is not None
     assert revalidated.flexible.answer is not None
     assert revalidated.flexible.answer.outcome == "INFEASIBLE"
+
+
+@pytest.mark.asyncio
+async def test_submit_result_binds_single_built_pc_despite_part_uuids_duplicates_or_catalog_only_refs(
+    realistic_catalog,
+):
+    from test_requirement_pipeline import rows, state
+
+    from ai_service.capabilities.assistant.react.outcomes import validate_final_answer
+
+    trusted = context(state(), rows(realistic_catalog))
+    service = PCBuildApplicationService()
+    dispatcher = ToolDispatcher(Catalog(), service)
+
+    build_call = ToolCall(call_id="build", name="build_pc", arguments={})
+    build_result = await dispatcher.execute(build_call, trusted)
+    assert build_result.result.receipt.outcome == "BUILT"
+    build_ref = str(build_result.result.build_ref)
+    part_ids = [
+        str(part.id)
+        for part in build_result.result.receipt.build.parts.values()
+        if part.id is not None
+    ]
+
+    search_call = ToolCall(
+        call_id="search", name="search_catalog", arguments={"query": "GPU"}
+    )
+    search_result = await dispatcher.execute(search_call, trusted)
+    records = [
+        ToolRecord(call=build_call, result=build_result, origin_run_id=trusted.run_id),
+        ToolRecord(
+            call=search_call, result=search_result, origin_run_id=trusted.run_id
+        ),
+    ]
+
+    # Case 1 (TC1): duplicate build ref + part UUIDs + bogus string ref
+    # Case 2 (TC3 T2): model cites only search_catalog refs and forgets build_ref
+    for args in (
+        {
+            "results": [
+                {
+                    "refs": [
+                        f"build:{build_ref}",
+                        build_ref,
+                        part_ids[0],
+                        f"catalog:variant:{part_ids[1]}",
+                        "RTX 3050",
+                    ],
+                    "explanation": "Cấu hình gaming 1080p hợp lý trong ngân sách.",
+                    "explanation_refs": [build_ref, f"build:{build_ref}", "RTX 3050"],
+                }
+            ]
+        },
+        {
+            "results": [
+                {
+                    "refs": list(search_result.evidence_refs),
+                    "explanation": "Cấu hình gaming 1080p tối ưu cho nhu cầu của bạn.",
+                }
+            ]
+        },
+    ):
+        call = ToolCall(call_id="submit", name="submit_result", arguments=args)
+        decision = normalize_control(call, records, "Build PC 25 triệu 1080p", trusted)
+        assert decision.action.kind == "FINAL_ANSWER"
+        assert decision.action.outcome == "BUILT"
+        assert decision.action.answer.build_ref == build_result.result.build_ref
+        assert f"build:{build_ref}" in decision.action.answer.evidence_refs
+        assert len(decision.action.answer.evidence_refs) == len(
+            set(decision.action.answer.evidence_refs)
+        )
+        validated = validate_final_answer(
+            decision.action,
+            [build_result, search_result],
+            trusted,
+            [
+                CompletionRequirement(
+                    kind="BUILD", constraints_revision=trusted.requirements.revision
+                )
+            ],
+            service,
+        )
+        assert validated.outcome == "BUILT"
+        assert validated.build_ref == build_result.result.build_ref

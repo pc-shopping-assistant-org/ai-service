@@ -562,9 +562,12 @@ def build_loop_nodes(
             )
         except ValueError as exc:
             logger.warning(
-                "validate.final_answer_rejected outcome=%s reason=%s",
+                "validate.final_answer_rejected outcome=%s reason=%s build_ref=%s refs=%s calls=%s",
                 action.outcome,
                 str(exc)[:160],
+                action.answer.build_ref,
+                action.answer.evidence_refs[:8],
+                action.supporting_tool_call_ids[:8],
             )
             if action.outcome in {"INFEASIBLE", "SEARCH_INCOMPLETE"}:
                 return runtime.repair(
