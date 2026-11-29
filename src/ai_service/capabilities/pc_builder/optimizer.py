@@ -1250,7 +1250,7 @@ class DeterministicPCOptimizer:
         )
         if not ranked_builds and feasible_build is None:
             if missing_case_support:
-                raise CaseSupportMetadataError()
+                raise CaseSupportMetadataError(result)
             raise NoFeasibleBuildError(result)
         return result
 

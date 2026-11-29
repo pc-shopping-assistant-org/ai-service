@@ -27,7 +27,7 @@ models:
     thinking:
       strategy: gemini_reasoning
       supported_modes: [minimal, low, medium, high]
-      default_mode: medium
+      default_mode: low
 
   - id: qwen3.5-9b-ollama
     label: "Qwen 3.5 9B (Ollama)"

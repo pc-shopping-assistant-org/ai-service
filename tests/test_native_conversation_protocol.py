@@ -861,3 +861,206 @@ async def test_infeasible_build_submission_narrows_mixed_search_catalog_refs(
         service,
     )
     assert validated.outcome == "INFEASIBLE"
+
+
+def test_hardware_catalog_maps_board_power_w_and_cores_fallback_aliases():
+    import httpx
+    from test_react_graph import Budget
+
+    from ai_service.infrastructure.commerce.hardware_catalog import (
+        BackendRequirementCatalog,
+        HardwareCatalogMapping,
+        HardwareDetail,
+    )
+
+    catalog = BackendRequirementCatalog(
+        httpx.AsyncClient(),
+        "https://catalog.test",
+        Budget(),
+        HardwareCatalogMapping(),
+    )
+    gpu_pid, gpu_vid = uuid4(), uuid4()
+    gpu_rows = catalog._map(
+        HardwareDetail.model_validate(
+            {
+                "id": gpu_pid,
+                "name": "RTX 3050",
+                "status": "ACTIVE",
+                "categoryId": uuid4(),
+                "hardwareType": "GPU",
+                "specifications": {"board_power_w": 130, "vram_gb": 8},
+                "variants": [
+                    {
+                        "id": gpu_vid,
+                        "productId": gpu_pid,
+                        "sku": "GPU-3050",
+                        "price": 7_990_000,
+                        "quantity": 10,
+                        "status": "ACTIVE",
+                    }
+                ],
+            }
+        )
+    )
+    assert len(gpu_rows) == 1
+    assert gpu_rows[0].component.tdp_watts == 130
+
+    cpu_pid, cpu_vid = uuid4(), uuid4()
+    cpu_rows = catalog._map(
+        HardwareDetail.model_validate(
+            {
+                "id": cpu_pid,
+                "name": "Core i5-14400F",
+                "status": "ACTIVE",
+                "categoryId": uuid4(),
+                "hardwareType": "CPU",
+                "specifications": {"tdp_watts": 65, "board_power_w": 999, "cores": 10},
+                "variants": [
+                    {
+                        "id": cpu_vid,
+                        "productId": cpu_pid,
+                        "sku": "CPU-14400F",
+                        "price": 4_590_000,
+                        "quantity": 10,
+                        "status": "ACTIVE",
+                    }
+                ],
+            }
+        )
+    )
+    assert len(cpu_rows) == 1
+    assert cpu_rows[0].component.tdp_watts == 65
+    assert cpu_rows[0].component.extra_specs.get("core_count") == 10
+
+
+def test_optimize_requirements_converts_case_support_metadata_error_to_search_incomplete(
+    realistic_catalog,
+):
+    from test_requirement_pipeline import requirement, rows
+
+    from ai_service.application.ports.hardware import ComponentCategory
+    from ai_service.capabilities.assistant.requirements.build import (
+        optimize_requirements,
+    )
+    from ai_service.capabilities.assistant.requirements.contracts import (
+        CanonicalRequirementState,
+        QuantityValue,
+        TextValue,
+    )
+    from ai_service.capabilities.assistant.requirements.search_report import (
+        search_report,
+    )
+
+    broken_case_catalog = [
+        part.model_copy(update={"supported_form_factors": [], "form_factor": None})
+        if part.category == ComponentCategory.CASE
+        else part
+        for part in realistic_catalog
+    ]
+    budget = requirement(
+        "SETUP",
+        "budget",
+        QuantityValue(amount=30_000_000, unit="VND"),
+        operator="LTE",
+    )
+    goal = requirement("WORKLOAD", "use_case", TextValue(text="GAMING_1080P"))
+    req_state = CanonicalRequirementState(
+        requirements={budget.id: budget},
+        goals={goal.id: goal},
+    )
+    catalog_rows = rows(broken_case_catalog)
+    service = PCBuildApplicationService()
+
+    receipt = optimize_requirements(req_state, catalog_rows, service)
+    assert receipt.outcome == "INFEASIBLE"
+    assert receipt.search_trace is not None
+    assert receipt.search_trace.metadata_rejections >= 1
+    report = search_report(req_state, catalog_rows, service, receipt, build_ref=uuid4())
+    assert report is not None
+    assert report.outcome == "SEARCH_INCOMPLETE"
+
+
+@pytest.mark.asyncio
+async def test_prepare_agent_short_circuits_infeasible_build_without_calling_model(
+    realistic_catalog,
+):
+    from test_flexible_publication import base_snapshot
+    from test_react_graph import Budget
+    from test_requirement_pipeline import requirement, rows
+
+    from ai_service.capabilities.assistant.react.snapshot_publication import (
+        FlexiblePublicationInput,
+        revalidate_flexible_publication,
+    )
+    from ai_service.capabilities.assistant.react.turn_contracts import TurnRequestV2
+    from ai_service.capabilities.assistant.requirements.contracts import (
+        CanonicalRequirementState,
+        QuantityValue,
+        TextValue,
+    )
+    from ai_service.capabilities.assistant.stateful_contracts import CheckpointRefV1
+    from ai_service.infrastructure.graph.flexible import build_flexible_graph
+
+    budget = requirement(
+        "SETUP",
+        "budget",
+        QuantityValue(amount=500_000, unit="VND"),
+        operator="LTE",
+    )
+    goal = requirement("WORKLOAD", "use_case", TextValue(text="GAMING_1080P"))
+    req_state = CanonicalRequirementState(
+        requirements={budget.id: budget},
+        goals={goal.id: goal},
+    )
+    trusted = context(req_state, rows(realistic_catalog))
+    accepted = base_snapshot(trusted)
+    service = PCBuildApplicationService()
+    catalog = Catalog()
+    msg_id = uuid4()
+    message = "Build PC 500k gaming"
+
+    class FailIfCalledModel:
+        async def decide(self, *args, **kwargs):
+            raise AssertionError(
+                "Model must not be called after single-BUILD infeasible outcome"
+            )
+
+    flow = build_flexible_graph(
+        FailIfCalledModel(),
+        ToolDispatcher(catalog, service),
+        trusted,
+        [],
+        Budget(),
+        conversation_revision=0,
+        task_catalog=catalog,
+        publication=FlexiblePublicationInput(
+            accepted=accepted,
+            task_message_id=msg_id,
+            task_message=message,
+            request_message=message,
+        ),
+    )
+    terminal = await flow.ainvoke({"message": message})
+    assert terminal["phase"] == "READY_TO_PUBLISH"
+    assert terminal["answer"]["outcome"] == "INFEASIBLE"
+    assert terminal["model_calls"] == 0
+
+    revalidated = revalidate_flexible_publication(
+        terminal,
+        accepted,
+        TurnRequestV2(
+            conversation_id=trusted.conversation_id,
+            request_id=msg_id,
+            expected_revision=0,
+            message=message,
+        ),
+        owner=trusted.account_id,
+        run_id=trusted.run_id,
+        base_ref=CheckpointRefV1(
+            thread_id=trusted.conversation_id, checkpoint_id="cp-0"
+        ),
+        service=service,
+    )
+    assert revalidated.flexible is not None
+    assert revalidated.flexible.answer is not None
+    assert revalidated.flexible.answer.outcome == "INFEASIBLE"

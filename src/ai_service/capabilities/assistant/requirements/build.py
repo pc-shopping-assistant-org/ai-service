@@ -11,7 +11,10 @@ from ai_service.capabilities.assistant.stateful_contracts import Contract
 from ai_service.capabilities.pc_builder.application.service import (
     PCBuildApplicationService,
 )
-from ai_service.capabilities.pc_builder.errors import NoFeasibleBuildError
+from ai_service.capabilities.pc_builder.errors import (
+    CaseSupportMetadataError,
+    NoFeasibleBuildError,
+)
 from ai_service.capabilities.pc_builder.schemas import (
     OptimizerSearchTrace,
     RankingStatus,
@@ -81,12 +84,12 @@ def optimize_requirements(
     policy_hash = canonical_hash(service.configuration_snapshot())
     try:
         result = service.build_pc(normalized.constraints, normalized.candidates)
-    except NoFeasibleBuildError as exc:
+    except (NoFeasibleBuildError, CaseSupportMetadataError) as exc:
         return BuildReceipt(
             compilation=compiled,
             outcome="INFEASIBLE",
             observed_use_case=normalized.constraints.use_case.value,
-            search_trace=exc.result.search_trace,
+            search_trace=exc.result.search_trace if exc.result is not None else None,
             search_policy_hash=policy_hash,
         )
     return BuildReceipt(

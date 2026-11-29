@@ -35,6 +35,14 @@ SPEC_FIELDS = (
 
 STORAGE_MASTER_TYPES = frozenset({"SSD", "HDD"})
 
+# Canonical fallback aliases used when catalog products publish equivalent hardware keys
+# (e.g. GPU `board_power_w` instead of `tdp_watts`, CPU `cores` instead of `core_count`)
+# and no explicit HardwareCatalogMapping.spec_fields override is configured.
+_SPEC_FIELD_ALIASES: dict[str, tuple[str, ...]] = {
+    "tdp_watts": ("board_power_w",),
+    "core_count": ("cores",),
+}
+
 
 class HardwareCatalogMapping(Contract):
     version: str = Field(default="catalog-hardware-v1", min_length=1)
@@ -173,12 +181,20 @@ class BackendRequirementCatalog(BackendProductCatalog):
         spec_type = (
             ComponentSpec if isinstance(category, ComponentCategory) else AccessorySpec
         )
-        fields: dict[str, JsonValue] = {
-            field: detail.specifications[key]
-            for field in SPEC_FIELDS
-            if (key := self.mapping.spec_fields.get(field, field))
-            in detail.specifications
-        }
+        fields: dict[str, JsonValue] = {}
+        for spec_field in SPEC_FIELDS:
+            explicit_key = self.mapping.spec_fields.get(spec_field)
+            if explicit_key is not None:
+                if explicit_key in detail.specifications:
+                    fields[spec_field] = detail.specifications[explicit_key]
+                continue
+            if spec_field in detail.specifications:
+                fields[spec_field] = detail.specifications[spec_field]
+                continue
+            for alias in _SPEC_FIELD_ALIASES.get(spec_field, ()):
+                if alias in detail.specifications:
+                    fields[spec_field] = detail.specifications[alias]
+                    break
         if category_code in STORAGE_MASTER_TYPES:
             fields["storage_media"] = category_code
         if detail.brand_name is not None:
