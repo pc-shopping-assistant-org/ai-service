@@ -6,7 +6,8 @@ from ai_service.capabilities.pc_builder.schemas import OptimizationResult
 class CaseSupportMetadataError(ValueError):
     """Search could not prove feasibility because case support is missing."""
 
-    def __init__(self) -> None:
+    def __init__(self, result: OptimizationResult | None = None) -> None:
+        self.result = result
         super().__init__("CASE_SUPPORT_METADATA_REQUIRED")
 
 

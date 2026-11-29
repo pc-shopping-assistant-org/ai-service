@@ -29,6 +29,8 @@ from ai_service.capabilities.assistant.react.build_clarification import (
 )
 from ai_service.capabilities.assistant.react.contracts import (
     TOOL_SCHEMAS,
+    AnswerCandidate,
+    BuildResult,
     ToolCall,
     ToolError,
     ToolName,
@@ -260,14 +262,37 @@ def build_loop_nodes(
             runtime.limits,
             activity_sink=activity_sink,
         )
-        return runtime.bounded(
-            merged,
-            loaded
-            | {
-                "ledger": [item.model_dump(mode="json") for item in entries],
-                "tool_calls": merged.get("tool_calls", 0) + 1,
-            },
-        )
+        update: FlexibleState = loaded | {
+            "ledger": [item.model_dump(mode="json") for item in entries],
+            "tool_calls": merged.get("tool_calls", 0) + 1,
+        }
+        latest_result = entries[-1].result
+        if (
+            runtime.publication is not None
+            and (not tasks_for_turn or build_only_tasks)
+            and latest_result is not None
+            and latest_result.status == "COMPLETED"
+            and isinstance(latest_result.result, BuildResult)
+            and latest_result.result.search_evidence is not None
+            and latest_result.result.search_evidence.outcome
+            in {"INFEASIBLE", "SEARCH_INCOMPLETE"}
+        ):
+            search_outcome = latest_result.result.search_evidence.outcome
+            update |= {
+                "decision": FlexibleDecision(
+                    action=FinalAnswerAction(
+                        outcome=search_outcome,
+                        answer=AnswerCandidate(
+                            text=search_outcome,
+                            evidence_refs=list(latest_result.evidence_refs),
+                        ),
+                        supporting_tool_call_ids=[call_id],
+                    )
+                ).model_dump(mode="json"),
+                "repair_feedback": None,
+                "phase": ReActPhase.DECIDED.code,
+            }
+        return runtime.bounded(merged, update)
 
     async def agent(state: FlexibleState) -> FlexibleState:
         ctx = runtime.current(state)

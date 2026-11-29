@@ -8,6 +8,7 @@ from langgraph.func import task
 
 from ai_service.application.activity import ActivitySink
 from ai_service.application.call_attempts import AttemptBoundary, AttemptKind
+from ai_service.application.ports.hardware import ComponentCategory
 from ai_service.capabilities.assistant.public_contracts import AgentActivityStage
 from ai_service.capabilities.assistant.react.contracts import (
     BuildResult,
@@ -115,11 +116,19 @@ async def execute_tool_batch(
                     and result.result.receipt.outcome != "BUILT"
                     else result.result.receipt.outcome
                 )
+                trace = result.result.receipt.search_trace
                 observation.span.set_attribute("ai.build.outcome", build_outcome)
                 logger.info(
-                    "tool.build_pc.completed outcome=%s build_ref=%s",
+                    "tool.build_pc.completed outcome=%s receipt=%s build_ref=%s meta_rej=%s score_rej=%s enum_complete=%s pool_gpu=%s",
                     build_outcome,
+                    result.result.receipt.outcome,
                     result.result.build_ref,
+                    trace.metadata_rejections if trace else None,
+                    trace.scoring_rejections if trace else None,
+                    trace.enumeration_complete if trace else None,
+                    len(trace.pool_variant_ids.get(ComponentCategory.GPU, ()))
+                    if trace
+                    else None,
                 )
         byte_limit = (
             limits.max_build_result_bytes
