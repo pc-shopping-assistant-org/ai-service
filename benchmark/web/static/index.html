@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PC Shopping LLM Benchmark — Comparison & Live Progress</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    pre { white-space: pre-wrap; word-break: break-word; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen antialiased">
+  <!-- Top Bar -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-indigo-600 text-white flex items-center justify-center font-bold text-sm shadow-sm">
+          BM
+        </div>
+        <div>
+          <h1 class="text-base font-semibold text-slate-900 leading-tight">
+            PC Shopping LLM Benchmark
+          </h1>
+          <p class="text-xs text-slate-500">
+            60 Core Cases (S1–S8) · Section 10 Evaluation &amp; Live Trace Inspector
+          </p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2.5">
+        <div class="flex items-center gap-1.5">
+          <span class="text-xs font-medium text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded">Model A</span>
+          <select id="leftRunSelect" class="text-xs border border-slate-300 rounded-md px-2.5 py-1.5 bg-white text-slate-800 max-w-[240px] focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+        </div>
+
+        <span class="text-xs text-slate-400 font-medium">vs</span>
+
+        <div class="flex items-center gap-1.5">
+          <span class="text-xs font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">Model B</span>
+          <select id="rightRunSelect" class="text-xs border border-slate-300 rounded-md px-2.5 py-1.5 bg-white text-slate-800 max-w-[240px] focus:outline-none focus:ring-2 focus:ring-emerald-500"></select>
+        </div>
+
+        <button id="swapBtn" title="Swap Model A and Model B" class="text-xs px-2.5 py-1.5 border border-slate-300 rounded-md bg-white hover:bg-slate-100 text-slate-700">
+          Swap
+        </button>
+
+        <button id="liveToggleBtn" class="text-xs px-2.5 py-1.5 rounded-md border flex items-center gap-1.5 bg-emerald-50 border-emerald-200 text-emerald-700 font-medium">
+          <span id="liveDot" class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span id="liveLabel">Live: ON</span>
+        </button>
+
+        <button id="refreshBtn" class="text-xs px-2.5 py-1.5 border border-slate-300 rounded-md bg-white hover:bg-slate-100 text-slate-700">
+          Refresh
+        </button>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 flex gap-1 border-t border-slate-100 overflow-x-auto">
+      <button data-tab="overview" class="tab-btn px-4 py-2.5 text-xs font-medium border-b-2 border-indigo-600 text-indigo-600 whitespace-nowrap">
+        Overview &amp; Metrics
+      </button>
+      <button data-tab="groups" class="tab-btn px-4 py-2.5 text-xs font-medium border-b-2 border-transparent text-slate-600 hover:text-slate-900 whitespace-nowrap">
+        Group TSR &amp; Paired
+      </button>
+      <button data-tab="matrix" class="tab-btn px-4 py-2.5 text-xs font-medium border-b-2 border-transparent text-slate-600 hover:text-slate-900 whitespace-nowrap">
+        Live 60-Case Matrix
+      </button>
+      <button data-tab="failures" class="tab-btn px-4 py-2.5 text-xs font-medium border-b-2 border-transparent text-slate-600 hover:text-slate-900 whitespace-nowrap">
+        Failures &amp; Trace Inspector
+      </button>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <!-- Empty / Loading banner -->
+    <div id="statusBanner" class="hidden rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800"></div>
+
+    <!-- TAB 1: Overview & 10.1 Metrics -->
+    <section id="tab-overview" class="tab-panel space-y-6">
+      <div id="kpiStrip" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4"></div>
+
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+          <div>
+            <h2 class="text-sm font-semibold text-slate-900">Section 10.1 — Six-Metric Comparison</h2>
+            <p class="text-xs text-slate-500">Quality gates (Q1–Q5) and operational efficiency (O1)</p>
+          </div>
+          <span class="text-[11px] text-slate-400">SYSTEM_FAILURE excluded from TSR</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
+                <th class="py-3 px-5 font-semibold">Metric</th>
+                <th id="thLeftModel" class="py-3 px-4 font-semibold text-right text-indigo-700">Model A</th>
+                <th id="thRightModel" class="py-3 px-4 font-semibold text-right text-emerald-700">Model B</th>
+                <th class="py-3 px-5 font-semibold text-center">Better Model</th>
+              </tr>
+            </thead>
+            <tbody id="section101Body" class="divide-y divide-slate-100 text-sm"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h3 class="text-sm font-semibold text-slate-900">Quality Metrics — Grouped Column Chart (Q1–Q4)</h3>
+              <p class="text-xs text-slate-500">Higher is better (0–100%)</p>
+            </div>
+            <div id="qualityLegend" class="flex items-center gap-4 text-xs text-slate-700"></div>
+          </div>
+          <div id="qualityColumnChart" class="w-full"></div>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+          <div class="mb-3">
+            <h3 class="text-sm font-semibold text-slate-900">Safety &amp; Operational Columns</h3>
+            <p class="text-xs text-slate-500">Lower is better (separate scales)</p>
+          </div>
+          <div id="operationalColumnCharts" class="grid grid-cols-1 gap-4"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: 10.2 Group TSR & Paired -->
+    <section id="tab-groups" class="tab-panel hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h2 class="text-sm font-semibold text-slate-900">Section 10.2 — TSR by Group (S1–S8)</h2>
+              <p class="text-xs text-slate-500">Grouped column comparison across all 8 capability groups</p>
+            </div>
+            <div id="groupLegend" class="flex items-center gap-4 text-xs text-slate-700"></div>
+          </div>
+          <div id="groupColumnChart" class="w-full"></div>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 flex flex-col justify-between space-y-4">
+          <div>
+            <h2 class="text-sm font-semibold text-slate-900">Paired Win / Tie / Loss</h2>
+            <p class="text-xs text-slate-500">Same-testcase head-to-head (SYSTEM_FAILURE excluded)</p>
+          </div>
+          <div id="pairedSummaryCard" class="w-full"></div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-5 py-3 border-b border-slate-200">
+          <h3 class="text-sm font-semibold text-slate-900">Group TSR Breakdown Table (S1–S8)</h3>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
+                <th class="py-2.5 px-4 font-semibold">Group</th>
+                <th class="py-2.5 px-3 font-semibold text-right">Cases</th>
+                <th id="thGrpLeft" class="py-2.5 px-4 font-semibold text-right text-indigo-700">Model A TSR</th>
+                <th id="thGrpRight" class="py-2.5 px-4 font-semibold text-right text-emerald-700">Model B TSR</th>
+                <th class="py-2.5 px-4 font-semibold text-right">Delta</th>
+              </tr>
+            </thead>
+            <tbody id="groupTsrBody" class="divide-y divide-slate-100 text-xs"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+        <h3 class="text-sm font-semibold text-slate-900 mb-3">Paired Case IDs by Outcome</h3>
+        <div id="pairedCaseChips" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: Live 60-Case Matrix -->
+    <section id="tab-matrix" class="tab-panel hidden space-y-5">
+      <!-- Live Progress + Quick Heatmap Grid -->
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-4">
+        <div id="liveProgressBars" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+
+        <div class="pt-3 border-t border-slate-100 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-xs font-semibold text-slate-800">60-Case Outcome Map (S1–S8)</h3>
+              <p class="text-[11px] text-slate-500">Click any tile to inspect its side-by-side trace</p>
+            </div>
+            <div id="heatmapLegend" class="flex flex-wrap items-center gap-3 text-[11px] text-slate-600"></div>
+          </div>
+          <div id="caseHeatmapGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5"></div>
+        </div>
+      </div>
+
+      <!-- Filter Bar & Compact Table -->
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center gap-2.5">
+          <input id="matrixSearch" type="text" placeholder="Search case ID, title, or failure..." class="text-xs border border-slate-300 rounded-md px-3 py-1.5 w-full sm:w-64 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          <select id="matrixGroupFilter" class="text-xs border border-slate-300 rounded-md px-2.5 py-1.5 bg-white">
+            <option value="ALL">All Groups (S1–S8)</option>
+          </select>
+          <select id="matrixStatusFilter" class="text-xs border border-slate-300 rounded-md px-2.5 py-1.5 bg-white">
+            <option value="ALL">All Pair Outcomes</option>
+            <option value="any_fail">Any Failure (FAIL / SYS_FAIL)</option>
+            <option value="left_win">Model A Win (A Pass, B Fail)</option>
+            <option value="right_win">Model B Win (B Pass, A Fail)</option>
+            <option value="both_pass">Both Pass</option>
+            <option value="both_fail">Both Fail</option>
+            <option value="excluded_system_failure">System Failure</option>
+            <option value="pending">Pending</option>
+          </select>
+          <span id="matrixCountLabel" class="text-xs text-slate-500 ml-auto tabular-nums">60 cases</span>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
+                <th class="py-2.5 px-3 font-semibold w-28">Case</th>
+                <th class="py-2.5 px-3 font-semibold">Scenario</th>
+                <th id="thMatLeft" class="py-2.5 px-3 font-semibold text-indigo-700 w-44">Model A</th>
+                <th id="thMatRight" class="py-2.5 px-3 font-semibold text-emerald-700 w-44">Model B</th>
+                <th class="py-2.5 px-3 font-semibold text-center w-28">Pair</th>
+                <th class="py-2.5 px-3 font-semibold text-right w-20">Trace</th>
+              </tr>
+            </thead>
+            <tbody id="matrixBody" class="divide-y divide-slate-100 text-xs"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: 10.3 Failures & Trace Inspector -->
+    <section id="tab-failures" class="tab-panel hidden">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <!-- Left Master List: Section 10.3 Failures -->
+        <div class="lg:col-span-4 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden lg:sticky lg:top-28">
+          <div class="px-4 py-3 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-semibold text-slate-900">10.3 Failures</h2>
+              <p class="text-[11px] text-slate-500">Select a case to inspect its trace</p>
+            </div>
+            <span id="failureSummaryBadge" class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-200/70 text-slate-700 tabular-nums"></span>
+          </div>
+          <div id="section103List" class="divide-y divide-slate-100 max-h-[calc(100vh-210px)] overflow-y-auto"></div>
+        </div>
+
+        <!-- Right Detail Pane: Side-by-Side Case & Trace Inspector -->
+        <div id="inspectorPanel" class="lg:col-span-8 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70">
+            <div>
+              <h2 class="text-sm font-semibold text-slate-900">Side-by-Side Case &amp; Trace Inspector</h2>
+              <p class="text-[11px] text-slate-500">Turn assertions, failure root cause, and tool calls</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <label for="inspectorCaseSelect" class="text-xs font-medium text-slate-600">Jump to:</label>
+              <select id="inspectorCaseSelect" class="text-xs border border-slate-300 rounded-md px-2.5 py-1.5 bg-white max-w-[260px]"></select>
+            </div>
+          </div>
+          <div id="inspectorContent" class="p-5 text-xs text-slate-600">
+            Select a case from the list or dropdown to view its trace.
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="vizTooltip" class="pointer-events-none fixed z-50 hidden rounded-lg border border-slate-200 bg-slate-900 px-2.5 py-1.5 text-[11px] text-white shadow-lg"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,145 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "BenchmarkTestCase",
+  "type": "object",
+  "required": [
+    "id",
+    "name",
+    "group",
+    "category_name",
+    "classification",
+    "prerequisites",
+    "turns"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^SC-\\d{3}$",
+      "description": "Unique scenario ID (e.g. SC-001)"
+    },
+    "name": {
+      "type": "string",
+      "description": "Short scenario name"
+    },
+    "group": {
+      "type": "string",
+      "enum": ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M"],
+      "description": "Scenario group letter"
+    },
+    "category_name": {
+      "type": "string",
+      "description": "Category full name (e.g. Search Catalog)"
+    },
+    "classification": {
+      "type": "string",
+      "enum": ["LLM", "TÁCH"],
+      "description": "Benchmark evaluation scope"
+    },
+    "scope_note": {
+      "type": "string",
+      "description": "Attribution note on what LLM is evaluated for"
+    },
+    "prerequisites": {
+      "type": "string",
+      "description": "Pre-conditions before execution"
+    },
+    "turns": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["turn_index", "user_input", "expected", "assertions"],
+        "properties": {
+          "turn_index": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "user_input": {
+            "type": "string"
+          },
+          "expected": {
+            "type": "object",
+            "properties": {
+              "tools": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Expected tools to be invoked in this turn"
+              },
+              "tool_call_mode": {
+                "type": "string",
+                "enum": ["single", "parallel", "sequential", "none"],
+                "default": "single"
+              },
+              "tool_calls": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["name", "arguments"],
+                  "properties": {
+                    "name": { "type": "string" },
+                    "arguments": { "type": "object" }
+                  },
+                  "additionalProperties": false
+                },
+                "description": "Ordered expected model tool calls; arguments are matched as a required subset"
+              },
+              "key_arguments": {
+                "type": "object",
+                "description": "Expected key arguments passed to tool"
+              },
+              "tasks": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Application tasks required after model requirement admission"
+              },
+              "system_operations": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Non-model application operations used only for diagnostic attribution"
+              },
+              "explanation_keywords": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Keywords or facts expected in LLM explanation"
+              }
+            }
+          },
+          "assertions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "metric", "type", "mandatory"],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Assertion ID (e.g. A01_tool_call)"
+                },
+                "metric": {
+                  "type": "string",
+                  "enum": ["M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8", "M9", "M10"]
+                },
+                "type": {
+                  "type": "string",
+                  "description": "Assertion type code (tool_selected, argument_match, grounding, context_retention, etc.)"
+                },
+                "mandatory": {
+                  "type": "boolean",
+                  "description": "Whether this assertion is required to PASS the turn/scenario"
+                },
+                "critical": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Whether failing this assertion constitutes a Critical Failure (M8)"
+                },
+                "params": {
+                  "type": "object",
+                  "description": "Parameters for assertion checker"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
