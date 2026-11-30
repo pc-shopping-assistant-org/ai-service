@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Coroutine
 from typing import Any, Protocol, TypedDict, cast
+
+logger = logging.getLogger(__name__)
 
 from ai_service.capabilities.assistant.limits import MAX_HARDWARE_CATALOG_ROWS
 from ai_service.capabilities.assistant.provenance import CatalogRowV1, canonical_hash
@@ -343,6 +346,16 @@ class FlexibleRuntime:
         next_actions: list[ActionKind] | None = None,
     ) -> FlexibleState:
         count = state.get("repairs", 0) + 1
+        logger.warning(
+            "[%s] react.repair count=%s/%s code=%s missing=%s next_actions=%s phase=%s",
+            str(self.trusted.run_id)[:8],
+            count,
+            self.limits.max_repairs,
+            code,
+            (missing or [])[:6],
+            [a.value for a in next_actions] if next_actions is not None else "ALL",
+            state.get("phase"),
+        )
         if count > self.limits.max_repairs:
             raise ValueError("REACT_VALIDATION_EXHAUSTED")
         feedback = RepairFeedback(

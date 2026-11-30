@@ -128,6 +128,154 @@ def stable_component_id(comp: ComponentSpec) -> str:
     return "|".join(str(x) for x in fingerprint)
 
 
+def synthetic_igpu_for_cpu(cpu: ComponentSpec) -> ComponentSpec | None:
+    """Build the canonical 0-VND integrated GPU spec when a CPU has integrated graphics.
+
+    CPU package ``tdp_watts`` already covers the integrated graphics die; when the
+    catalog does not publish a separate ``integrated_graphics_power_watts`` add-on,
+    incremental GPU power defaults to 0W instead of blocking iGPU builds.
+    """
+    if not cpu.has_integrated_graphics:
+        return None
+    igpu_power = (
+        cpu.integrated_graphics_power_watts
+        if cpu.integrated_graphics_power_watts is not None
+        else 0
+    )
+    return ComponentSpec(
+        id=uuid5(SYNTHETIC_NAMESPACE, f"{stable_component_id(cpu)}:igpu"),
+        name=f"Đồ họa tích hợp {cpu.name} (iGPU)",
+        category=ComponentCategory.GPU,
+        price=0,
+        tdp_watts=igpu_power,
+        performance_score=cpu.integrated_graphics_score,
+        is_integrated=True,
+        brand=cpu.brand,
+    )
+
+
+def _score_unranked_feasible_build(
+    parts: dict[ComponentCategory, ComponentSpec],
+    spec: ProfileSpec,
+    power: PowerEstimate,
+    budget: int,
+    platform_policy: dict[str, float],
+) -> float:
+    """Order UNRANKED feasible builds using only physical specs present in the catalog.
+
+    Never fabricates benchmark scores or converts an UNRANKED build into RANKED.
+    Purely deterministic and independent of catalog iteration order.
+    """
+    weights = spec.scoring_weights[spec.default_objective]
+    cpu = parts.get(ComponentCategory.CPU)
+    gpu = parts.get(ComponentCategory.GPU)
+    ram = parts.get(ComponentCategory.RAM)
+    storage = parts.get(ComponentCategory.STORAGE)
+    mb = parts.get(ComponentCategory.MAINBOARD)
+    psu = parts.get(ComponentCategory.PSU)
+
+    is_igpu = (
+        (gpu is None or gpu.is_integrated)
+        and cpu is not None
+        and cpu.has_integrated_graphics
+    )
+
+    weighted_sum = 0.0
+    total_weight = 0.0
+
+    def _add(dim_score: float, weight: float) -> None:
+        nonlocal weighted_sum, total_weight
+        if weight > 0:
+            weighted_sum += max(0.0, min(100.0, dim_score)) * weight
+            total_weight += weight
+
+    if ram is not None and ram.capacity_gb is not None:
+        _add(
+            (float(ram.capacity_gb) / spec.ram_saturation_gb) * 100.0,
+            max(weights.get("ram_capacity", 0.0), 0.14),
+        )
+    if storage is not None and storage.capacity_gb is not None:
+        _add(
+            (float(storage.capacity_gb) / spec.storage_saturation_gb) * 100.0,
+            max(weights.get("storage_capacity", 0.0), 0.10),
+        )
+    if gpu is not None and not gpu.is_integrated and gpu.vram_gb is not None:
+        vram_w = max(
+            weights.get("gpu_vram", 0.0),
+            0.12 if not spec.allow_igpu_only else 0.0,
+        )
+        _add((float(gpu.vram_gb) / 24.0) * 100.0, vram_w)
+    if psu is not None:
+        pq = resolve_component_metric(psu, "psu_quality")
+        if pq is not None:
+            _add(pq, max(weights.get("psu_quality", 0.0), 0.08))
+        if psu.wattage:
+            headroom_ratio = max(
+                0.0,
+                (float(psu.wattage) - power.estimated_sustained_peak_watts)
+                / float(psu.wattage),
+            )
+            _add((headroom_ratio / 0.50) * 100.0, weights.get("psu_headroom", 0.0))
+    if mb is not None and mb.socket:
+        _add(
+            platform_policy.get(_norm(mb.socket), 50.0),
+            weights.get("platform_longevity", 0.0),
+        )
+    if mb is not None and mb.ram_slots is not None:
+        _add(100.0 if mb.ram_slots >= 4 else 50.0, weights.get("ram_slots", 0.0))
+
+    # When benchmark performance_score is absent on catalog parts, align CPU/GPU
+    # selection with the profile's target budget envelope instead of defaulting to
+    # the cheapest possible entry-level components.
+    if budget > 0:
+        gpu_w = weights.get("gpu_perf", 0.0)
+        if gpu_w > 0 and gpu is not None and not gpu.is_integrated and gpu.performance_score is None:
+            gpu_env = spec.envelopes.get(ComponentCategory.GPU)
+            target_gpu = budget * (gpu_env.preferred_max if gpu_env else 0.40)
+            if target_gpu > 0:
+                _add((float(gpu.price) / target_gpu) * 100.0, gpu_w)
+        cpu_w = weights.get("cpu_perf", 0.0)
+        if cpu_w > 0 and cpu is not None and cpu.performance_score is None:
+            cpu_env = spec.envelopes.get(ComponentCategory.CPU)
+            target_cpu = budget * (cpu_env.preferred_max if cpu_env else 0.25)
+            cpu_cores = resolve_component_metric(cpu, "core_count")
+            core_score = (
+                min(100.0, (float(cpu_cores) / 16.0) * 100.0)
+                if cpu_cores is not None
+                else None
+            )
+            price_score = (
+                min(100.0, (float(cpu.price) / target_cpu) * 100.0)
+                if target_cpu > 0
+                else 0.0
+            )
+            _add(
+                0.5 * core_score + 0.5 * price_score
+                if core_score is not None
+                else price_score,
+                cpu_w,
+            )
+
+    score = (weighted_sum / total_weight) if total_weight > 0 else 0.0
+
+    if spec.allow_igpu_only:
+        if is_igpu:
+            score += max(spec.igpu_bonus * 2.5, 6.0)
+    elif is_igpu:
+        score -= 35.0
+
+    if spec.cuda_bonus > 0 and is_nvidia_gpu(gpu):
+        score += spec.cuda_bonus
+
+    if spec.multicore_max_bonus > 0 and cpu is not None:
+        cpu_cores = resolve_component_metric(cpu, "core_count")
+        if cpu_cores is not None and cpu_cores >= 8:
+            mc_ratio = min(1.0, (cpu_cores - 6.0) / 10.0)
+            score += spec.multicore_max_bonus * mc_ratio
+
+    return round(score, 4)
+
+
 def build_tie_key(parts: dict[ComponentCategory, ComponentSpec], total_price: int) -> tuple[Any, ...]:
     """Deterministic tie-breaking key: lower price first, then lexicographical component identity."""
     return (
@@ -870,7 +1018,7 @@ class DeterministicPCOptimizer:
         enumeration_complete = True
         feasible_record: (
             tuple[
-                tuple[float, tuple[Any, ...]],
+                tuple[float, float, tuple[Any, ...]],
                 dict[ComponentCategory, ComponentSpec],
                 PowerEstimate,
             ]
@@ -992,8 +1140,6 @@ class DeterministicPCOptimizer:
             for cpu in cpus:
                 if budget_hit:
                     break
-                if cpu.has_integrated_graphics and cpu.integrated_graphics_power_watts is None:
-                    metadata_rejections += 1
                 if cpu.includes_stock_cooler and cpu.stock_cooler_height_mm is None:
                     metadata_rejections += 1
 
@@ -1003,20 +1149,8 @@ class DeterministicPCOptimizer:
                     available_gpus = list(catalog_gpus)
                 else:
                     available_gpus = list(catalog_gpus)
-                    if (
-                        cpu.has_integrated_graphics
-                        and cpu.integrated_graphics_power_watts is not None
-                    ):
-                        igpu_spec = ComponentSpec(
-                            id=uuid5(SYNTHETIC_NAMESPACE, f"{stable_component_id(cpu)}:igpu"),
-                            name=f"Đồ họa tích hợp {cpu.name} (iGPU)",
-                            category=ComponentCategory.GPU,
-                            price=0,
-                            tdp_watts=cpu.integrated_graphics_power_watts,
-                            performance_score=cpu.integrated_graphics_score,
-                            is_integrated=True,
-                            brand=cpu.brand,
-                        )
+                    igpu_spec = synthetic_igpu_for_cpu(cpu)
+                    if igpu_spec is not None:
                         brand = constraints.preferred_gpu_brand
                         if not (brand.locked and brand.value) or brand.value.upper() in (igpu_spec.brand or "").upper():
                             available_gpus.append(igpu_spec)
@@ -1211,7 +1345,14 @@ class DeterministicPCOptimizer:
                                             if constraints.preference_scores
                                             else 0.0
                                         )
-                                        feasible_key = (-pref_sum, tie_key)
+                                        unranked_utility = _score_unranked_feasible_build(
+                                            full_parts,
+                                            effective_spec,
+                                            power,
+                                            budget,
+                                            self.platform_policy,
+                                        )
+                                        feasible_key = (-pref_sum, -unranked_utility, tie_key)
                                         if feasible_record is None or feasible_key < feasible_record[0]:
                                             feasible_record = (feasible_key, full_parts, power)
 
@@ -1242,8 +1383,15 @@ class DeterministicPCOptimizer:
                                             ):
                                                 best_builds[obj] = (score_val, tie_key, full_parts, power, breakdown)
 
-            # If envelope-first pass already produced ranked builds for all objectives, stop early
-            if use_envelope_first and all(best_builds[obj] is not None for obj in BuildObjective):
+            # If envelope-first pass already produced ranked builds for all objectives
+            # (or a feasible build when no benchmark scores exist), stop early.
+            if use_envelope_first and (
+                all(best_builds[obj] is not None for obj in BuildObjective)
+                or (
+                    all(best_builds[obj] is None for obj in BuildObjective)
+                    and feasible_record is not None
+                )
+            ):
                 enumeration_complete = False
                 break
 
@@ -1317,4 +1465,5 @@ __all__ = [
     "round_up_psu",
     "score_build",
     "stable_component_id",
+    "synthetic_igpu_for_cpu",
 ]

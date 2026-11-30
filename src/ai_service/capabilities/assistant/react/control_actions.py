@@ -134,7 +134,7 @@ def allowed_controls(
 
 def _quote_exists_in(text: str, quote: str) -> bool:
     try:
-        quote_span(text, quote)
+        quote_span(text, quote, allow_repeated=True)
     except ValueError:
         return False
     return True
@@ -147,9 +147,9 @@ def _bind_proposal_draft(
     context: ToolContext | None,
 ) -> tuple[RequirementDraft, str | None]:
     if source_text is not None:
-        return quoted_draft.bind(source_text), source_text
+        return quoted_draft.bind(source_text, allow_repeated=True), source_text
     try:
-        return quoted_draft.bind(message), None
+        return quoted_draft.bind(message, allow_repeated=True), None
     except ValueError as exc:
         if (
             str(exc) != "Source quote not found"
@@ -160,7 +160,7 @@ def _bind_proposal_draft(
         remaining_missing: list[str] = []
         for item in quoted_draft.items:
             try:
-                quote_span(message, item.quote)
+                quote_span(message, item.quote, allow_repeated=True)
             except ValueError as item_exc:
                 if str(item_exc) == "Source quote not found":
                     remaining_missing.append(item.quote)
@@ -189,7 +189,7 @@ def _bind_proposal_draft(
         combined = "\n".join([*reversed(matched_reversed), message])
         if len(combined) > 4000:
             raise
-        return quoted_draft.bind(combined), combined
+        return quoted_draft.bind(combined, allow_repeated=True), combined
 
 
 def normalize_control(
@@ -215,42 +215,23 @@ def normalize_control(
                 == item.value.amount
             ):
                 item.value = UnresolvedQuantityValue(amount=item.value.amount)
+        # Spending caps with bare money quotes (e.g. "28 triệu") default to upper-bound
+        # LTE even when the model leaves the default EQ operator, while explicit exact-amount
+        # quotes (e.g. "Đúng 30 triệu") stay EQ untouched.
+        for item in draft.items:
+            item_quote = effective_source[item.start : item.end]
+            if (
+                item.subject == "SETUP"
+                and item.operation == "SET"
+                and item.operator == "EQ"
+                and item.predicate in PENDING_SPENDING_CAPS
+                and is_standalone_money_amount(item_quote)
+            ):
+                item.operator = "LTE"
         # Existing IDs are globally unique; their trusted collection determines
         # scope, even when the provider repeats the default REQUIREMENT target.
         if context is not None:
-            standalone_money = (
-                bound_source_text is None and is_standalone_money_amount(message)
-            )
-            # A bare amount answers either the server's pending spending-cap question
-            # or a plain-text budget question when no budget has been admitted yet.
-            pending_cap = (
-                set(context.pending.missing_fields)
-                if context.pending and standalone_money
-                else set()
-            )
-            has_budget = any(
-                row.subject == "SETUP" and row.predicate == "budget"
-                for row in (
-                    *context.requirements.goals.values(),
-                    *context.requirements.requirements.values(),
-                )
-            )
             for item in draft.items:
-                if (
-                    item.subject == "SETUP"
-                    and item.operation == "SET"
-                    and item.operator == "EQ"
-                    and (
-                        PENDING_SPENDING_CAPS.get(item.predicate) in pending_cap
-                        or (
-                            standalone_money
-                            and context.pending is None
-                            and item.predicate == "budget"
-                            and not has_budget
-                        )
-                    )
-                ):
-                    item.operator = "LTE"
                 if item.target_id in context.requirements.goals:
                     item.target = "GOAL"
                 elif item.target_id in context.requirements.requirements:

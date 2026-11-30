@@ -33,7 +33,12 @@ from ai_service.capabilities.assistant.stateful_contracts import (
 
 
 def quote_span(
-    source: str, quote: str, *, start: int = 0, end: int | None = None
+    source: str,
+    quote: str,
+    *,
+    start: int = 0,
+    end: int | None = None,
+    allow_repeated: bool = False,
 ) -> dict[str, int]:
     """Bind one exact occurrence, using Python character offsets like source slicing."""
     if not quote or not quote.strip():
@@ -41,7 +46,7 @@ def quote_span(
     bound = len(source) if end is None else end
     position = source.find(quote, start, bound)
     if position >= 0:
-        if source.find(quote, position + 1, bound) >= 0:
+        if not allow_repeated and source.find(quote, position + 1, bound) >= 0:
             raise ValueError("Ambiguous source quote")
         return {"start": position, "end": position + len(quote)}
     tokens = quote.strip().split()
@@ -49,7 +54,7 @@ def quote_span(
     matches = list(pattern.finditer(source, start, bound))
     if not matches:
         raise ValueError("Source quote not found")
-    if len(matches) > 1:
+    if not allow_repeated and len(matches) > 1:
         raise ValueError("Ambiguous source quote")
     return {"start": matches[0].start(), "end": matches[0].end()}
 
@@ -111,10 +116,10 @@ class QuotedDraftItem(Contract):
     ) = None
     quote: str = Field(min_length=1, max_length=4000)
 
-    def bound(self, source: str) -> dict[str, object]:
+    def bound(self, source: str, *, allow_repeated: bool = False) -> dict[str, object]:
         return {
             **self.model_dump(exclude={"quote"}),
-            **quote_span(source, self.quote),
+            **quote_span(source, self.quote, allow_repeated=allow_repeated),
         }
 
 
@@ -122,9 +127,14 @@ class QuotedRequirementDraft(Contract):
     schema_version: Literal[2] = 2
     items: list[QuotedDraftItem] = Field(max_length=100)
 
-    def bind(self, source: str) -> RequirementDraft:
+    def bind(self, source: str, *, allow_repeated: bool = False) -> RequirementDraft:
         return RequirementDraft.model_validate(
-            {"items": [item.bound(source) for item in self.items]}
+            {
+                "items": [
+                    item.bound(source, allow_repeated=allow_repeated)
+                    for item in self.items
+                ]
+            }
         )
 
 

@@ -167,14 +167,54 @@ def stable_component_key(c: ComponentSpec) -> tuple[Any, ...]:
 
 
 _NVIDIA_MARKERS = ("NVIDIA", "GEFORCE", "RTX", "GTX", "QUADRO")
+_AMD_GPU_MARKERS = ("AMD", "RADEON", "RX ", "RX-", "RX5", "RX6", "RX7", "RX9")
+_INTEL_GPU_MARKERS = ("INTEL", "ARC ")
+_PSU_EFFICIENCY_QUALITY: tuple[tuple[str, float], ...] = (
+    ("TITANIUM", 100.0),
+    ("PLATINUM", 95.0),
+    ("GOLD", 90.0),
+    ("SILVER", 80.0),
+    ("BRONZE", 75.0),
+    ("WHITE", 60.0),
+    ("STANDARD", 60.0),
+    ("80PLUS", 60.0),
+    ("80 PLUS", 60.0),
+)
+
+
+def _gpu_vendor_haystack(comp: ComponentSpec) -> str:
+    chip = comp.extra_specs.get("gpu_chip")
+    chip_str = chip if isinstance(chip, str) else ""
+    return f"{comp.brand or ''} {chip_str} {comp.name}".upper()
 
 
 def is_nvidia_gpu(comp: ComponentSpec | None) -> bool:
-    """Detect whether a GPU belongs to the NVIDIA CUDA ecosystem from brand or model name."""
+    """Detect whether a GPU belongs to the NVIDIA CUDA ecosystem from brand, chip, or name."""
     if comp is None or comp.category != ComponentCategory.GPU:
         return False
-    haystack = f"{comp.brand or ''} {comp.name}".upper()
+    haystack = _gpu_vendor_haystack(comp)
     return any(marker in haystack for marker in _NVIDIA_MARKERS)
+
+
+def is_amd_gpu(comp: ComponentSpec | None) -> bool:
+    """Detect whether a GPU belongs to the AMD Radeon ecosystem."""
+    if comp is None or comp.category != ComponentCategory.GPU or is_nvidia_gpu(comp):
+        return False
+    haystack = _gpu_vendor_haystack(comp)
+    return any(marker in haystack for marker in _AMD_GPU_MARKERS)
+
+
+def is_intel_gpu(comp: ComponentSpec | None) -> bool:
+    """Detect whether a GPU belongs to the Intel Arc/integrated ecosystem."""
+    if (
+        comp is None
+        or comp.category != ComponentCategory.GPU
+        or is_nvidia_gpu(comp)
+        or is_amd_gpu(comp)
+    ):
+        return False
+    haystack = _gpu_vendor_haystack(comp)
+    return any(marker in haystack for marker in _INTEL_GPU_MARKERS)
 
 
 def resolve_component_metric(comp: ComponentSpec, key: str) -> float | None:
@@ -188,6 +228,11 @@ def resolve_component_metric(comp: ComponentSpec, key: str) -> float | None:
             return tier_map.get(comp.psu_tier.upper())
         if comp.performance_score is not None:
             return float(comp.performance_score)
+        if comp.efficiency_rating:
+            eff_upper = comp.efficiency_rating.strip().upper()
+            for label, quality in _PSU_EFFICIENCY_QUALITY:
+                if label in eff_upper:
+                    return quality
         return None
 
     if key == "performance_score":
@@ -458,6 +503,9 @@ __all__ = [
     "dominates",
     "get_candidate_pool",
     "get_dominance_dimensions",
+    "is_amd_gpu",
+    "is_intel_gpu",
+    "is_nvidia_gpu",
     "pareto_prune",
     "pareto_prune_all_objectives",
     "preserves_cpu_optional_capabilities",
