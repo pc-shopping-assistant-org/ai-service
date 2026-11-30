@@ -82,7 +82,9 @@ def _nested_values(value: Any, key: str) -> list[Any]:
 
 def _numbers(text: str) -> set[int]:
     values: set[int] = set()
-    for raw in re.findall(r"(?<!\w)\d[\d.,]*(?!\w)", text):
+    for raw in re.findall(
+        r"(?<!\w)\d+(?:[.,]\d+)*(?:(?=[đ₫](?!\w))|(?!\w|[.,]\d))", text
+    ):
         digits = re.sub(r"\D", "", raw)
         if digits:
             values.add(int(digits))
@@ -92,7 +94,7 @@ def _numbers(text: str) -> set[int]:
 def _claim_numbers(text: str) -> set[int]:
     """Extract numeric claims while ignoring Markdown/list ordinals."""
     without_ordinals = re.sub(
-        r"(?m)^\s*(?:[-*]\s*)?(?:\*\*)?\d{1,3}[.)](?:\*\*)?\s+",
+        r"(?m)^\s*(?:#{1,6}\s+|[-*]\s*)?(?:\*\*)?\d{1,3}[.)](?:\*\*)?\s+",
         "",
         text,
     )

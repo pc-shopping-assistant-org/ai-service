@@ -1241,6 +1241,16 @@ class ProductionAgentRuntime:
             )
         except Exception as exc:  # noqa: BLE001 - isolate one production turn
             events = list(getattr(model, "events", [])[event_start:])
+            partial_calls = [
+                ModelToolCall(
+                    call_id=call.get("call_id") or "call",
+                    name=canonical_tool_name(str(call.get("name") or "")),
+                    arguments=dict(call.get("arguments") or {}),
+                    extra_content=call.get("extra_content") or {},
+                )
+                for event in events
+                for call in event.get("tool_calls") or []
+            ]
             usage: Counter[str] = Counter()
             for event in events:
                 usage.update(event.get("usage") or {})
@@ -1248,6 +1258,14 @@ class ProductionAgentRuntime:
             provider_metadata = _provider_error_metadata(exc)
             elapsed = (time.perf_counter() - started) * 1000
             response = AdapterResponse(
+                tool_calls=partial_calls,
+                action_kind=(
+                    "CALL_TOOLS"
+                    if len(partial_calls) > 1
+                    else "CALL_TOOL"
+                    if partial_calls
+                    else "RESPOND"
+                ),
                 is_valid_format=False,
                 first_pass_valid=False,
                 first_pass_error=f"{stage}: {detail}",

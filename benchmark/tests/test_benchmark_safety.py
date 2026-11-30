@@ -1680,7 +1680,27 @@ def test_production_runtime_postprocessing_failure_is_atomic(monkeypatch) -> Non
     assert response.format_error == (
         "Production turn failed at tool_observations: POSTPROCESS_FAILED"
     )
+    assert [call.name for call in response.tool_calls] == [
+        "search_catalog",
+        "submit_result",
+    ]
     assert observation == {"status": "FAILED", "tools_executed": []}
     assert trace[-1]["stage"] == "tool_observations"
     assert runtime.revision == 0
     assert runtime.accepted.model_dump(mode="json") == initial
+
+
+def test_claim_numbers_ignores_markdown_heading_ordinals_only() -> None:
+    from benchmark.runner.evaluator import _claim_numbers
+
+    assert _claim_numbers("### 2. Logitech G703 HERO Wireless (1.599.000 VND)") == {
+        1599000,
+    }
+    assert _claim_numbers("### 2. Logitech G703 - 9999000") == {9999000}
+    assert _claim_numbers("| **ASUS TUF GAMING B650M-E WIFI** | 4 | 2 | 3.990.000đ |") == {
+        4,
+        2,
+        3990000,
+    }
+
+
