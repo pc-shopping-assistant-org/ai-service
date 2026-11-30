@@ -117,8 +117,8 @@
         state.leftRun = paired.id;
         state.rightRun = paired.id;
       } else {
-        const geminiRun = state.runs.find((r) => r.id.startsWith("gemini/") && r.total_records >= 10) || state.runs.find((r) => r.id.startsWith("gemini/"));
-        const qwenRun = state.runs.find((r) => r.id.startsWith("qwen/") && r.total_records >= 10) || state.runs.find((r) => r.id.startsWith("qwen/"));
+        const geminiRun = state.runs.find((r) => r.id.startsWith("gemini/") && r.total_records > 0) || state.runs.find((r) => r.id.startsWith("gemini/"));
+        const qwenRun = state.runs.find((r) => r.id.startsWith("qwen/") && r.total_records > 0) || state.runs.find((r) => r.id.startsWith("qwen/"));
         state.leftRun = (geminiRun || state.runs[0]).id;
         state.rightRun = (qwenRun || state.runs[Math.min(1, state.runs.length - 1)]).id;
       }
@@ -321,11 +321,13 @@
     return `M${x},${bottom} L${x},${y + rad} Q${x},${y} ${x + rad},${y} L${x + w - rad},${y} Q${x + w},${y} ${x + w},${y + rad} L${x + w},${bottom} Z`;
   }
 
-  function buildGroupedColumnSvg({ categories, maxVal, formatValue, yTicks, height = 240, barWidth = 22, gap = 3 }) {
-    const margin = { top: 24, right: 16, bottom: 38, left: 42 };
-    const slotW = Math.max(72, barWidth * 2 + gap + 22);
-    const innerW = categories.length * slotW;
-    const width = margin.left + innerW + margin.right;
+  function buildGroupedColumnSvg({ categories, maxVal, formatValue, yTicks, height = 200, barWidth = 18, gap = 6, targetWidth = 0 }) {
+    const margin = { top: 20, right: 16, bottom: 32, left: 42 };
+    const minSlotW = Math.max(72, barWidth * 2 + gap + 24);
+    const minWidth = margin.left + categories.length * minSlotW + margin.right;
+    const width = Math.max(minWidth, targetWidth || 0);
+    const innerW = width - margin.left - margin.right;
+    const slotW = innerW / Math.max(1, categories.length);
     const innerH = height - margin.top - margin.bottom;
 
     const gridSvg = yTicks
@@ -333,7 +335,7 @@
         const py = margin.top + innerH - (t / maxVal) * innerH;
         return `
           <line x1="${margin.left}" y1="${py}" x2="${width - margin.right}" y2="${py}" stroke="${t === 0 ? "#cbd5e1" : "#e2e8f0"}" stroke-dasharray="${t === 0 ? "" : "3,3"}" stroke-width="1" />
-          <text x="${margin.left - 8}" y="${py + 4}" text-anchor="end" fill="#64748b" font-size="10" class="tabular-nums">${esc(formatValue(t))}</text>`;
+          <text x="${margin.left - 8}" y="${py + 3.5}" text-anchor="end" fill="#64748b" font-size="10" class="tabular-nums">${esc(formatValue(t))}</text>`;
       })
       .join("");
 
@@ -359,11 +361,11 @@
         return `
           <g>
             ${pathL ? `<path d="${pathL}" fill="${COLOR_LEFT}" class="cursor-pointer transition-opacity hover:opacity-85" data-tip="${tipL}" />` : ""}
-            ${cat.left !== null ? `<text x="${xL + barWidth / 2}" y="${Math.max(12, yL - 5)}" text-anchor="middle" fill="#334155" font-size="10" font-weight="600" class="tabular-nums">${esc(formatValue(valL))}</text>` : ""}
+            ${cat.left !== null ? `<text x="${xL + barWidth / 2}" y="${Math.max(11, yL - 4)}" text-anchor="middle" fill="#334155" font-size="10" font-weight="600" class="tabular-nums">${esc(formatValue(valL))}</text>` : ""}
             ${pathR ? `<path d="${pathR}" fill="${COLOR_RIGHT}" class="cursor-pointer transition-opacity hover:opacity-85" data-tip="${tipR}" />` : ""}
-            ${cat.right !== null ? `<text x="${xR + barWidth / 2}" y="${Math.max(12, yR - 5)}" text-anchor="middle" fill="#334155" font-size="10" font-weight="600" class="tabular-nums">${esc(formatValue(valR))}</text>` : ""}
-            <text x="${cx}" y="${margin.top + innerH + 18}" text-anchor="middle" fill="#334155" font-size="11" font-weight="600">${esc(cat.label)}</text>
-            ${cat.subLabel ? `<text x="${cx}" y="${margin.top + innerH + 31}" text-anchor="middle" fill="#64748b" font-size="9">${esc(cat.subLabel)}</text>` : ""}
+            ${cat.right !== null ? `<text x="${xR + barWidth / 2}" y="${Math.max(11, yR - 4)}" text-anchor="middle" fill="#334155" font-size="10" font-weight="600" class="tabular-nums">${esc(formatValue(valR))}</text>` : ""}
+            <text x="${cx}" y="${margin.top + innerH + 16}" text-anchor="middle" fill="#334155" font-size="10.5" font-weight="600">${esc(cat.label)}</text>
+            ${cat.subLabel ? `<text x="${cx}" y="${margin.top + innerH + 28}" text-anchor="middle" fill="#64748b" font-size="9">${esc(cat.subLabel)}</text>` : ""}
           </g>`;
       })
       .join("");
@@ -400,8 +402,10 @@
       maxVal: 100,
       formatValue: (v) => `${Math.round(v)}%`,
       yTicks: [0, 25, 50, 75, 100],
-      height: 250,
-      barWidth: 26,
+      height: 165,
+      barWidth: 22,
+      gap: 6,
+      targetWidth: 900,
     });
     bindChartTooltips(chartEl);
 
@@ -439,9 +443,10 @@
           maxVal: cfrMax,
           formatValue: (v) => `${v.toFixed(1)}%`,
           yTicks: [0, cfrMax / 2, cfrMax],
-          height: 115,
-          barWidth: 28,
-          gap: 10,
+          height: 135,
+          barWidth: 18,
+          gap: 16,
+          targetWidth: 300,
         })}
       </div>
       <div class="border border-slate-100 rounded-lg p-3">
@@ -466,8 +471,10 @@
           maxVal: latMax,
           formatValue: (v) => `${v.toFixed(0)}s`,
           yTicks: [0, latMax / 2, latMax],
-          height: 120,
-          barWidth: 18,
+          height: 135,
+          barWidth: 16,
+          gap: 6,
+          targetWidth: 300,
         })}
       </div>
       <div class="border border-slate-100 rounded-lg p-3">
@@ -483,9 +490,10 @@
           maxVal: tokMax,
           formatValue: (v) => v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${Math.round(v)}`,
           yTicks: [0, tokMax / 2, tokMax],
-          height: 115,
-          barWidth: 28,
-          gap: 10,
+          height: 135,
+          barWidth: 18,
+          gap: 16,
+          targetWidth: 300,
         })}
       </div>`;
     bindChartTooltips(opContainer);
@@ -511,7 +519,8 @@
       formatValue: (v) => `${Math.round(v)}%`,
       yTicks: [0, 25, 50, 75, 100],
       height: 260,
-      barWidth: 20,
+      barWidth: 16,
+      targetWidth: 620,
     });
     bindChartTooltips(grpChartEl);
 

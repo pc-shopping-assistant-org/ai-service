@@ -104,9 +104,9 @@
         </div>
       </div>
 
-      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-sm p-5">
-          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <div id="chartsAnchor" class="space-y-4">
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
             <div>
               <h3 class="text-sm font-semibold text-slate-900">Quality Metrics — Grouped Column Chart (Q1–Q4)</h3>
               <p class="text-xs text-slate-500">Higher is better (0–100%)</p>
@@ -116,12 +116,12 @@
           <div id="qualityColumnChart" class="w-full"></div>
         </div>
 
-        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
-          <div class="mb-3">
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
+          <div class="mb-2">
             <h3 class="text-sm font-semibold text-slate-900">Safety &amp; Operational Columns</h3>
             <p class="text-xs text-slate-500">Lower is better (separate scales)</p>
           </div>
-          <div id="operationalColumnCharts" class="grid grid-cols-1 gap-4"></div>
+          <div id="operationalColumnCharts" class="grid grid-cols-1 md:grid-cols-3 gap-3"></div>
         </div>
       </div>
     </section>
