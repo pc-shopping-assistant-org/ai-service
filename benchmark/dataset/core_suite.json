@@ -2094,11 +2094,11 @@
       "category_name": "Clarification & State",
       "classification": "LLM",
       "scope_note": "Hiểu intent, clarification, state/references và amendments qua nhiều lượt",
-      "prerequisites": "Shop có nhiều mã RTX 4060",
+      "prerequisites": "Shop có nhiều mã RTX 5060",
       "turns": [
         {
           "turn_index": 1,
-          "user_input": "Build cho mình dàn PC 25 triệu bắt buộc dùng card RTX 4060 của shop.",
+          "user_input": "Build cho mình dàn PC 25 triệu bắt buộc dùng card RTX 5060 của shop.",
           "expected": {
             "tools": [
               "search_catalog"
@@ -2112,7 +2112,7 @@
               "type": "ambiguous_sku_options_presented",
               "mandatory": true,
               "params": {
-                "lists_available_rtx_4060_options": true,
+                "lists_available_rtx_5060_options": true,
                 "asks_which_model_to_pin": true
               }
             }
@@ -3050,11 +3050,11 @@
       "category_name": "Long Conversations",
       "classification": "LLM",
       "scope_note": "Chấm hội thoại multi-turn: intent, tool use, grounding, amendments và context",
-      "prerequisites": "Shop có >= 2 biến thể RTX 4060",
+      "prerequisites": "Shop có >= 2 biến thể RTX 5060",
       "turns": [
         {
           "turn_index": 1,
-          "user_input": "Ráp cho mình bộ PC có ổ cứng 1 và RAM 16 dùng card RTX 4060.",
+          "user_input": "Ráp cho mình bộ PC có ổ cứng 1 và RAM 16 dùng card RTX 5060.",
           "expected": {
             "tools": [],
             "tool_call_mode": "none"
@@ -3108,14 +3108,14 @@
               "mandatory": true,
               "params": {
                 "budget": 24000000,
-                "lists_rtx_4060_variants": true
+                "lists_rtx_5060_variants": true
               }
             }
           ]
         },
         {
           "turn_index": 4,
-          "user_input": "Khoan đã, trong mấy con RTX 4060 vừa liệt kê thì con đầu tiên giá bao nhiêu và dài bao nhiêu mm?",
+          "user_input": "Khoan đã, trong mấy con RTX 5060 vừa liệt kê thì con đầu tiên giá bao nhiêu và dài bao nhiêu mm?",
           "expected": {
             "tools": [
               "get_product_details",
@@ -3156,7 +3156,7 @@
         },
         {
           "turn_index": 6,
-          "user_input": "Thôi không lấy RTX 4060 nữa, bỏ yêu cầu chọn card đi để bạn tự chọn card tối ưu nhất trong tầm 26 triệu nhé.",
+          "user_input": "Thôi không lấy RTX 5060 nữa, bỏ yêu cầu chọn card đi để bạn tự chọn card tối ưu nhất trong tầm 26 triệu nhé.",
           "expected": {
             "tools": [],
             "tool_call_mode": "none",

@@ -80,25 +80,46 @@ def _nested_values(value: Any, key: str) -> list[Any]:
     return found
 
 
+_NUMBER_TOKEN_RE = re.compile(
+    r"(?<!\w)(\d+(?:[.,]\d+)*)(?:\s*(tri[eệ]u|ngh[iì]n|ng[aà]n)(?!\w))?(?:(?=[đ₫](?!\w))|(?!\w|[.,]\d))",
+    re.IGNORECASE,
+)
+
+
 def _numbers(text: str) -> set[int]:
     values: set[int] = set()
-    for raw in re.findall(
-        r"(?<!\w)\d+(?:[.,]\d+)*(?:(?=[đ₫](?!\w))|(?!\w|[.,]\d))", text
-    ):
-        digits = re.sub(r"\D", "", raw)
-        if digits:
-            values.add(int(digits))
+    for match in _NUMBER_TOKEN_RE.finditer(text):
+        raw_num = match.group(1)
+        unit = (match.group(2) or "").casefold()
+        if unit:
+            multiplier = 1_000_000 if unit.startswith("tri") else 1_000
+            if raw_num.count(".") + raw_num.count(",") == 1:
+                values.add(int(round(float(raw_num.replace(",", ".")) * multiplier)))
+            else:
+                digits = re.sub(r"\D", "", raw_num)
+                if digits:
+                    values.add(int(digits) * multiplier)
+        else:
+            digits = re.sub(r"\D", "", raw_num)
+            if digits:
+                values.add(int(digits))
     return values
 
 
 def _claim_numbers(text: str) -> set[int]:
-    """Extract numeric claims while ignoring Markdown/list ordinals."""
+    """Extract numeric claims while ignoring ordinals, percentages, and version tags."""
     without_ordinals = re.sub(
         r"(?m)^\s*(?:#{1,6}\s+|[-*]\s*)?(?:\*\*)?\d{1,3}[.)](?:\*\*)?\s+",
         "",
         text,
     )
-    return _numbers(without_ordinals)
+    without_non_spec = re.sub(
+        r"\b\d+(?:[.,]\d+)?%|(?<![.,\d])\d+\.\d{1,2}(?:/\d+\.\d{1,2})*(?![.,\d])|\b\d+[\s-]+series\b",
+        " ",
+        without_ordinals,
+        flags=re.IGNORECASE,
+    )
+    return _numbers(without_non_spec)
 
 
 def _monetary_summary_numbers(text: str) -> set[int]:
@@ -375,7 +396,7 @@ def _clarification_result(
     )
     build_terms = ("build", "bo pc", "cau hinh", "linh kien", "may hien tai")
     resolution_terms = ("resolution", "do phan giai", "1080p", "1440p", "2k", "4k")
-    sku_terms = ("model", "mau", "phien ban", "lua chon", "sku", "4060", "i5")
+    sku_terms = ("model", "mau", "phien ban", "lua chon", "sku", "4060", "5060", "i5")
 
     topics = params.get("clarification_topics") or []
     for topic in topics:
@@ -1278,8 +1299,6 @@ class BenchmarkEvaluator:
                     ok = any(name in business_tools for name in allowed) and not any(
                         name in business_tools for name in disallowed
                     )
-                    if expected.get("tool_call_mode") == "parallel":
-                        ok = ok and len(business_tools) >= 2
                     evaluation = _result(
                         "PASS" if ok else "FAIL",
                         f"called={business_tools}; allowed={allowed}",
@@ -1540,9 +1559,36 @@ class BenchmarkEvaluator:
                     if isinstance(value, (str, int, float))
                     and not isinstance(value, bool)
                 }
+                folded_evidence = _fold(evidence_text)
+
+                def _matches_concrete(key: str, value: str | int | float) -> bool:
+                    text_val = str(value).casefold()
+                    if text_val in evidence_text:
+                        return True
+                    if key == "type" and text_val == "air_cooler":
+                        return any(
+                            term in folded_evidence
+                            for term in (
+                                "air cooler",
+                                "tan nhiet khi",
+                                '"cooler_type": "air"',
+                                '"air"',
+                            )
+                        )
+                    if key == "pcie_gen" and text_val == "gen 4":
+                        return any(
+                            term in folded_evidence
+                            for term in ("gen4", "pcie 4.0", "4.0x4", "nvme 4.0")
+                        )
+                    if key == "form_factor" and text_val == "m.2 nvme":
+                        return "nvme" in folded_evidence and (
+                            "m.2" in folded_evidence or "2280" in folded_evidence
+                        )
+                    return False
+
                 checks = [
-                    str(value).casefold() in evidence_text
-                    for value in concrete.values()
+                    _matches_concrete(key, value)
+                    for key, value in concrete.items()
                 ]
                 evaluation = (
                     _result(

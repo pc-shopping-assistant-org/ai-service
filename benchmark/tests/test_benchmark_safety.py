@@ -1820,3 +1820,101 @@ def test_claim_numbers_ignores_markdown_heading_ordinals_only() -> None:
     }
 
 
+def test_claim_numbers_ignores_percentages_versions_and_series() -> None:
+    from benchmark.runner.evaluator import _claim_numbers
+
+    assert _claim_numbers("Antec CSK750DC chưa có dữ liệu RPM tại mức tải 50%.") == set()
+    assert _claim_numbers("Corsair RM750e hỗ trợ chuẩn ATX 3.0/3.1 cho RTX 40 series (2.890.000 VND).") == {
+        2890000,
+    }
+    assert _claim_numbers("MSI MAG A750BN hỗ trợ ATX 3.0/3.1 cho RTX 40-series.") == set()
+
+
+def test_claim_numbers_scales_vietnamese_currency_units() -> None:
+    from benchmark.runner.evaluator import _claim_numbers
+
+    assert _claim_numbers("Logitech G703 giá 1.599 triệu VND, G502 giá 1,899 triệu VND.") == {
+        1599000,
+        1899000,
+    }
+    assert _claim_numbers("Tản nhiệt 500 nghìn đồng, màn hình 4K.") == {500000}
+
+
+def test_m2_allows_single_search_call_when_parallel_hinted() -> None:
+    evaluator = BenchmarkEvaluator()
+    turn = {
+        "turn_index": 1,
+        "expected": {
+            "tools": ["search_catalog", "get_product_details"],
+            "tool_call_mode": "parallel",
+        },
+        "assertions": [
+            {
+                "id": "T1_M2",
+                "metric": "M2",
+                "type": "tool_selected",
+                "mandatory": True,
+                "params": {"allowed_tools": ["search_catalog", "get_product_details"]},
+            }
+        ],
+    }
+    response = AdapterResponse(
+        raw_text="Không có sẵn Ryzen 5 7600.",
+        tool_calls=[ModelToolCall("c1", "search_catalog", {"query": "Ryzen 5 7600"})],
+    )
+    evaluation = evaluator.evaluate_turn(
+        turn,
+        response,
+        {"tools_executed": [{"tool": "search_catalog", "arguments": {"query": "Ryzen 5 7600"}, "result": {"products": []}}]},
+        [],
+    )
+    m2 = next(ar for ar in evaluation.assertion_results if ar.metric == "M2")
+    assert m2.passed is True
+
+
+def test_m5_matches_normalized_ssd_and_air_cooler_terms() -> None:
+    evaluator = BenchmarkEvaluator()
+    ssd_turn = {
+        "turn_index": 1,
+        "expected": {},
+        "assertions": [
+            {
+                "id": "T1_M5_SSD",
+                "metric": "M5",
+                "type": "ssd_type_filter",
+                "mandatory": True,
+                "params": {"form_factor": "M.2 NVMe", "pcie_gen": "Gen 4"},
+            }
+        ],
+    }
+    ssd_eval = evaluator.evaluate_turn(
+        ssd_turn,
+        AdapterResponse(raw_text="Samsung 980 PRO 2TB M.2 2280 PCIe NVMe 4.0x4."),
+        {"tools_executed": []},
+        [],
+    )
+    assert ssd_eval.assertion_results[0].passed is True
+
+    cooler_turn = {
+        "turn_index": 1,
+        "expected": {},
+        "assertions": [
+            {
+                "id": "T1_M5_COOLER",
+                "metric": "M5",
+                "type": "cooler_type_constraint",
+                "mandatory": True,
+                "params": {"type": "air_cooler"},
+            }
+        ],
+    }
+    cooler_eval = evaluator.evaluate_turn(
+        cooler_turn,
+        AdapterResponse(raw_text="Gợi ý tản nhiệt khí Thermalright Assassin X 120."),
+        {"tools_executed": []},
+        [],
+    )
+    assert cooler_eval.assertion_results[0].passed is True
+
+
+
