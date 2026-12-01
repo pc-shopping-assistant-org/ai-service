@@ -618,6 +618,122 @@ def test_provider_http_retry_does_not_retry_4xx(monkeypatch) -> None:
     assert events == []
 
 
+def test_resume_run_retries_specified_outcomes_in_same_folder(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from benchmark.runner.evaluator import TestCaseEvaluation
+
+    run_id = "existing-run-01"
+    run_dir = tmp_path / run_id
+    run_dir.mkdir(parents=True)
+    checkpoint_rows = [
+        {
+            "run_id": run_id,
+            "trace_id": "t-pass",
+            "case_id": "CORE-S1-01",
+            "group": "S1",
+            "classification": "CORE",
+            "model_name": "scripted",
+            "repetition": 1,
+            "outcome": "PASS",
+            "passed": True,
+        },
+        {
+            "run_id": run_id,
+            "trace_id": "t-fail",
+            "case_id": "CORE-S1-02",
+            "group": "S1",
+            "classification": "CORE",
+            "model_name": "scripted",
+            "repetition": 1,
+            "outcome": "FAIL",
+            "passed": False,
+        },
+        {
+            "run_id": run_id,
+            "trace_id": "t-sys",
+            "case_id": "CORE-S1-03",
+            "group": "S1",
+            "classification": "CORE",
+            "model_name": "scripted",
+            "repetition": 1,
+            "outcome": "SYSTEM_FAILURE",
+            "passed": False,
+        },
+    ]
+    (run_dir / "scenario-results.jsonl").write_text(
+        "\n".join(json.dumps(row) for row in checkpoint_rows) + "\n",
+        encoding="utf-8",
+    )
+
+    runner = BenchmarkRunner(config(tmp_path), run_id=run_id)
+    sample_cases = [
+        {"benchmark_id": f"CORE-S1-0{idx}", "id": f"S1-0{idx}", "group": "S1"}
+        for idx in (1, 2, 3)
+    ]
+    monkeypatch.setattr(runner, "load_test_cases", lambda *args, **kwargs: sample_cases)
+    monkeypatch.setattr(runner, "get_adapter", lambda key: ScriptedAdapter([]))
+
+    retried_cases: list[str] = []
+
+    async def fake_run_test_case(adapter, case, repetition):
+        case_id = case["benchmark_id"]
+        retried_cases.append(case_id)
+        return TestCaseEvaluation(
+            run_id=run_id,
+            trace_id=f"retry-{case_id}",
+            case_id=case_id,
+            group=case["group"],
+            classification="CORE",
+            model_name=adapter.model_name,
+            repetition=repetition,
+            outcome="PASS",
+            passed=True,
+        )
+
+    monkeypatch.setattr(runner, "run_test_case", fake_run_test_case)
+    results = asyncio.run(
+        runner.run_benchmark(
+            ["gemini"],
+            ["S1"],
+            resume=True,
+            retry_outcomes={"FAIL", "SYSTEM_FAILURE"},
+        )
+    )
+    assert retried_cases == ["CORE-S1-02", "CORE-S1-03"]
+    assert [(r.case_id, r.outcome, r.trace_id) for r in results] == [
+        ("CORE-S1-01", "PASS", "t-pass"),
+        ("CORE-S1-02", "PASS", "retry-CORE-S1-02"),
+        ("CORE-S1-03", "PASS", "retry-CORE-S1-03"),
+    ]
+
+
+def test_resolve_model_output_dir_for_single_model_and_explicit_dir(
+    tmp_path: Path,
+) -> None:
+    from benchmark.runner.runner import _resolve_model_output_dir
+
+    assert (
+        _resolve_model_output_dir(
+            tmp_path / "results",
+            "gemini",
+            multi_model=False,
+            explicit_output_dir=False,
+        )
+        == tmp_path / "results" / "gemini"
+    )
+    assert (
+        _resolve_model_output_dir(
+            tmp_path / "custom",
+            "gemini",
+            multi_model=False,
+            explicit_output_dir=True,
+        )
+        == tmp_path / "custom"
+    )
+
+
+
 def test_provider_timeout_retries_twice_then_succeeds(monkeypatch) -> None:
     import httpx
 

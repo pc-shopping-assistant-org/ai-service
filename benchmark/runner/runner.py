@@ -734,15 +734,23 @@ class BenchmarkRunner:
         case_ids: list[str] | None = None,
         resume: bool = False,
         retry_system_failures: bool = False,
+        retry_outcomes: set[str] | list[str] | tuple[str, ...] | None = None,
     ) -> list[TestCaseEvaluation]:
         cases = self.load_test_cases(groups, suite=suite, case_ids=case_ids)
         adapters = {key: self.get_adapter(key) for key in models}
         print(f"Loaded {len(cases)} eligible cases; run_id={self.run_id}")
         output = self._run_dir()
         checkpoint = output / "scenario-results.checkpoint.jsonl"
+        final_results = output / "scenario-results.jsonl"
         results: list[TestCaseEvaluation] = []
-        if resume and checkpoint.exists():
-            final_results = output / "scenario-results.jsonl"
+        outcomes_to_retry = {
+            str(outcome).strip().upper()
+            for outcome in (retry_outcomes or ())
+            if str(outcome).strip()
+        }
+        if retry_system_failures:
+            outcomes_to_retry.add("SYSTEM_FAILURE")
+        if resume and (checkpoint.exists() or final_results.exists()):
             source = final_results if final_results.exists() else checkpoint
             deduplicated: dict[tuple[str, str, int], TestCaseEvaluation] = {}
             for line in source.read_text(encoding="utf-8").splitlines():
@@ -753,14 +761,17 @@ class BenchmarkRunner:
                     result
                 )
             results = list(deduplicated.values())
-            if retry_system_failures:
+            if outcomes_to_retry:
                 retry_count = sum(
-                    result.outcome == "SYSTEM_FAILURE" for result in results
+                    result.outcome in outcomes_to_retry for result in results
                 )
                 results = [
-                    result for result in results if result.outcome != "SYSTEM_FAILURE"
+                    result
+                    for result in results
+                    if result.outcome not in outcomes_to_retry
                 ]
-                print(f"Retrying {retry_count} SYSTEM_FAILURE results")
+                joined = ", ".join(sorted(outcomes_to_retry))
+                print(f"Retrying {retry_count} results with outcome in [{joined}]")
             with checkpoint.open("w", encoding="utf-8") as handle:
                 for result in results:
                     handle.write(
@@ -1292,6 +1303,13 @@ def main() -> None:
         action="store_true",
         help="On resume, rerun only prior SYSTEM_FAILURE results",
     )
+    parser.add_argument(
+        "--retry-outcomes",
+        nargs="+",
+        type=str.upper,
+        choices=["PASS", "FAIL", "REVIEW_REQUIRED", "DATASET_INVALID", "SYSTEM_FAILURE"],
+        help="On resume, rerun prior results matching these outcomes (e.g. SYSTEM_FAILURE FAIL)",
+    )
     args = parser.parse_args()
     if args.groups is None:
         args.groups = (
@@ -1322,8 +1340,10 @@ def main() -> None:
             )
     if args.run_id and args.resume_run:
         parser.error("Cannot combine --run-id and --resume-run")
+    if (args.retry_outcomes or args.retry_system_failures) and not args.resume_run:
+        parser.error("--retry-outcomes and --retry-system-failures require --resume-run")
     if args.dry_run or args.preflight or args.resume_run or args.run_id or len(args.models) <= 1:
-        if not args.resume_run and not args.run_id and len(args.models) == 1:
+        if len(args.models) == 1:
             config.output_dir = _resolve_model_output_dir(
                 config.output_dir,
                 args.models[0],
@@ -1353,6 +1373,7 @@ def main() -> None:
                 case_ids=args.case_ids,
                 resume=bool(args.resume_run),
                 retry_system_failures=args.retry_system_failures,
+                retry_outcomes=args.retry_outcomes,
             )
         )
         output = runner.export_reports(results)
