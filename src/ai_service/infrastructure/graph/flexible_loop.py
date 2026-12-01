@@ -369,10 +369,19 @@ def build_loop_nodes(
     async def validate(state: FlexibleState) -> FlexibleState:
         if state.get("decision") is None:
             reason = state.get("last_rejection_reason")
+            prev_feedback = (
+                RepairFeedback.model_validate(state["repair_feedback"])
+                if state.get("repair_feedback")
+                else None
+            )
             return runtime.repair(
                 state,
                 "INVALID_ACTION",
                 [reason] if isinstance(reason, str) and reason else None,
+                next_actions=prev_feedback.allowed_next_actions
+                if prev_feedback
+                and prev_feedback.allowed_next_actions != list(ActionKind)
+                else None,
             )
         decision = decode_flexible_decision(state["decision"])
         action = decision.action
@@ -481,7 +490,12 @@ def build_loop_nodes(
                         ),
                         decision,
                     )
-                return runtime.repair(state, "TASK_INCOMPLETE", unresolved)
+                return runtime.repair(
+                    state,
+                    "TASK_INCOMPLETE",
+                    unresolved,
+                    next_actions=[a for a in ActionKind if a != ActionKind.RESPOND],
+                )
             try:
                 response = validate_response(
                     action,
@@ -524,7 +538,11 @@ def build_loop_nodes(
                     )
                     if question is not None:
                         return loaded | wait_for_build_input(merged, question, decision)
-                return runtime.repair(state, "TASK_INCOMPLETE")
+                return runtime.repair(
+                    state,
+                    "TASK_INCOMPLETE",
+                    next_actions=[a for a in ActionKind if a != ActionKind.RESPOND],
+                )
             return runtime.bounded(
                 state,
                 {
@@ -571,7 +589,12 @@ def build_loop_nodes(
         emit_activity(AgentActivityStage.VERIFYING)
         unresolved = runtime.unresolved_tasks(state)
         if unresolved:
-            return runtime.repair(state, "TASK_INCOMPLETE", unresolved)
+            return runtime.repair(
+                state,
+                "TASK_INCOMPLETE",
+                unresolved,
+                next_actions=[a for a in ActionKind if a != ActionKind.RESPOND],
+            )
         transcript = project_current_tools(entries, ctx)
         try:
             answer = validate_final_answer(
@@ -587,6 +610,7 @@ def build_loop_nodes(
                 "TASK_INCOMPLETE",
                 ["task_answers"],
                 task_indices=exc.task_indices,
+                next_actions=[a for a in ActionKind if a != ActionKind.RESPOND],
             )
         except ValueError as exc:
             logger.warning(
@@ -597,17 +621,22 @@ def build_loop_nodes(
                 action.answer.evidence_refs[:8],
                 action.supporting_tool_call_ids[:8],
             )
+            non_respond = [a for a in ActionKind if a != ActionKind.RESPOND]
             if action.outcome in {"INFEASIBLE", "SEARCH_INCOMPLETE"}:
                 return runtime.repair(
                     state,
                     "SEARCH_PROOF_REQUIRED",
                     ["supporting_tool_call_ids", "search_evidence"],
+                    next_actions=non_respond,
                 )
             if action.outcome in {"INSUFFICIENT_EVIDENCE", "DEPENDENCY_UNAVAILABLE"}:
                 return runtime.repair(
-                    state, "MISSING_EVIDENCE", ["supporting_tool_call_ids"]
+                    state,
+                    "MISSING_EVIDENCE",
+                    ["supporting_tool_call_ids"],
+                    next_actions=non_respond,
                 )
-            return runtime.repair(state, "TASK_INCOMPLETE")
+            return runtime.repair(state, "TASK_INCOMPLETE", next_actions=non_respond)
         return runtime.bounded(
             state,
             {

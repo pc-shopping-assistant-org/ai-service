@@ -710,12 +710,13 @@ def validate_answer(
     pages_by_ref = {page.evidence_ref: page for page in web_pages}
     for excerpt in candidate.web_excerpts:
         page = pages_by_ref.get(excerpt.evidence_ref)
-        if (
-            page is None
-            or excerpt.evidence_ref not in selected
-            or not excerpt.quote.strip()
-            or excerpt.quote not in (page.content or "")
-        ):
+        content = (page.content or "") if page is not None else ""
+        quote = excerpt.quote.strip()
+        matched = bool(quote) and (
+            excerpt.quote in content
+            or " ".join(quote.split()).casefold() in " ".join(content.split()).casefold()
+        )
+        if page is None or excerpt.evidence_ref not in selected or not matched:
             raise ValueError("Web excerpt must match selected source content")
 
     excerpt_refs = {excerpt.evidence_ref for excerpt in candidate.web_excerpts}

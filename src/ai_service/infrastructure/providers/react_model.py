@@ -477,6 +477,21 @@ def parse_flexible_response(
             and kind not in repair.allowed_next_actions
             and decision.action.kind not in repair.allowed_next_actions
         ):
+            if rejection_out is not None:
+                allowed_names = ", ".join(
+                    a.value if hasattr(a, "value") else str(a)
+                    for a in repair.allowed_next_actions
+                )
+                action_name = (
+                    decision.action.kind.value
+                    if hasattr(decision.action.kind, "value")
+                    else str(decision.action.kind)
+                )
+                rejection_out.append(
+                    f"Action {action_name} is not allowed; expected one of: {allowed_names}"[
+                        :240
+                    ]
+                )
             return None
         return decision
     except (ValidationError, ValueError, KeyError, TypeError) as error:
@@ -546,8 +561,15 @@ class NativeFlexibleModel:
             if self.provider.name in {"openai", "qwen"}
             else {}
         )
-        if repair and repair.allowed_next_actions == [ActionKind.FINAL_ANSWER]:
-            options["tool_choice"] = ControlName.SUBMIT_RESULT.value
+        if repair and ActionKind.RESPOND not in repair.allowed_next_actions and schemas:
+            schema_names = {schema["name"] for schema in schemas}
+            if (
+                repair.allowed_next_actions == [ActionKind.FINAL_ANSWER]
+                and ControlName.SUBMIT_RESULT.value in schema_names
+            ):
+                options["tool_choice"] = ControlName.SUBMIT_RESULT.value
+            else:
+                options["tool_choice"] = "required"
         bound = self._model.bind_tools(schemas, **options) if schemas else self._model
         response = await invoke_provider(
             lambda: (

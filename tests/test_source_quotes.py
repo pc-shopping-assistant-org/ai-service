@@ -160,3 +160,11 @@ def test_model_facing_schemas_never_request_offsets(schema):
             components.extend(component.values())
         elif isinstance(component, list):
             components.extend(component)
+
+
+def test_quote_span_tolerates_punctuation_and_separator_differences():
+    message = "Build PC với RTX-4060, 16GB nhé"
+    assert quote_span(message, '"RTX-4060, 16GB"') == {"start": 13, "end": 27}
+    assert quote_span(message, "RTX 4060 16GB") == {"start": 13, "end": 27}
+    assert quote_span(message, "RTX 4060,") == {"start": 13, "end": 21}
+

@@ -1,10 +1,10 @@
 """Small native tool inputs. Application DTOs remain the validation authority."""
 
 import re
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, StrictInt
+from pydantic import BeforeValidator, Field, StrictInt
 
 from ai_service.capabilities.assistant.requirements.compiler import (
     SUPPORTED_PROPOSAL_PREDICATES,
@@ -46,6 +46,25 @@ _COMPACT_QUANTITY_RE = re.compile(
 )
 
 
+def _empty_uuid_to_none(value: object) -> object:
+    if isinstance(value, str) and value.strip().lower() in {"", "null", "none"}:
+        return None
+    return value
+
+
+def _empty_text_to_none(value: object) -> object:
+    if isinstance(value, str) and not value.strip():
+        return None
+    return value
+
+
+OptionalUUID = Annotated[UUID | None, BeforeValidator(_empty_uuid_to_none)]
+OptionalText = Annotated[Text | None, BeforeValidator(_empty_text_to_none)]
+OptionalQuantityUnit = Annotated[
+    QuantityUnit | None, BeforeValidator(_empty_uuid_to_none)
+]
+
+
 class RequirementInput(Contract):
     subject: Subject = Field(
         description="Scope of the requirement: SETUP, WORKLOAD, component category, or accessory.",
@@ -59,13 +78,13 @@ class RequirementInput(Contract):
         ),
     )
     value: StrictInt | str | None = None
-    unit: QuantityUnit | None = None
+    unit: OptionalQuantityUnit = None
     quote: Text = Field(
         description="Copy exact words from the latest user message (never from saved_build). For a short reply, copy the reply verbatim without expanding it."
     )
     target: Literal["REQUIREMENT", "GOAL", "RESOURCE"] = "REQUIREMENT"
     operation: Literal["SET", "CLEAR"] = "SET"
-    target_id: UUID | None = Field(
+    target_id: OptionalUUID = Field(
         default=None,
         description="For an update or CLEAR, copy the existing matching requirement ID from application context. Omit only for a new requirement.",
     )
@@ -96,6 +115,8 @@ class RequirementInput(Contract):
             if match := _COMPACT_QUANTITY_RE.fullmatch(value.strip()):
                 value = int(match.group(1))
                 unit = _COMPACT_UNIT_MAP[match.group(2).casefold()]
+        if value is None and unit is not None:
+            unit = None
         if unit is not None and not isinstance(value, int):
             raise ValueError("Only a numeric quantity can have a unit")
         projected = (
@@ -129,14 +150,14 @@ class RequirementInput(Contract):
 
 class RequirementProposalInput(Contract):
     items: list[RequirementInput] = Field(min_length=1, max_length=100)
-    source_text: Text | None = Field(default=None, max_length=4000)
+    source_text: OptionalText = Field(default=None, max_length=4000)
 
     def quoted(self) -> QuotedRequirementDraft:
         return QuotedRequirementDraft(items=[item.quoted() for item in self.items])
 
 
 class EvidenceResultInput(Contract):
-    explanation: Text | None = Field(
+    explanation: OptionalText = Field(
         default=None,
         max_length=4000,
         description=(
@@ -152,7 +173,7 @@ class EvidenceResultInput(Contract):
         max_length=100,
         description="Selected evidence_ref strings from tool outputs or build_result.",
     )
-    build_ref: UUID | None = Field(
+    build_ref: OptionalUUID = Field(
         default=None,
         description="UUID from build_result.build_ref when submitting a PC build.",
     )
@@ -162,7 +183,7 @@ class EvidenceResultInput(Contract):
         description="Optional supporting tool_call_id values (not tool names).",
     )
     task_index: StrictInt | None = Field(default=0, ge=0, lt=8)
-    text: Text | None = Field(default=None, max_length=8000)
+    text: OptionalText = Field(default=None, max_length=8000)
     explanation_refs: list[Text] | None = Field(default=None, max_length=100)
 
 
