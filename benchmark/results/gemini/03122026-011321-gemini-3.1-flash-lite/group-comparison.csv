@@ -1,0 +1,9 @@
+group,model,pass,fail,dataset_invalid,system_failure,tsr_denominator,tsr
+S1,gemini-3.1-flash-lite,7,1,0,0,8,0.875000
+S2,gemini-3.1-flash-lite,3,3,0,0,6,0.500000
+S3,gemini-3.1-flash-lite,2,4,0,0,6,0.333333
+S4,gemini-3.1-flash-lite,1,7,0,0,8,0.125000
+S5,gemini-3.1-flash-lite,6,2,0,0,8,0.750000
+S6,gemini-3.1-flash-lite,3,3,0,0,6,0.500000
+S7,gemini-3.1-flash-lite,2,6,0,0,8,0.250000
+S8,gemini-3.1-flash-lite,0,10,0,0,10,0.000000

@@ -14,6 +14,20 @@ _ANNOTATIONS = {
     "definitions",
     "additionalProperties",
     "discriminator",
+    # Strip JSON Schema validation bounds/formats that bloat provider grammar
+    # compilers (e.g. Gemini constrained decoding state limits); Pydantic
+    # validators enforce these constraints at runtime.
+    "minItems",
+    "maxItems",
+    "minLength",
+    "maxLength",
+    "minimum",
+    "maximum",
+    "exclusiveMinimum",
+    "exclusiveMaximum",
+    "multipleOf",
+    "pattern",
+    "format",
 }
 _EXCLUDED_PROPERTIES = {
     "task_index",

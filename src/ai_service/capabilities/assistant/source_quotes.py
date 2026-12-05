@@ -4,7 +4,7 @@ import re
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 
 from ai_service.capabilities.assistant.react.task_amendment import TaskAmendment
 from ai_service.capabilities.assistant.react.task_resolution import TaskChoiceDraft
@@ -32,6 +32,22 @@ from ai_service.capabilities.assistant.stateful_contracts import (
 )
 
 
+def _find_quote_matches(
+    source: str, candidate: str, start: int, bound: int
+) -> list[tuple[int, int]]:
+    position = source.find(candidate, start, bound)
+    if position >= 0:
+        second = source.find(candidate, position + 1, bound)
+        if second >= 0:
+            return [(position, position + len(candidate)), (second, second + len(candidate))]
+        return [(position, position + len(candidate))]
+    tokens = candidate.strip().split()
+    if not tokens:
+        return []
+    pattern = re.compile(r"\s+".join(re.escape(token) for token in tokens), re.IGNORECASE)
+    return [(m.start(), m.end()) for m in pattern.finditer(source, start, bound)]
+
+
 def quote_span(
     source: str,
     quote: str,
@@ -44,19 +60,24 @@ def quote_span(
     if not quote or not quote.strip():
         raise ValueError("Empty source quote")
     bound = len(source) if end is None else end
-    position = source.find(quote, start, bound)
-    if position >= 0:
-        if not allow_repeated and source.find(quote, position + 1, bound) >= 0:
-            raise ValueError("Ambiguous source quote")
-        return {"start": position, "end": position + len(quote)}
-    tokens = quote.strip().split()
-    pattern = re.compile(r"\s+".join(re.escape(token) for token in tokens), re.IGNORECASE)
-    matches = list(pattern.finditer(source, start, bound))
+    matches = _find_quote_matches(source, quote, start, bound)
+    if not matches:
+        stripped = quote.strip().strip(".,;:!?\"'()[]`’“”")
+        if stripped and stripped != quote:
+            matches = _find_quote_matches(source, stripped, start, bound)
+    if not matches:
+        word_tokens = re.findall(r"\w+", quote, re.UNICODE)
+        if len(word_tokens) >= 2:
+            sep = r"[\s\-_/+.,:;()\"'’“”–—]+"
+            pattern = re.compile(
+                sep.join(re.escape(token) for token in word_tokens), re.IGNORECASE
+            )
+            matches = [(m.start(), m.end()) for m in pattern.finditer(source, start, bound)]
     if not matches:
         raise ValueError("Source quote not found")
     if not allow_repeated and len(matches) > 1:
         raise ValueError("Ambiguous source quote")
-    return {"start": matches[0].start(), "end": matches[0].end()}
+    return {"start": matches[0][0], "end": matches[0][1]}
 
 
 class QuotedEvidence(Contract):
@@ -99,10 +120,16 @@ class QuotedTaskBatch(Contract):
         return batch
 
 
+def _empty_uuid_to_none(value: object) -> object:
+    if isinstance(value, str) and value.strip().lower() in {"", "null", "none"}:
+        return None
+    return value
+
+
 class QuotedDraftItem(Contract):
     target: Literal["REQUIREMENT", "GOAL", "RESOURCE"] = "REQUIREMENT"
     operation: Literal["SET", "CLEAR"] = "SET"
-    target_id: UUID | None = None
+    target_id: Annotated[UUID | None, BeforeValidator(_empty_uuid_to_none)] = None
     subject: Subject
     predicate: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
     operator: Literal["EQ", "GTE", "LTE", "NEQ"] = "EQ"

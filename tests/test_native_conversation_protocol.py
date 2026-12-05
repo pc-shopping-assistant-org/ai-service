@@ -355,6 +355,29 @@ def test_submit_result_tool_schema_requires_explanation_first():
     assert "explanation" in item_schema["required"]
 
 
+def test_model_tool_schema_strips_grammar_bloating_constraints():
+    import json
+
+    from ai_service.capabilities.assistant.react.control_actions import (
+        RequirementProposalInput,
+    )
+    from ai_service.infrastructure.providers.tool_schema import model_tool_schema
+
+    schema = model_tool_schema(RequirementProposalInput)
+    serialized = json.dumps(schema)
+    for key in (
+        '"minItems"',
+        '"maxItems"',
+        '"minLength"',
+        '"maxLength"',
+        '"minimum"',
+        '"maximum"',
+        '"pattern"',
+        '"format"',
+    ):
+        assert key not in serialized
+
+
 @pytest.mark.parametrize(
     ("message", "expected_operator"),
     [("25 triệu", "LTE"), ("Đúng 25 triệu", "EQ")],
