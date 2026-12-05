@@ -357,6 +357,7 @@ def test_submit_result_tool_schema_requires_explanation_first():
 
 def test_model_tool_schema_strips_grammar_bloating_constraints():
     import json
+
     from ai_service.capabilities.assistant.react.control_actions import (
         RequirementProposalInput,
     )

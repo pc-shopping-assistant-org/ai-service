@@ -256,7 +256,10 @@ def test_model_contracts_normalize_empty_optional_fields():
 
 @pytest.mark.asyncio
 async def test_native_model_forces_required_tool_choice_when_respond_disallowed():
-    from ai_service.capabilities.assistant.react.actions import ActionKind, RepairFeedback
+    from ai_service.capabilities.assistant.react.actions import (
+        ActionKind,
+        RepairFeedback,
+    )
 
     provider = Provider(AIMessage(content="plain text"))
     adapter = NativeFlexibleModel(provider)
