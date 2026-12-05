@@ -659,7 +659,9 @@ def build_loop_nodes(
                 action.answer.evidence_refs[:8],
                 action.supporting_tool_call_ids[:8],
             )
-            non_respond = [a for a in ActionKind if a != ActionKind.RESPOND]
+            non_respond: list[ActionKind] = [
+                a for a in ActionKind if a != ActionKind.RESPOND
+            ]
             if action.outcome in {"INFEASIBLE", "SEARCH_INCOMPLETE"}:
                 return runtime.repair(
                     state,

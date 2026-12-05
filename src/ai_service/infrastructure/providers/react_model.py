@@ -482,11 +482,7 @@ def parse_flexible_response(
                     a.value if hasattr(a, "value") else str(a)
                     for a in repair.allowed_next_actions
                 )
-                action_name = (
-                    decision.action.kind.value
-                    if hasattr(decision.action.kind, "value")
-                    else str(decision.action.kind)
-                )
+                action_name = str(decision.action.kind)
                 rejection_out.append(
                     f"Action {action_name} is not allowed; expected one of: {allowed_names}"[
                         :240
