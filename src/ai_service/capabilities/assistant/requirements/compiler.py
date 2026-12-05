@@ -16,6 +16,11 @@ from ai_service.capabilities.pc_builder.compatibility import (
     case_supported_form_factors,
     normalize_form_factor,
 )
+from ai_service.capabilities.pc_builder.pruning import (
+    is_amd_gpu,
+    is_intel_gpu,
+    is_nvidia_gpu,
+)
 from ai_service.capabilities.pc_builder.schemas import (
     ConstraintSource,
     ConstraintValue,
@@ -203,7 +208,7 @@ def is_supported_component_predicate(requirement: Requirement) -> bool:
         return True
     if requirement.operator not in ("EQ", "NEQ") or not isinstance(v, TextValue):
         return False
-    if requirement.predicate == "model" and requirement.operator == "NEQ":
+    if requirement.predicate == "model":
         return True
     if requirement.predicate == "brand":
         return True
@@ -255,6 +260,52 @@ def _canonical_form_factor(value: str | None) -> str:
     return _FORM_FACTOR_ALIASES.get(norm, norm)
 
 
+_GPU_VENDOR_ALIASES: dict[str, str] = {
+    "nvidia": "nvidia",
+    "nvidiageforce": "nvidia",
+    "geforce": "nvidia",
+    "amd": "amd",
+    "amdradeon": "amd",
+    "radeon": "amd",
+    "intel": "intel",
+    "intelarc": "intel",
+    "arc": "intel",
+}
+_CPU_VENDOR_ALIASES: dict[str, str] = {
+    "intel": "intel",
+    "intelcore": "intel",
+    "intelcoreultra": "intel",
+    "amd": "amd",
+    "amdryzen": "amd",
+    "ryzen": "amd",
+}
+
+
+def matches_vendor_or_brand(part: ComponentSpec, requested: str) -> bool | None:
+    """Match either silicon vendor (NVIDIA/AMD/Intel) or AIB/component brand."""
+    target_norm = _norm_alnum(requested)
+    if not target_norm:
+        return None
+    if part.category == ComponentCategory.GPU:
+        gpu_vendor = _GPU_VENDOR_ALIASES.get(target_norm)
+        if gpu_vendor == "nvidia":
+            return is_nvidia_gpu(part)
+        if gpu_vendor == "amd":
+            return is_amd_gpu(part)
+        if gpu_vendor == "intel":
+            return is_intel_gpu(part)
+    if part.category == ComponentCategory.CPU:
+        cpu_vendor_target = _CPU_VENDOR_ALIASES.get(target_norm)
+        if cpu_vendor_target is not None:
+            actual_vendor = part.extra_specs.get("cpu_vendor") or part.brand
+            if isinstance(actual_vendor, str) and actual_vendor.strip():
+                actual_norm = _norm_alnum(actual_vendor)
+                return _CPU_VENDOR_ALIASES.get(actual_norm, actual_norm) == cpu_vendor_target
+    if isinstance(part.brand, str) and part.brand.strip():
+        return part.brand.casefold() == requested.strip().casefold()
+    return None
+
+
 def _predicate_equality_match(
     requirement: Requirement, part: ComponentSpec
 ) -> bool | None:
@@ -266,12 +317,10 @@ def _predicate_equality_match(
         needle = _norm_alnum(value.text)
         name = _norm_alnum(part.name)
         return bool(needle) and needle in name
-    if requirement.predicate in ("brand", "media") and isinstance(value, TextValue):
-        actual = (
-            part.brand
-            if requirement.predicate == "brand"
-            else part.extra_specs.get("storage_media")
-        )
+    if requirement.predicate == "brand" and isinstance(value, TextValue):
+        return matches_vendor_or_brand(part, value.text)
+    if requirement.predicate == "media" and isinstance(value, TextValue):
+        actual = part.extra_specs.get("storage_media")
         return (
             actual.casefold() == value.text.casefold()
             if isinstance(actual, str)

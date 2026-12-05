@@ -326,13 +326,34 @@ def build_loop_nodes(
             if state.get("repair_feedback")
             else None
         )
-        # Proactively stop exposing tools once the tool call budget is exhausted so
-        # models synthesize from existing evidence instead of crashing with REACT_TOOL_LIMIT.
-        exposed = (
-            ()
-            if state.get("tool_calls", 0) >= runtime.limits.max_tool_calls
-            else allowed_tools(ctx, transcript)
+        # Proactively stop exposing tools once the tool call budget is exhausted, or
+        # lock post-build synthesis to build inspection on pure-build turns so the
+        # model grounds its prose on the rendered Build Card instead of shopping
+        # for an unrelated PC or overflowing max_tool_calls.
+        tasks_for_turn = runtime.registered_tasks(state)
+        build_only_tasks = bool(tasks_for_turn) and all(
+            task.kind == "BUILD" for task in tasks_for_turn
         )
+        has_completed_build = any(
+            entry.call.name == ToolName.BUILD_PC
+            and entry.origin_run_id == ctx.run_id
+            and entry.result is not None
+            and entry.result.status == "COMPLETED"
+            and entry.result.constraints_revision == ctx.requirements.revision
+            and isinstance(entry.result.result, BuildResult)
+            and entry.result.result.receipt.outcome == "BUILT"
+            for entry in entries
+        )
+        if state.get("tool_calls", 0) >= runtime.limits.max_tool_calls:
+            exposed: tuple[ToolName, ...] = ()
+        elif has_completed_build and (not tasks_for_turn or build_only_tasks):
+            exposed = (
+                (ToolName.RESEARCH_PC_BUILD,)
+                if ToolName.RESEARCH_PC_BUILD in allowed_tools(ctx, transcript)
+                else ()
+            )
+        else:
+            exposed = allowed_tools(ctx, transcript)
         payload: dict[str, JsonValue] = {
             "message": state["message"],
             "transcript": [r.model_dump(mode="json") for r in transcript],
@@ -397,7 +418,24 @@ def build_loop_nodes(
                 return runtime.repair(
                     state, "BAD_TOOL_ARGUMENTS", ["max_tool_calls_per_batch"]
                 )
-            if state.get("tool_calls", 0) + len(calls) > runtime.limits.max_tool_calls:
+            used_tool_calls = state.get("tool_calls", 0)
+            if used_tool_calls + len(calls) > runtime.limits.max_tool_calls:
+                has_completed_evidence = any(
+                    entry.result is not None
+                    and entry.result.status == "COMPLETED"
+                    and entry.result.evidence_refs
+                    for entry in project_current_tools(entries, ctx)
+                )
+                if (
+                    used_tool_calls < runtime.limits.max_tool_calls
+                    and has_completed_evidence
+                ):
+                    return runtime.repair(
+                        state,
+                        "BAD_TOOL_ARGUMENTS",
+                        ["tool_call_budget_exceeded"],
+                        next_actions=[ActionKind.FINAL_ANSWER, ActionKind.RESPOND],
+                    )
                 raise ValueError("REACT_TOOL_LIMIT")
             loaded: FlexibleState = {}
             if (

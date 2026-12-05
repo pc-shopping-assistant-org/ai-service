@@ -389,6 +389,30 @@ def resolve_draft(
             patch.set_resources.append(
                 Resource(id=identifier, variant_id=value.variant_id, evidence=evidence)
             )
+            has_explicit_use_resource = any(
+                other.target == "REQUIREMENT"
+                and other.operation == "SET"
+                and other.subject == item.subject
+                and other.predicate == "use_resource"
+                for other_idx, other in enumerate(draft.items)
+                if other_idx not in discarded
+            ) or any(
+                existing.subject == item.subject
+                and existing.predicate == "use_resource"
+                for existing in state.requirements.values()
+            )
+            if not has_explicit_use_resource:
+                patch.set_requirements.append(
+                    Requirement(
+                        id=uuid5(identifier, "use_resource"),
+                        subject=item.subject,
+                        predicate="use_resource",
+                        operator="EQ",
+                        value=value,
+                        strength="HARD",
+                        evidence=evidence,
+                    )
+                )
         else:
             requirement = Requirement(
                 id=identifier,

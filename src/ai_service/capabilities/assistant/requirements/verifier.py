@@ -13,6 +13,7 @@ from ai_service.capabilities.pc_builder.optimizer import (
     calculate_power_estimate,
     check_compatibility_status,
     stable_component_id,
+    synthetic_igpu_for_cpu,
 )
 from ai_service.capabilities.pc_builder.schemas import SelectedBuild, UseCaseProfile
 
@@ -52,18 +53,9 @@ class SatisfactionReport(Contract):
 def _synthetic_matches(
     part: ComponentSpec, cpu: ComponentSpec, category: ComponentCategory
 ) -> bool:
-    if category == ComponentCategory.GPU and cpu.has_integrated_graphics:
-        expected = ComponentSpec(
-            id=uuid5(SYNTHETIC_NAMESPACE, f"{stable_component_id(cpu)}:igpu"),
-            name=f"Đồ họa tích hợp {cpu.name} (iGPU)",
-            category=category,
-            price=0,
-            tdp_watts=cpu.integrated_graphics_power_watts,
-            performance_score=cpu.integrated_graphics_score,
-            is_integrated=True,
-            brand=cpu.brand,
-        )
-        return cpu.integrated_graphics_power_watts is not None and part == expected
+    if category == ComponentCategory.GPU:
+        expected_igpu = synthetic_igpu_for_cpu(cpu)
+        return expected_igpu is not None and part == expected_igpu
     if category == ComponentCategory.COOLER and cpu.includes_stock_cooler:
         expected = ComponentSpec(
             id=uuid5(SYNTHETIC_NAMESPACE, f"{stable_component_id(cpu)}:stock_cooler"),
