@@ -1,0 +1,6 @@
+model,metric,score,denominator
+qwen3-8b-lora-v2,Q1_TSR,0.400000,60
+qwen3-8b-lora-v2,Q2_TOOL_ARGUMENT,0.724306,48
+qwen3-8b-lora-v2,Q3_GROUNDING,0.360000,25
+qwen3-8b-lora-v2,Q4_FIRST_PASS_SCHEMA,0.783333,60
+qwen3-8b-lora-v2,Q5_CFR,0.500000,4
