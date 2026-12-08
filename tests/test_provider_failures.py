@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 from google.genai.errors import APIError
@@ -5,6 +7,8 @@ from openai import APIStatusError
 
 from ai_service.capabilities.assistant.recovery_policy import RetryFailure
 from ai_service.infrastructure.execution.supervisor import ExecutionFailed
+from ai_service.infrastructure.observability import JsonLogFormatter
+from ai_service.infrastructure.providers import failures
 from ai_service.infrastructure.providers.failures import (
     invoke_provider,
     provider_error_details,
@@ -310,3 +314,50 @@ async def test_invoke_provider_logs_unclassified_errors_with_cause_chain(caplog)
         "provider.call_unclassified" in rec.message and "ValueError" in rec.message
         for rec in caplog.records
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status,allow_retry,events_and_reasons",
+    [
+        (
+            503,
+            True,
+            [("retrying", "TRANSIENT_FAILURE"), ("failed", "ATTEMPTS_EXHAUSTED")],
+        ),
+        (503, False, [("failed", "RETRY_GUARD_REJECTED")]),
+        (429, True, [("failed", "DEFERRED_TO_SUPERVISOR")]),
+        (401, True, [("unclassified", "TERMINAL_HTTP_STATUS")]),
+    ],
+)
+async def test_provider_warning_fields_are_consistent(
+    status, allow_retry, events_and_reasons, caplog, monkeypatch
+):
+    times = iter((1.0, 1.125, 10.0, 10.25))
+    monkeypatch.setattr(failures, "perf_counter", lambda: next(times))
+
+    async def fail() -> None:
+        raise RuntimeError("wrapper") from _http_status(status)
+
+    expected_error = RuntimeError if status == 401 else ExecutionFailed
+    with caplog.at_level("WARNING"), pytest.raises(expected_error):
+        await invoke_provider(fail, base_delay_seconds=0, can_retry=lambda: allow_retry)
+
+    formatter = JsonLogFormatter()
+    records = [
+        json.loads(formatter.format(rec))
+        for rec in caplog.records
+        if rec.name == failures.__name__
+    ]
+    assert len(records) == len(events_and_reasons)
+    for index, (record, (event, reason)) in enumerate(
+        zip(records, events_and_reasons, strict=True)
+    ):
+        assert record["event"] == f"provider.call_{event}"
+        assert record["retry_reason"] == reason
+        assert record["error_chain"] == "RuntimeError<-HTTPStatusError"
+        assert record["status_code"] == status
+        assert record["attempt"] == index + 1
+        assert record["max_attempts"] == 2
+        assert record["duration_ms"] == (125.0, 250.0)[index]
+        assert "message=fixture" in record["message"]

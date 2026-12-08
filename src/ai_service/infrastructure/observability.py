@@ -55,6 +55,14 @@ LOG_FIELDS = (
     "result_status",
     "error_type",
     "error_location",
+    "failure",
+    "status_code",
+    "upstream_status",
+    "attempt",
+    "max_attempts",
+    "error_chain",
+    "retry_reason",
+    "delay_s",
 )
 _PROPAGATOR = TraceContextTextMapPropagator()
 logger = logging.getLogger(__name__)

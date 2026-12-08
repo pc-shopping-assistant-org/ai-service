@@ -11,6 +11,8 @@ import random
 import socket
 import ssl
 from collections.abc import Awaitable, Callable, Iterator
+from enum import StrEnum
+from time import perf_counter
 from typing import Any
 
 import httpx
@@ -157,6 +159,15 @@ def _cause_chain_names(error: BaseException) -> str:
     return "<-".join(type(item).__name__ for item in _chain(error))
 
 
+class _RetryReason(StrEnum):
+    TRANSIENT_FAILURE = "TRANSIENT_FAILURE"
+    ATTEMPTS_EXHAUSTED = "ATTEMPTS_EXHAUSTED"
+    RETRY_GUARD_REJECTED = "RETRY_GUARD_REJECTED"
+    DEFERRED_TO_SUPERVISOR = "DEFERRED_TO_SUPERVISOR"
+    TERMINAL_HTTP_STATUS = "TERMINAL_HTTP_STATUS"
+    UNCLASSIFIED_ERROR = "UNCLASSIFIED_ERROR"
+
+
 async def invoke_provider[T](
     dispatch: Callable[[], Awaitable[T]],
     *,
@@ -167,57 +178,66 @@ async def invoke_provider[T](
 ) -> T:
     total_attempts = max(1, max_retries + 1)
     for attempt in range(1, total_attempts + 1):
+        started = perf_counter()
         try:
             with step("model.call"):
                 return await dispatch()
         except Exception as error:
+            duration_ms = round((perf_counter() - started) * 1000, 3)
             failure = provider_failure(error)
-            if failure is None:
-                logger.warning(
-                    "provider.call_unclassified error_chain=%s message=%s",
-                    _cause_chain_names(error),
-                    provider_error_details(error)["message"],
-                )
-                raise
             details = provider_error_details(error)
-            retryable_now = (
-                attempt < total_attempts
-                and failure in TRANSIENT_RETRY_FAILURES
-                and (can_retry is None or can_retry())
+            if failure is None:
+                event = "provider.call_unclassified"
+                reason = (
+                    _RetryReason.TERMINAL_HTTP_STATUS
+                    if details["status_code"] is not None
+                    else _RetryReason.UNCLASSIFIED_ERROR
+                )
+            else:
+                event = "provider.call_failed"
+                if failure not in TRANSIENT_RETRY_FAILURES:
+                    reason = _RetryReason.DEFERRED_TO_SUPERVISOR
+                elif attempt == total_attempts:
+                    reason = _RetryReason.ATTEMPTS_EXHAUSTED
+                elif can_retry is not None and not can_retry():
+                    reason = _RetryReason.RETRY_GUARD_REJECTED
+                else:
+                    event = "provider.call_retrying"
+                    reason = _RetryReason.TRANSIENT_FAILURE
+
+            retrying = reason is _RetryReason.TRANSIENT_FAILURE
+            delay = (
+                base_delay_seconds * (2 ** (attempt - 1)) * random.uniform(0.85, 1.15)
+                if retrying and base_delay_seconds > 0
+                else 0.0
             )
-            if retryable_now:
-                delay = (
-                    base_delay_seconds
-                    * (2 ** (attempt - 1))
-                    * random.uniform(0.85, 1.15)
-                    if base_delay_seconds > 0
-                    else 0.0
-                )
-                logger.warning(
-                    "provider.call_retrying failure=%s error_type=%s status_code=%s "
-                    "upstream_status=%s attempt=%s/%s delay_s=%.2f message=%s",
-                    failure.value,
-                    details["error_type"],
-                    details["status_code"],
-                    details["upstream_status"],
-                    attempt,
-                    total_attempts,
-                    delay,
-                    details["message"],
-                )
+            fields = {
+                "event": event,
+                "failure": failure.value if failure is not None else None,
+                "error_type": details["error_type"],
+                "status_code": details["status_code"],
+                "upstream_status": details["upstream_status"],
+                "attempt": attempt,
+                "max_attempts": total_attempts,
+                "duration_ms": duration_ms,
+                "error_chain": _cause_chain_names(error),
+                "retry_reason": reason.value,
+                "delay_s": delay,
+            }
+            logger.warning(
+                "%(event)s failure=%(failure)s error_type=%(error_type)s "
+                "status_code=%(status_code)s upstream_status=%(upstream_status)s "
+                "attempt=%(attempt)s/%(max_attempts)s duration_ms=%(duration_ms).3f "
+                "error_chain=%(error_chain)s retry_reason=%(retry_reason)s "
+                "delay_s=%(delay_s).2f message=%(provider_message)s",
+                {**fields, "provider_message": details["message"]},
+                extra=fields,
+            )
+            if retrying:
                 if delay > 0:
                     await sleep(delay)
                 continue
-            logger.warning(
-                "provider.call_failed failure=%s error_type=%s status_code=%s "
-                "upstream_status=%s attempt=%s/%s message=%s",
-                failure.value,
-                details["error_type"],
-                details["status_code"],
-                details["upstream_status"],
-                attempt,
-                total_attempts,
-                details["message"],
-            )
+            if failure is None:
+                raise
             raise ExecutionFailed(failure) from error
     raise AssertionError("unreachable")
