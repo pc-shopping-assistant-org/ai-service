@@ -20,10 +20,9 @@ core_group_counts = {
     "S2": 6,
     "S3": 6,
     "S4": 8,
-    "S5": 8,
-    "S6": 6,
+    "S6": 4,
     "S7": 8,
-    "S8": 10,
+    "S8": 4,
 }
 open_response_assertions = {
     "friendly_pc_shopping_assistant_intro",
@@ -134,8 +133,8 @@ actual_group_counts = {
     group: sum(case.get("group") == group for case in core_cases)
     for group in core_group_counts
 }
-if len(core_cases) != 60:
-    print(f"INVALID CORE COUNT: expected 60, got {len(core_cases)}")
+if len(core_cases) != 44:
+    print(f"INVALID CORE COUNT: expected 44, got {len(core_cases)}")
     core_errors += 1
 if len(set(core_ids)) != len(core_ids):
     print("DUPLICATE CORE IDS")

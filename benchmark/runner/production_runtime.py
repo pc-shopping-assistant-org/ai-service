@@ -335,7 +335,7 @@ class FrozenProductCatalog:
 
     @staticmethod
     def _evidence(source: dict[str, Any], variant: dict[str, Any]) -> str:
-        return f"catalog:variant:{variant['variant_id']}:" + canonical_hash(
+        digest = canonical_hash(
             {
                 "product_id": source["product_id"],
                 "product_name": source.get("product_name"),
@@ -344,7 +344,8 @@ class FrozenProductCatalog:
                 "specifications": source.get("specifications") or {},
                 "variant": variant,
             }
-        )
+        )[:8]
+        return f"catalog:variant:{variant['variant_id']}:{digest}"
 
     def _catalog_rows(self) -> list[CatalogRowV1]:
         rows: list[CatalogRowV1] = []
@@ -578,7 +579,7 @@ class FixedWebReader:
             content=content,
             content_hash=digest,
             document_hash=digest,
-            evidence_ref=f"fixed-web:{document['id']}:{digest}",
+            evidence_ref=f"fixed-web:{document['id']}:{digest[:8]}",
             extraction_status=WebExtractionStatus.CONTENT_ONLY,
         )
 

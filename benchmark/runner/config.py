@@ -40,6 +40,7 @@ class BenchmarkConfig:
 
     dataset_dir: Path = BENCHMARK_ROOT / "dataset"
     core_manifest_path: Path = BENCHMARK_ROOT / "dataset" / "core_suite.json"
+    build_pc_manifest_path: Path = BENCHMARK_ROOT / "dataset" / "build_pc_suite.json"
     catalog_path: Path = BENCHMARK_ROOT / "fixtures" / "catalog_snapshot.json"
     web_evidence_path: Path = BENCHMARK_ROOT / "fixtures" / "web_evidence.json"
     output_dir: Path = BENCHMARK_ROOT / "results" / "runs"

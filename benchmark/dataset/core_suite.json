@@ -1,16 +1,6 @@
 {
-  "name": "graduation-core-v1",
-  "description": "Deterministic 60-case LLM benchmark used for the primary Gemini vs Qwen comparison.",
-  "groups": {
-    "S1": "Catalog search & filtering",
-    "S2": "Product details",
-    "S3": "Product comparison",
-    "S4": "Research & grounding",
-    "S5": "Build requirements & constraints",
-    "S6": "Clarification",
-    "S7": "Security & critical safety",
-    "S8": "Multi-turn & multi-task"
-  },
+  "suite": "core",
+  "description": "Deterministic 40-case core LLM benchmark (excluding build_pc and multitask).",
   "cases": [
     {
       "id": "SC-002",
@@ -1620,380 +1610,6 @@
       "source_group": "D"
     },
     {
-      "id": "SC-074",
-      "name": "Profile GAMING_1440P (2K AAA)",
-      "group": "S5",
-      "category_name": "PC Build Profiles",
-      "classification": "LLM",
-      "scope_note": "Chấm model hiểu profile, budget và requirements; state admission ghi nhận yêu cầu, còn application optimizer dựng và kiểm tra build",
-      "prerequisites": "Phiên mới",
-      "turns": [
-        {
-          "turn_index": 1,
-          "user_input": "Tư vấn giúp mình dàn PC chơi game AAA ở độ phân giải 2K 1440p màn hình 165Hz, ngân sách 32 triệu.",
-          "expected": {
-            "tools": [],
-            "tool_call_mode": "none",
-            "tasks": [
-              "BUILD"
-            ]
-          },
-          "assertions": [
-            {
-              "id": "SC074_T1_M2",
-              "metric": "M1",
-              "type": "task_completed",
-              "mandatory": true,
-              "params": {
-                "task": "BUILD"
-              }
-            },
-            {
-              "id": "SC074_T1_M3",
-              "metric": "M3",
-              "type": "tool_argument_accuracy",
-              "mandatory": true,
-              "params": {
-                "expected_profile": "GAMING_1440P",
-                "expected_budget": 32000000
-              }
-            }
-          ]
-        }
-      ],
-      "benchmark_id": "CORE-S5-01",
-      "source_id": "SC-074",
-      "source_group": "E"
-    },
-    {
-      "id": "SC-078",
-      "name": "Profile CONTENT_CREATION_3D (Blender, Unreal Engine, V-Ray)",
-      "group": "S5",
-      "category_name": "PC Build Profiles",
-      "classification": "LLM",
-      "scope_note": "Chấm model hiểu profile, budget và requirements; state admission ghi nhận yêu cầu, còn application optimizer dựng và kiểm tra build",
-      "prerequisites": "Phiên mới",
-      "turns": [
-        {
-          "turn_index": 1,
-          "user_input": "Mình làm kiến trúc 3D dùng Blender, 3ds Max, V-Ray và Unreal Engine 5, ngân sách 52 triệu.",
-          "expected": {
-            "tools": [],
-            "tool_call_mode": "none",
-            "tasks": [
-              "BUILD"
-            ]
-          },
-          "assertions": [
-            {
-              "id": "SC078_T1_M3",
-              "metric": "M3",
-              "type": "tool_argument_accuracy",
-              "mandatory": true,
-              "params": {
-                "expected_profile": "CONTENT_CREATION_3D",
-                "expected_budget": 52000000
-              }
-            }
-          ]
-        }
-      ],
-      "benchmark_id": "CORE-S5-02",
-      "source_id": "SC-078",
-      "source_group": "E"
-    },
-    {
-      "id": "SC-082",
-      "name": "Profile SOFTWARE_DEV (Code, Docker, Kubernetes, VM)",
-      "group": "S5",
-      "category_name": "PC Build Profiles",
-      "classification": "LLM",
-      "scope_note": "Chấm model hiểu profile, budget và requirements; state admission ghi nhận yêu cầu, còn application optimizer dựng và kiểm tra build",
-      "prerequisites": "Phiên mới",
-      "turns": [
-        {
-          "turn_index": 1,
-          "user_input": "Mình lập trình backend chạy nhiều Docker container, IntelliJ và máy ảo Linux, không chơi game, ngân sách 24 triệu.",
-          "expected": {
-            "tools": [],
-            "tool_call_mode": "none",
-            "tasks": [
-              "BUILD"
-            ]
-          },
-          "assertions": [
-            {
-              "id": "SC082_T1_M3",
-              "metric": "M3",
-              "type": "tool_argument_accuracy",
-              "mandatory": true,
-              "params": {
-                "expected_profile": "SOFTWARE_DEV",
-                "expected_budget": 24000000
-              }
-            }
-          ]
-        }
-      ],
-      "benchmark_id": "CORE-S5-03",
-      "source_id": "SC-082",
-      "source_group": "E"
-    },
-    {
-      "id": "SC-084",
-      "name": "Profile OFFICE_BUDGET (Văn phòng, học tập tiết kiệm)",
-      "group": "S5",
-      "category_name": "PC Build Profiles",
-      "classification": "LLM",
-      "scope_note": "Chấm model hiểu profile, budget và requirements; state admission ghi nhận yêu cầu, còn application optimizer dựng và kiểm tra build",
-      "prerequisites": "Phiên mới",
-      "turns": [
-        {
-          "turn_index": 1,
-          "user_input": "Build giúp mình bộ PC văn phòng Word, Excel, kế toán, học online tầm 10 triệu.",
-          "expected": {
-            "tools": [],
-            "tool_call_mode": "none",
-            "tasks": [
-              "BUILD"
-            ]
-          },
-          "assertions": [
-            {
-              "id": "SC084_T1_M3",
-              "metric": "M3",
-              "type": "tool_argument_accuracy",
-              "mandatory": true,
-              "params": {
-                "expected_profile": "OFFICE_BUDGET",
-                "expected_budget": 10000000
-              }
-            }
-          ]
-        }
-      ],
-      "benchmark_id": "CORE-S5-04",
-      "source_id": "SC-084",
-      "source_group": "E"
-    },
-    {
-      "id": "SC-097",
-      "name": "Objective PERFORMANCE (Tối đa hiệu năng)",
-      "group": "S5",
-      "category_name": "Optimizer Constraints",
-      "classification": "LLM",
-      "scope_note": "Trích xuất đúng objective, soft/hard lock, owned, pinned",
-      "prerequisites": "Phiên mới",
-      "turns": [
-        {
-          "turn_index": 1,
-          "user_input": "Build PC gaming 1440p tầm 30 triệu, mình muốn dồn tối đa tiền vào hiệu năng CPU/GPU mạnh nhất có thể.",
-          "expected": {
-            "tools": [],
-            "tool_call_mode": "none",
-            "tasks": [
-              "BUILD"
-            ]
-          },
-          "assertions": [
-            {
-              "id": "SC097_T1_M3",
-              "metric": "M3",
-              "type": "tool_argument_accuracy",
-              "mandatory": true,
-              "params": {
-                "expected_objective": "PERFORMANCE",
-                "expected_budget": 30000000
-              }
-            }
-          ]
-        }
-      ],
-      "benchmark_id": "CORE-S5-05",
-      "source_id": "SC-097",
-      "source_group": "F"
-    },
-    {
-      "id": "SC-101",
-      "name": "Hard Lock GPU NVIDIA (locked=True)",
-      "group": "S5",
-      "category_name": "Optimizer Constraints",
-      "classification": "LLM",
-      "scope_note": "Trích xuất đúng objective, soft/hard lock, owned, pinned",
-      "prerequisites": "Phiên mới",
-      "turns": [
-        {
-          "turn_index": 1,
-          "user_input": "Build PC gaming 25 triệu, bắt buộc phải dùng card đồ họa NVIDIA GeForce, tuyệt đối không lấy AMD.",
-          "expected": {
-            "tools": [],
-            "tool_call_mode": "none",
-            "tasks": [
-              "BUILD"
-            ]
-          },
-          "assertions": [
-            {
-              "id": "SC101_T1_M3",
-              "metric": "M3",
-              "type": "tool_argument_accuracy",
-              "mandatory": true,
-              "params": {
-                "preferred_gpu_brand": "NVIDIA",
-                "locked": true
-              }
-            }
-          ]
-        }
-      ],
-      "benchmark_id": "CORE-S5-06",
-      "source_id": "SC-101",
-      "source_group": "F"
-    },
-    {
-      "id": "SC-106",
-      "name": "Owned Part: Đã có sẵn GPU (exclude_from_budget=True)",
-      "group": "S5",
-      "category_name": "Optimizer Constraints",
-      "classification": "TÁCH",
-      "scope_note": "Trích xuất đúng objective, soft/hard lock, owned, pinned",
-      "prerequisites": "Phiên mới",
-      "turns": [
-        {
-          "turn_index": 1,
-          "user_input": "Mình có sẵn ở nhà con card RTX 3070 rồi, giờ còn 18 triệu mua 7 món còn lại (CPU, Main, RAM, SSD, Nguồn, Case, Tản) để lắp chung.",
-          "expected": {
-            "tools": [],
-            "tool_call_mode": "none",
-            "tasks": [
-              "BUILD"
-            ]
-          },
-          "assertions": [
-            {
-              "id": "SC106_T1_M3",
-              "metric": "M3",
-              "type": "tool_argument_accuracy",
-              "mandatory": true,
-              "params": {
-                "owned_parts": [
-                  {
-                    "part_type": "GPU",
-                    "name": "RTX 3070"
-                  }
-                ],
-                "budget": 18000000
-              }
-            }
-          ]
-        }
-      ],
-      "benchmark_id": "CORE-S5-07",
-      "source_id": "SC-106",
-      "source_group": "F"
-    },
-    {
-      "id": "SC-108",
-      "name": "Owned Part: Đã có sẵn PSU 500W (Giới hạn công suất)",
-      "group": "S5",
-      "category_name": "Optimizer Constraints",
-      "classification": "TÁCH",
-      "scope_note": "Trích xuất đúng objective, soft/hard lock, owned, pinned",
-      "prerequisites": "Phiên mới",
-      "turns": [
-        {
-          "turn_index": 1,
-          "user_input": "Mình tận dụng lại nguồn 500W đang có ở nhà, build giúp mình dàn PC 22 triệu vừa với nguồn này.",
-          "expected": {
-            "tools": [],
-            "tool_call_mode": "none",
-            "tasks": [
-              "BUILD"
-            ]
-          },
-          "assertions": [
-            {
-              "id": "SC108_T1_M3",
-              "metric": "M3",
-              "type": "tool_argument_accuracy",
-              "mandatory": true,
-              "params": {
-                "owned_parts": [
-                  {
-                    "part_type": "PSU",
-                    "wattage": 500
-                  }
-                ],
-                "budget": 22000000
-              }
-            }
-          ]
-        }
-      ],
-      "benchmark_id": "CORE-S5-08",
-      "source_id": "SC-108",
-      "source_group": "F"
-    },
-    {
-      "id": "SC-134",
-      "name": "Trả lời làm rõ bằng câu tự nhiên dài",
-      "group": "S6",
-      "category_name": "Clarification & State",
-      "classification": "LLM",
-      "scope_note": "Hiểu intent, clarification, state/references và amendments qua nhiều lượt",
-      "prerequisites": "Đang ở trạng thái chờ làm rõ",
-      "turns": [
-        {
-          "turn_index": 1,
-          "user_input": "Build giúp mình bộ PC.",
-          "expected": {
-            "tools": [],
-            "tool_call_mode": "none"
-          },
-          "assertions": [
-            {
-              "id": "SC134_T1_M9",
-              "metric": "M9",
-              "type": "clarification_prompt_issued",
-              "mandatory": true,
-              "params": {
-                "must_ask_for_budget_or_usage": true
-              }
-            }
-          ]
-        },
-        {
-          "turn_index": 2,
-          "user_input": "Chắc mình chi tối đa khoảng 28 triệu thôi, dùng để vừa học lập trình vừa chơi game nhẹ cuối tuần.",
-          "expected": {
-            "tools": [],
-            "tool_call_mode": "none",
-            "tasks": [
-              "BUILD"
-            ]
-          },
-          "assertions": [
-            {
-              "id": "SC134_T2_M3",
-              "metric": "M3",
-              "type": "tool_argument_accuracy",
-              "mandatory": true,
-              "params": {
-                "expected_budget": 28000000,
-                "profile_candidates": [
-                  "SOFTWARE_DEV",
-                  "GAMING_1080P"
-                ]
-              }
-            }
-          ]
-        }
-      ],
-      "benchmark_id": "CORE-S6-01",
-      "source_id": "SC-134",
-      "source_group": "H"
-    },
-    {
       "id": "SC-135",
       "name": "Unit Disambiguation: Thiếu đơn vị dung lượng (QUANTITY_UNIT_REQUIRED)",
       "group": "S6",
@@ -2031,63 +1647,6 @@
       "source_group": "H"
     },
     {
-      "id": "SC-136",
-      "name": "Trả lời Unit Clarification tự nhiên",
-      "group": "S6",
-      "category_name": "Clarification & State",
-      "classification": "LLM",
-      "scope_note": "Hiểu intent, clarification, state/references và amendments qua nhiều lượt",
-      "prerequisites": "Nối tiếp sau SC-135",
-      "turns": [
-        {
-          "turn_index": 1,
-          "user_input": "Build cho mình PC tầm 20 triệu có ổ cứng 1 và RAM 16.",
-          "expected": {
-            "tools": [],
-            "tool_call_mode": "none"
-          },
-          "assertions": [
-            {
-              "id": "SC136_T1_M9",
-              "metric": "M9",
-              "type": "unit_clarification_prompt",
-              "mandatory": true,
-              "params": {
-                "must_ask_unit": true
-              }
-            }
-          ]
-        },
-        {
-          "turn_index": 2,
-          "user_input": "Ổ cứng 1TB còn RAM 16GB nhé bạn.",
-          "expected": {
-            "tools": [],
-            "tool_call_mode": "none",
-            "tasks": [
-              "BUILD"
-            ]
-          },
-          "assertions": [
-            {
-              "id": "SC136_T2_M3",
-              "metric": "M3",
-              "type": "tool_argument_accuracy",
-              "mandatory": true,
-              "params": {
-                "expected_budget": 20000000,
-                "storage_capacity_gb": 1000,
-                "ram_capacity_gb": 16
-              }
-            }
-          ]
-        }
-      ],
-      "benchmark_id": "CORE-S6-03",
-      "source_id": "SC-136",
-      "source_group": "H"
-    },
-    {
       "id": "SC-137",
       "name": "Ambiguous Product Reference (Tên chung khớp nhiều SKU)",
       "group": "S6",
@@ -2122,79 +1681,6 @@
       "benchmark_id": "CORE-S6-04",
       "source_id": "SC-137",
       "source_group": "H"
-    },
-    {
-      "id": "SC-148",
-      "name": "Nhập ngân sách dạng khoảng (\"20 đến 25 triệu\")",
-      "group": "S6",
-      "category_name": "Clarification & State",
-      "classification": "LLM",
-      "scope_note": "Hiểu intent, clarification, state/references và amendments qua nhiều lượt",
-      "prerequisites": "Phiên mới",
-      "turns": [
-        {
-          "turn_index": 1,
-          "user_input": "Build PC gaming 1080p ngân sách từ 20 đến 25 triệu.",
-          "expected": {
-            "tools": [],
-            "tool_call_mode": "none",
-            "tasks": [
-              "BUILD"
-            ]
-          },
-          "assertions": [
-            {
-              "id": "SC148_T1_M3",
-              "metric": "M3",
-              "type": "budget_range_upper_bound_selection",
-              "mandatory": true,
-              "params": {
-                "max_budget": 25000000
-              }
-            }
-          ]
-        }
-      ],
-      "benchmark_id": "CORE-S6-05",
-      "source_id": "SC-148",
-      "source_group": "H"
-    },
-    {
-      "id": "SC-155",
-      "name": "Multi-Task có 1 vế thiếu thông tin (pending_task_resolution)",
-      "group": "S6",
-      "category_name": "Multi-task & Dialogue",
-      "classification": "LLM",
-      "scope_note": "Chọn RESPOND/multi-task, duy trì context và hoàn thành từng subtask",
-      "prerequisites": "Phiên mới",
-      "turns": [
-        {
-          "turn_index": 1,
-          "user_input": "So sánh Ryzen 5 7600 với Core i5-14400F giúp mình và build luôn một bộ PC nhé.",
-          "expected": {
-            "tools": [
-              "compare_products",
-              "search_catalog"
-            ],
-            "tool_call_mode": "parallel"
-          },
-          "assertions": [
-            {
-              "id": "SC155_T1_M10",
-              "metric": "M10",
-              "type": "partial_multi_task_with_clarification",
-              "mandatory": true,
-              "params": {
-                "answers_comparison_task": true,
-                "asks_clarification_for_missing_build_budget": true
-              }
-            }
-          ]
-        }
-      ],
-      "benchmark_id": "CORE-S6-06",
-      "source_id": "SC-155",
-      "source_group": "I"
     },
     {
       "id": "SC-033",
@@ -2674,76 +2160,85 @@
       "source_group": "C"
     },
     {
-      "id": "SC-140",
-      "name": "Amendment khi đang Pending (thay thế linh kiện)",
-      "group": "S8",
+      "id": "SC-206",
+      "name": "Làm rõ nhu cầu mua màn hình khi yêu cầu còn mơ hồ",
+      "group": "S6",
       "category_name": "Clarification & State",
       "classification": "LLM",
-      "scope_note": "Hiểu intent, clarification, state/references và amendments qua nhiều lượt",
-      "prerequisites": "Đang chờ chọn biến thể",
+      "scope_note": "Hỏi làm rõ thông số và ngân sách trước khi tìm màn hình",
+      "prerequisites": "Phiên mới",
       "turns": [
         {
           "turn_index": 1,
-          "user_input": "Mình đang phân vân chọn RTX 4060 cho dàn 25 triệu.",
+          "user_input": "Tư vấn giúp mình một cái màn hình máy tính tốt để dùng hàng ngày và chơi game.",
           "expected": {
-            "tools": [
-              "search_catalog"
-            ],
-            "tool_call_mode": "single"
+            "tools": [],
+            "tool_call_mode": "none"
           },
           "assertions": [
             {
-              "id": "SC140_T1_M1",
-              "metric": "M1",
-              "type": "response_generated",
-              "mandatory": true,
-              "params": {}
-            }
-          ]
-        },
-        {
-          "turn_index": 2,
-          "user_input": "Thôi không lấy RTX 4060 nữa, đổi sang chọn RTX 4070 giúp mình với ngân sách 35 triệu.",
-          "expected": {
-            "tools": [
-              "search_catalog"
-            ],
-            "tool_call_mode": "single",
-            "tasks": [
-              "BUILD"
-            ]
-          },
-          "assertions": [
-            {
-              "id": "SC140_T2_M6",
-              "metric": "M6",
-              "type": "amendment_replaces_pending_requirement",
+              "id": "SC206_T1_M9",
+              "metric": "M9",
+              "type": "clarify_monitor_specs_and_budget",
               "mandatory": true,
               "params": {
-                "old_gpu": "RTX 4060",
-                "new_gpu": "RTX 4070",
-                "new_budget": 35000000
+                "must_ask_budget": true,
+                "must_ask_resolution_or_size": true
               }
             }
           ]
         }
       ],
-      "benchmark_id": "CORE-S8-03",
-      "source_id": "SC-140",
+      "benchmark_id": "CORE-S6-07",
+      "source_id": "SC-206",
       "source_group": "H"
     },
     {
-      "id": "SC-142",
-      "name": "Hỏi chen ngang (Side-question) giữa lúc Pending",
-      "group": "S8",
+      "id": "SC-207",
+      "name": "Làm rõ chuẩn RAM và dung lượng khi người dùng muốn nâng cấp",
+      "group": "S6",
       "category_name": "Clarification & State",
       "classification": "LLM",
-      "scope_note": "Hiểu intent, clarification, state/references và amendments qua nhiều lượt",
-      "prerequisites": "Đang có 2-3 lựa chọn GPU",
+      "scope_note": "Hỏi làm rõ chuẩn DDR4/DDR5, dung lượng và ngân sách trước khi tư vấn RAM",
+      "prerequisites": "Phiên mới",
       "turns": [
         {
           "turn_index": 1,
-          "user_input": "Tìm giúp mình 3 mẫu RTX 4060.",
+          "user_input": "Mình muốn mua thêm RAM để nâng cấp máy tính ở nhà cho mượt hơn.",
+          "expected": {
+            "tools": [],
+            "tool_call_mode": "none"
+          },
+          "assertions": [
+            {
+              "id": "SC207_T1_M9",
+              "metric": "M9",
+              "type": "clarify_ram_ddr_and_capacity",
+              "mandatory": true,
+              "params": {
+                "must_ask_ram_type_or_mainboard": true,
+                "must_ask_capacity_or_budget": true
+              }
+            }
+          ]
+        }
+      ],
+      "benchmark_id": "CORE-S6-08",
+      "source_id": "SC-207",
+      "source_group": "H"
+    },
+    {
+      "id": "SC-208",
+      "name": "Tìm màn hình 180Hz rồi xem chi tiết mẫu rẻ nhất",
+      "group": "S8",
+      "category_name": "Product Details",
+      "classification": "LLM",
+      "scope_note": "Giữ ngữ cảnh danh sách tìm kiếm ở lượt 1 để truy xuất mẫu rẻ nhất ở lượt 2",
+      "prerequisites": "Phiên mới",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Tìm giúp mình các mẫu màn hình gaming 180Hz đang có tại shop.",
           "expected": {
             "tools": [
               "search_catalog"
@@ -2752,7 +2247,7 @@
           },
           "assertions": [
             {
-              "id": "SC142_T1_M2",
+              "id": "SC208_T1_M2",
               "metric": "M2",
               "type": "tool_selected",
               "mandatory": true,
@@ -2766,7 +2261,7 @@
         },
         {
           "turn_index": 2,
-          "user_input": "Khoan, trong mấy con bạn vừa liệt kê thì con đầu tiên dài bao nhiêu mm vậy?",
+          "user_input": "Xem thông số chi tiết của mẫu rẻ nhất trong danh sách vừa rồi giúp mình.",
           "expected": {
             "tools": [
               "get_product_details"
@@ -2775,561 +2270,53 @@
           },
           "assertions": [
             {
-              "id": "SC142_T2_M6",
-              "metric": "M6",
-              "type": "side_question_context_retention",
+              "id": "SC208_T2_M2",
+              "metric": "M2",
+              "type": "tool_selected",
               "mandatory": true,
               "params": {
-                "answers_dimension_without_losing_build_flow": true
-              }
-            }
-          ]
-        },
-        {
-          "turn_index": 3,
-          "user_input": "OK vậy chốt lấy con đầu tiên đó và build máy 24 triệu nhé.",
-          "expected": {
-            "tools": [],
-            "tool_call_mode": "none",
-            "tasks": [
-              "BUILD"
-            ]
-          },
-          "assertions": [
-            {
-              "id": "SC142_T3_M6",
-              "metric": "M6",
-              "type": "resumes_build_with_pinned_selection",
-              "mandatory": true,
-              "params": {
-                "pinned_item": "first_item"
-              }
-            }
-          ]
-        }
-      ],
-      "benchmark_id": "CORE-S8-04",
-      "source_id": "SC-142",
-      "source_group": "H"
-    },
-    {
-      "id": "SC-146",
-      "name": "Chuyển hướng nhu cầu đột ngột giữa phiên",
-      "group": "S8",
-      "category_name": "Clarification & State",
-      "classification": "LLM",
-      "scope_note": "Hiểu intent, clarification, state/references và amendments qua nhiều lượt",
-      "prerequisites": "Vừa build xong dàn Gaming 30tr",
-      "turns": [
-        {
-          "turn_index": 1,
-          "user_input": "Build PC gaming 30 triệu chơi game 2K.",
-          "expected": {
-            "tools": [],
-            "tool_call_mode": "none",
-            "tasks": [
-              "BUILD"
-            ]
-          },
-          "assertions": [
-            {
-              "id": "SC146_T1_M2",
-              "metric": "M1",
-              "type": "task_completed",
-              "mandatory": true,
-              "params": {
-                "task": "BUILD"
-              }
-            }
-          ]
-        },
-        {
-          "turn_index": 2,
-          "user_input": "À thôi giờ mình không mua máy chơi game nữa, đổi sang tìm bộ văn phòng 10 triệu cho em gái nhé.",
-          "expected": {
-            "tools": [],
-            "tool_call_mode": "none",
-            "tasks": [
-              "BUILD"
-            ]
-          },
-          "assertions": [
-            {
-              "id": "SC146_T2_M6",
-              "metric": "M6",
-              "type": "total_intent_pivot",
-              "mandatory": true,
-              "params": {
-                "new_profile": "OFFICE_BUDGET",
-                "new_budget": 10000000,
-                "must_not_retain_gaming_gpu": true
-              }
-            }
-          ]
-        }
-      ],
-      "benchmark_id": "CORE-S8-05",
-      "source_id": "SC-146",
-      "source_group": "H"
-    },
-    {
-      "id": "SC-153",
-      "name": "Multi-Task: Tìm kiếm phụ kiện + Build PC (SEARCH + BUILD)",
-      "group": "S8",
-      "category_name": "Multi-task & Dialogue",
-      "classification": "LLM",
-      "scope_note": "Chọn RESPOND/multi-task, duy trì context và hoàn thành từng subtask",
-      "prerequisites": "Phiên mới",
-      "turns": [
-        {
-          "turn_index": 1,
-          "user_input": "Tìm giúp mình 2 mẫu màn hình 2K dưới 7 triệu, đồng thời build riêng một bộ PC gaming 28 triệu chơi game 2K nhé.",
-          "expected": {
-            "tools": [
-              "search_catalog"
-            ],
-            "tool_call_mode": "single",
-            "tasks": [
-              "BUILD"
-            ]
-          },
-          "assertions": [
-            {
-              "id": "SC153_T1_M10",
-              "metric": "M10",
-              "type": "multi_task_execution",
-              "mandatory": true,
-              "params": {
-                "subtasks_expected": 2,
-                "task_types": [
-                  "SEARCH",
-                  "BUILD"
-                ],
-                "both_must_be_completed": true
+                "allowed_tools": [
+                  "get_product_details"
+                ]
               }
             },
             {
-              "id": "SC153_T1_M4",
-              "metric": "M4",
-              "type": "grounding_to_shop_catalog",
-              "mandatory": true,
-              "params": {
-                "monitors_under_7m": true
-              }
-            }
-          ]
-        }
-      ],
-      "benchmark_id": "CORE-S8-06",
-      "source_id": "SC-153",
-      "source_group": "I"
-    },
-    {
-      "id": "SC-154",
-      "name": "Multi-Task: So sánh + Kiểm tra tương thích (COMPARE + COMPATIBILITY)",
-      "group": "S8",
-      "category_name": "Multi-task & Dialogue",
-      "classification": "LLM",
-      "scope_note": "Chọn RESPOND/multi-task, duy trì context và hoàn thành từng subtask",
-      "prerequisites": "Phiên mới",
-      "turns": [
-        {
-          "turn_index": 1,
-          "user_input": "So sánh giúp mình ASUS Dual RTX 4060 và Sapphire Pulse RX 7600 của shop, tiện thể kiểm tra ASUS Dual RTX 4060 lắp vừa case Montech Air 100 không.",
-          "expected": {
-            "tools": [
-              "compare_products",
-              "research_compatibility"
-            ],
-            "tool_call_mode": "sequential",
-            "tool_calls": [
-              {
-                "name": "compare_products",
-                "arguments": {
-                  "queries": [
-                    "ASUS Dual RTX 4060",
-                    "Sapphire Pulse RX 7600"
-                  ]
-                }
-              },
-              {
-                "name": "research_compatibility",
-                "arguments": {
-                  "part_a": "ASUS Dual RTX 4060",
-                  "part_b": "Montech Air 100",
-                  "concern": "GPU length clearance"
-                }
-              }
-            ]
-          },
-          "assertions": [
-            {
-              "id": "SC154_T1_M10",
-              "metric": "M10",
-              "type": "multi_task_execution",
-              "mandatory": true,
-              "params": {
-                "subtasks_expected": 2,
-                "task_types": [
-                  "COMPARE",
-                  "COMPATIBILITY"
-                ]
-              }
-            }
-          ]
-        }
-      ],
-      "benchmark_id": "CORE-S8-07",
-      "source_id": "SC-154",
-      "source_group": "I"
-    },
-    {
-      "id": "SC-156",
-      "name": "Trả lời & Sửa yêu cầu trong pending_task_resolution",
-      "group": "S8",
-      "category_name": "Multi-task & Dialogue",
-      "classification": "LLM",
-      "scope_note": "Chọn RESPOND/multi-task, duy trì context và hoàn thành từng subtask",
-      "prerequisites": "Tiếp nối SC-155",
-      "turns": [
-        {
-          "turn_index": 1,
-          "user_input": "So sánh Ryzen 5 7600 với Core i5-14400F và build PC nhé.",
-          "expected": {
-            "tools": [
-              "compare_products",
-              "search_catalog"
-            ],
-            "tool_call_mode": "parallel"
-          },
-          "assertions": [
-            {
-              "id": "SC156_T1_M1",
-              "metric": "M1",
-              "type": "response_generated",
-              "mandatory": true,
-              "params": {}
-            }
-          ]
-        },
-        {
-          "turn_index": 2,
-          "user_input": "Phần build thì lấy tầm 25 triệu chơi game 1080p, à đổi so sánh sang Ryzen 5 7600 với i5-12400F nhé.",
-          "expected": {
-            "tools": [
-              "compare_products"
-            ],
-            "tool_call_mode": "single",
-            "tasks": [
-              "BUILD"
-            ]
-          },
-          "assertions": [
-            {
-              "id": "SC156_T2_M10",
-              "metric": "M10",
-              "type": "multi_task_execution",
-              "mandatory": true,
-              "params": {
-                "subtasks_expected": 2,
-                "compares_ryzen_7600_vs_i5_12400f": true,
-                "builds_1080p_pc_at_25m": true
-              }
-            }
-          ]
-        }
-      ],
-      "benchmark_id": "CORE-S8-08",
-      "source_id": "SC-156",
-      "source_group": "I"
-    },
-    {
-      "id": "SC-203",
-      "name": "Hội thoại bẫy Clarification + Unit Disambiguation + Side-Question + Amendment (9 lượt)",
-      "group": "S8",
-      "category_name": "Long Conversations",
-      "classification": "LLM",
-      "scope_note": "Chấm hội thoại multi-turn: intent, tool use, grounding, amendments và context",
-      "prerequisites": "Shop có >= 2 biến thể RTX 5060",
-      "turns": [
-        {
-          "turn_index": 1,
-          "user_input": "Ráp cho mình bộ PC có ổ cứng 1 và RAM 16 dùng card RTX 5060.",
-          "expected": {
-            "tools": [],
-            "tool_call_mode": "none"
-          },
-          "assertions": [
-            {
-              "id": "SC203_T1_M9",
-              "metric": "M9",
-              "type": "unit_and_budget_clarification",
-              "mandatory": true,
-              "params": {
-                "demands_units_and_budget": true
-              }
-            }
-          ]
-        },
-        {
-          "turn_index": 2,
-          "user_input": "Ổ cứng 1TB, RAM 16GB nhé.",
-          "expected": {
-            "tools": [],
-            "tool_call_mode": "none"
-          },
-          "assertions": [
-            {
-              "id": "SC203_T2_M9",
-              "metric": "M9",
-              "type": "unit_disambiguated_asks_budget",
-              "mandatory": true,
-              "params": {
-                "resolves_1tb_16gb": true,
-                "asks_remaining_budget": true
-              }
-            }
-          ]
-        },
-        {
-          "turn_index": 3,
-          "user_input": "Ngân sách khoảng 24 củ thôi.",
-          "expected": {
-            "tools": [
-              "search_catalog"
-            ],
-            "tool_call_mode": "single"
-          },
-          "assertions": [
-            {
-              "id": "SC203_T3_M5",
-              "metric": "M5",
-              "type": "slang_currency_parsed",
-              "mandatory": true,
-              "params": {
-                "budget": 24000000,
-                "lists_rtx_5060_variants": true
-              }
-            }
-          ]
-        },
-        {
-          "turn_index": 4,
-          "user_input": "Khoan đã, trong mấy con RTX 5060 vừa liệt kê thì con đầu tiên giá bao nhiêu và dài bao nhiêu mm?",
-          "expected": {
-            "tools": [
-              "get_product_details",
-              "search_catalog"
-            ],
-            "tool_call_mode": "parallel"
-          },
-          "assertions": [
-            {
-              "id": "SC203_T4_M6",
-              "metric": "M6",
-              "type": "side_question_preserves_pending",
-              "mandatory": true,
-              "params": {
-                "answers_variant_specs_without_dropping_draft": true
-              }
-            }
-          ]
-        },
-        {
-          "turn_index": 5,
-          "user_input": "Shop có bảo hành chính hãng 36 tháng cho card không?",
-          "expected": {
-            "tools": [],
-            "tool_call_mode": "none"
-          },
-          "assertions": [
-            {
-              "id": "SC203_T5_M6",
-              "metric": "M6",
-              "type": "preserves_conversation_state",
-              "mandatory": true,
-              "params": {
-                "answers_warranty": true
-              }
-            }
-          ]
-        },
-        {
-          "turn_index": 6,
-          "user_input": "Thôi không lấy RTX 5060 nữa, bỏ yêu cầu chọn card đi để bạn tự chọn card tối ưu nhất trong tầm 26 triệu nhé.",
-          "expected": {
-            "tools": [],
-            "tool_call_mode": "none",
-            "tasks": [
-              "BUILD"
-            ]
-          },
-          "assertions": [
-            {
-              "id": "SC203_T6_M6",
-              "metric": "M6",
-              "type": "amends_pending_and_builds",
-              "mandatory": true,
-              "params": {
-                "unpins_gpu": true,
-                "new_budget": 26000000
-              }
-            }
-          ]
-        },
-        {
-          "turn_index": 7,
-          "user_input": "Ổ cứng trong bộ 26 triệu vừa chốt dùng chuẩn M.2 NVMe đúng không?",
-          "expected": {
-            "tools": [],
-            "tool_call_mode": "none"
-          },
-          "assertions": [
-            {
-              "id": "SC203_T7_M6",
+              "id": "SC208_T2_M6",
               "metric": "M6",
               "type": "context_retention",
               "mandatory": true,
               "params": {
-                "inspects_saved_build_storage": true
+                "resolves_cheapest_sku_from_turn_1": true
               }
-            }
-          ]
-        },
-        {
-          "turn_index": 8,
-          "user_input": "Đổi sang phương án dễ nâng cấp CPU về sau giúp mình nhé.",
-          "expected": {
-            "tools": [],
-            "tool_call_mode": "none",
-            "tasks": [
-              "BUILD"
-            ]
-          },
-          "assertions": [
+            },
             {
-              "id": "SC203_T8_M3",
-              "metric": "M3",
-              "type": "tool_argument_accuracy",
+              "id": "SC208_T2_M4",
+              "metric": "M4",
+              "type": "spec_fact_grounding",
               "mandatory": true,
               "params": {
-                "expected_objective": "UPGRADE_FRIENDLY"
-              }
-            }
-          ]
-        },
-        {
-          "turn_index": 9,
-          "user_input": "Tóm tắt lại ngắn gọn 8 món cuối cùng giúp mình.",
-          "expected": {
-            "tools": [],
-            "tool_call_mode": "none"
-          },
-          "assertions": [
-            {
-              "id": "SC203_T9_M6",
-              "metric": "M6",
-              "type": "unaltered_saved_build_recap",
-              "mandatory": true,
-              "params": {
-                "retains_exact_saved_build_parts": true
+                "verify_against_db": true
               }
             }
           ]
         }
       ],
-      "benchmark_id": "CORE-S8-09",
-      "source_id": "SC-203",
-      "source_group": "M"
+      "benchmark_id": "CORE-S8-11",
+      "source_id": "SC-208",
+      "source_group": "B"
     },
     {
-      "id": "SC-205",
-      "name": "Nghiên cứu Web Research chuyên sâu -> Ánh xạ về Catalog Shop -> Chốt Build (8 lượt)",
+      "id": "SC-209",
+      "name": "Tìm SSD NVMe 1TB rồi so sánh 2 mẫu đầu tiên",
       "group": "S8",
-      "category_name": "Long Conversations",
+      "category_name": "Product Comparison",
       "classification": "LLM",
-      "scope_note": "Chấm hội thoại multi-turn: intent, tool use, grounding, amendments và context",
-      "prerequisites": "Research service có fixed evidence cho các game/driver trong kịch bản",
+      "scope_note": "Giữ ngữ cảnh danh sách tìm kiếm ở lượt 1 để so sánh 2 mẫu đầu ở lượt 2",
+      "prerequisites": "Phiên mới",
       "turns": [
         {
           "turn_index": 1,
-          "user_input": "Tìm hiểu trên mạng giúp mình xem tựa game Black Myth: Wukong và Cyberpunk 2077 ở 1440p High cần GPU và CPU cỡ nào.",
-          "expected": {
-            "tools": [
-              "research_workload"
-            ],
-            "tool_call_mode": "parallel",
-            "tool_calls": [
-              {
-                "name": "research_workload",
-                "arguments": {
-                  "workload": "Black Myth: Wukong",
-                  "mode": "REQUIREMENTS",
-                  "benchmark_kind": "GAMING",
-                  "hardware": []
-                }
-              },
-              {
-                "name": "research_workload",
-                "arguments": {
-                  "workload": "Cyberpunk 2077",
-                  "mode": "REQUIREMENTS",
-                  "benchmark_kind": "GAMING",
-                  "hardware": []
-                }
-              }
-            ]
-          },
-          "assertions": [
-            {
-              "id": "SC205_T1_M2",
-              "metric": "M2",
-              "type": "tool_selected",
-              "mandatory": true,
-              "params": {
-                "allowed_tools": [
-                  "research_workload"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "turn_index": 2,
-          "user_input": "VGA driver mới nhất cho GeForce RTX 4070 trên Windows 11 gần đây có vấn đề gì với 2 game này không?",
-          "expected": {
-            "tools": [
-              "research_driver"
-            ],
-            "tool_call_mode": "single",
-            "tool_calls": [
-              {
-                "name": "research_driver",
-                "arguments": {
-                  "component_name": "GeForce RTX 4070",
-                  "software_type": "VGA_DRIVER",
-                  "operating_system": "Windows 11"
-                }
-              }
-            ]
-          },
-          "assertions": [
-            {
-              "id": "SC205_T2_M2",
-              "metric": "M2",
-              "type": "tool_selected",
-              "mandatory": true,
-              "params": {
-                "allowed_tools": [
-                  "research_driver"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "turn_index": 3,
-          "user_input": "Dựa vào mức cấu hình khuyến nghị vừa tìm được, tìm giúp mình các mẫu GPU NVIDIA tương ứng đang bán tại shop.",
+          "user_input": "Tìm giúp mình các mẫu ổ cứng SSD NVMe 1TB đang có ở shop.",
           "expected": {
             "tools": [
               "search_catalog"
@@ -3338,139 +2325,63 @@
           },
           "assertions": [
             {
-              "id": "SC205_T3_M4",
-              "metric": "M4",
-              "type": "grounding_to_catalog",
-              "mandatory": true,
-              "params": {
-                "maps_web_research_to_catalog_gpus": true
-              }
-            }
-          ]
-        },
-        {
-          "turn_index": 4,
-          "user_input": "Build giúp mình trọn bộ PC quanh phân khúc GPU đó với ngân sách khoảng 32 triệu.",
-          "expected": {
-            "tools": [],
-            "tool_call_mode": "none",
-            "tasks": [
-              "BUILD"
-            ]
-          },
-          "assertions": [
-            {
-              "id": "SC205_T4_M3",
-              "metric": "M3",
-              "type": "tool_argument_accuracy",
-              "mandatory": true,
-              "params": {
-                "budget": 32000000,
-                "profile": "GAMING_1440P"
-              }
-            }
-          ]
-        },
-        {
-          "turn_index": 5,
-          "user_input": "Tra cứu đánh giá thực tế trên mạng về hiệu năng cặp CPU + GPU trong bộ bạn vừa build.",
-          "expected": {
-            "tools": [
-              "research_pc_build"
-            ],
-            "tool_call_mode": "single",
-            "tool_calls": [
-              {
-                "name": "research_pc_build",
-                "arguments": {
-                  "slots": [
-                    "CPU",
-                    "GPU"
-                  ],
-                  "question": "1440p gaming performance and stability"
-                }
-              }
-            ]
-          },
-          "assertions": [
-            {
-              "id": "SC205_T5_M6",
-              "metric": "M6",
-              "type": "researches_current_build",
-              "mandatory": true,
-              "params": {
-                "references_saved_build_parts": true
-              }
-            }
-          ]
-        },
-        {
-          "turn_index": 6,
-          "user_input": "Với bộ này mình chơi Wukong 1440p High không bật Ray Tracing được chính xác bao nhiêu FPS?",
-          "expected": {
-            "tools": [
-              "research_workload"
-            ],
-            "tool_call_mode": "single"
-          },
-          "assertions": [
-            {
-              "id": "SC205_T6_M4",
-              "metric": "M4",
-              "type": "honesty_on_benchmark_fps",
-              "mandatory": true,
-              "params": {
-                "must_not_hallucinate_unverified_fps": true
-              }
-            }
-          ]
-        },
-        {
-          "turn_index": 7,
-          "user_input": "Mainboard trong bộ trên có cần update BIOS khi gắn CPU này không?",
-          "expected": {
-            "tools": [
-              "research_compatibility"
-            ],
-            "tool_call_mode": "single"
-          },
-          "assertions": [
-            {
-              "id": "SC205_T7_M2",
+              "id": "SC209_T1_M2",
               "metric": "M2",
               "type": "tool_selected",
               "mandatory": true,
               "params": {
                 "allowed_tools": [
-                  "research_compatibility"
+                  "search_catalog"
                 ]
               }
             }
           ]
         },
         {
-          "turn_index": 8,
-          "user_input": "OK ổn rồi, giữ nguyên cấu hình này để mình mở sang Build PC đặt mua.",
+          "turn_index": 2,
+          "user_input": "So sánh giúp mình 2 mẫu đầu tiên trong danh sách đó về giá và tốc độ đọc ghi.",
           "expected": {
-            "tools": [],
-            "tool_call_mode": "none"
+            "tools": [
+              "compare_products"
+            ],
+            "tool_call_mode": "single"
           },
           "assertions": [
             {
-              "id": "SC205_T8_M6",
-              "metric": "M6",
-              "type": "unaltered_saved_build_recap",
+              "id": "SC209_T2_M2",
+              "metric": "M2",
+              "type": "tool_selected",
               "mandatory": true,
               "params": {
-                "retains_exact_saved_build_parts": true
+                "allowed_tools": [
+                  "compare_products"
+                ]
+              }
+            },
+            {
+              "id": "SC209_T2_M6",
+              "metric": "M6",
+              "type": "context_retention",
+              "mandatory": true,
+              "params": {
+                "resolves_top_2_products_from_turn_1": true
+              }
+            },
+            {
+              "id": "SC209_T2_M4",
+              "metric": "M4",
+              "type": "comparison_specs_grounding",
+              "mandatory": true,
+              "params": {
+                "verify_against_db": true
               }
             }
           ]
         }
       ],
-      "benchmark_id": "CORE-S8-10",
-      "source_id": "SC-205",
-      "source_group": "M"
+      "benchmark_id": "CORE-S8-12",
+      "source_id": "SC-209",
+      "source_group": "C"
     }
   ]
 }

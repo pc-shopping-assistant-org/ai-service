@@ -216,7 +216,7 @@ def main() -> None:
     runner = BenchmarkRunner(config, run_id=args.run_id)
     source_cases = runner.load_test_cases(list("ABCDEFGHIJKLM"), suite="all")
     core_cases = runner.load_test_cases(
-        [f"S{index}" for index in range(1, 9)], suite="core"
+        [f"S{index}" for index in range(1, 9)], suite="all"
     )
     cases = {case["id"]: case for case in source_cases}
     cases.update({case["benchmark_id"]: case for case in core_cases})

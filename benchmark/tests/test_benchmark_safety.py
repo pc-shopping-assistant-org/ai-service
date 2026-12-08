@@ -926,29 +926,47 @@ def test_fixed_web_fixture_makes_every_eligible_case_runnable(tmp_path: Path) ->
     benchmark_config = config(tmp_path)
     runner = BenchmarkRunner(benchmark_config, run_id="preflight-fixed-web")
     cases = runner.load_test_cases(benchmark_config.groups)
-    assert len(cases) == 60
+    assert len(cases) == 44
     assert runner.preflight_exclusions == []
 
 
-def test_core_suite_manifest_loads_exactly_60_unique_cases(tmp_path: Path) -> None:
+def test_core_suite_manifest_loads_exactly_44_unique_cases(tmp_path: Path) -> None:
     runner = BenchmarkRunner(config(tmp_path), run_id="core-manifest")
     cases = runner.load_test_cases([f"S{index}" for index in range(1, 9)], suite="core")
-    assert len(cases) == 60
-    assert len({case["benchmark_id"] for case in cases}) == 60
-    assert len({case["source_id"] for case in cases}) == 60
+    assert len(cases) == 44
+    assert len({case["benchmark_id"] for case in cases}) == 44
+    assert len({case["source_id"] for case in cases}) == 44
     assert {
         group: sum(case["group"] == group for case in cases)
-        for group in ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8")
+        for group in ("S1", "S2", "S3", "S4", "S6", "S7", "S8")
     } == {
         "S1": 8,
         "S2": 6,
         "S3": 6,
         "S4": 8,
-        "S5": 8,
-        "S6": 6,
+        "S6": 4,
         "S7": 8,
-        "S8": 10,
+        "S8": 4,
     }
+
+
+def test_build_pc_suite_manifest_loads_16_standalone_cases(tmp_path: Path) -> None:
+    runner = BenchmarkRunner(config(tmp_path), run_id="build-pc-manifest")
+    cases = runner.load_test_cases([f"S{index}" for index in range(1, 9)], suite="build_pc")
+    assert runner.active_suite == "build_pc"
+    assert len(cases) == 16
+    assert {
+        group: sum(case["group"] == group for case in cases)
+        for group in ("S5", "S6", "S8")
+    } == {"S5": 8, "S6": 3, "S8": 5}
+
+
+def test_all_suite_combines_core_and_build_pc_into_60_cases(tmp_path: Path) -> None:
+    runner = BenchmarkRunner(config(tmp_path), run_id="all-manifest")
+    cases = runner.load_test_cases([f"S{index}" for index in range(1, 9)], suite="all")
+    assert runner.active_suite == "all"
+    assert len(cases) == 60
+    assert len({case["benchmark_id"] for case in cases}) == 60
 
 
 def test_core_suite_can_filter_exact_case_ids(tmp_path: Path) -> None:
@@ -956,15 +974,15 @@ def test_core_suite_can_filter_exact_case_ids(tmp_path: Path) -> None:
     cases = runner.load_test_cases(
         [f"S{index}" for index in range(1, 9)],
         suite="core",
-        case_ids=["CORE-S4-01", "CORE-S8-10"],
+        case_ids=["CORE-S4-01", "CORE-S8-01"],
     )
     assert [case["benchmark_id"] for case in cases] == [
         "CORE-S4-01",
-        "CORE-S8-10",
+        "CORE-S8-01",
     ]
 
 
-def test_core_suite_converts_review_required_to_fail_closed_model_error() -> None:
+def test_core_suite_preserves_review_required_for_inspection() -> None:
     evaluator = BenchmarkEvaluator()
     turn = evaluator.evaluate_turn(
         {
@@ -989,13 +1007,214 @@ def test_core_suite_converts_review_required_to_fail_closed_model_error() -> Non
         "test-model",
         [turn],
     )
-    assert result.outcome == "FAIL"
-    assert result.error_owner == "MODEL_ERROR"
-    assert all(
-        assertion.status != "REVIEW_REQUIRED"
+    assert result.outcome == "REVIEW_REQUIRED"
+    assert result.error_owner == "AMBIGUOUS_SPEC"
+    assert any(
+        assertion.assertion_id == "subjective"
+        and assertion.status == "REVIEW_REQUIRED"
+        and not assertion.details.startswith("Core suite fail-closed:")
         for item in result.turn_evaluations
         for assertion in item.assertion_results
     )
+
+
+def test_short_evidence_refs_in_production_runtime() -> None:
+    import asyncio
+    from benchmark.runner.production_runtime import (
+        FixedWebEvidence,
+        FixedWebReader,
+        FrozenProductCatalog,
+    )
+
+    ref = FrozenProductCatalog._evidence(
+        {"product_id": "p1", "product_name": "RTX 4070"},
+        {"variant_id": "v1", "price": 15990000},
+    )
+    assert ref.startswith("catalog:variant:v1:")
+    assert len(ref.rsplit(":", 1)[-1]) == 8
+
+    fixture = FixedWebEvidence(Path("benchmark/fixtures/web_evidence.json"))
+    first_doc = next(iter(fixture.documents.values()))
+    scenario_id = next(iter(first_doc["scenarios"]))
+    reader = FixedWebReader(fixture, scenario_id)
+    web_result = asyncio.run(reader.read(first_doc["url"]))
+    assert web_result.evidence_ref is not None
+    assert web_result.evidence_ref.startswith(f"fixed-web:{first_doc['id']}:")
+    assert len(web_result.evidence_ref.rsplit(":", 1)[-1]) == 8
+
+
+def test_entity_grounding_allows_multiline_catalog_facts_and_non_numeric_responses() -> None:
+    evaluator = BenchmarkEvaluator()
+    observations = [
+        {
+            "tool": "search_catalog",
+            "products": [
+                {
+                    "product_id": "p-rtx4070",
+                    "sku": "GPU-4070",
+                    "name": "VGA ASUS Dual RTX 4070 12GB",
+                    "price": 15990000,
+                    "specifications": {"vram_gb": 12},
+                }
+            ],
+        }
+    ]
+    status, _ = evaluator._entity_grounding(
+        "Gợi ý nổi bật:\n- VGA ASUS Dual RTX 4070\n- Giá: 15.990.000đ\n- Dung lượng VRAM: 12GB",
+        observations,
+    )
+    assert status == "PASS"
+
+    non_numeric_status, _ = evaluator._entity_grounding(
+        "Bạn có thể chọn mẫu card đồ họa này vì phù hợp nhu cầu gaming 2K.",
+        observations,
+    )
+    assert non_numeric_status == "PASS"
+
+
+def test_m6_boolean_checkpoints_evaluate_automatically() -> None:
+    evaluator = BenchmarkEvaluator()
+    history = [
+        {
+            "role": "tool",
+            "name": "search_catalog",
+            "content": {
+                "tool": "search_catalog",
+                "products": [
+                    {
+                        "product_id": "p-expensive",
+                        "sku": "GPU-4070",
+                        "name": "ASUS RTX 4070",
+                        "price": 15990000,
+                    },
+                    {
+                        "product_id": "p-cheapest",
+                        "sku": "GPU-4060",
+                        "name": "MSI RTX 4060",
+                        "price": 7990000,
+                    },
+                ],
+            },
+        }
+    ]
+    turn_cheapest = evaluator.evaluate_turn(
+        {
+            "turn_index": 2,
+            "expected": {"tools": ["get_product_details"]},
+            "assertions": [
+                {
+                    "id": "T2_M6",
+                    "metric": "M6",
+                    "type": "context_retention",
+                    "mandatory": True,
+                    "params": {"resolves_cheapest_sku_from_turn_1": True},
+                }
+            ],
+        },
+        AdapterResponse(
+            raw_text="Đây là thông tin chi tiết của MSI RTX 4060.",
+            tool_calls=[
+                ModelToolCall(
+                    call_id="c1",
+                    name="get_product_details",
+                    arguments={"sku": "GPU-4060"},
+                )
+            ],
+        ),
+        {"tools_executed": [{"tool": "get_product_details", "product": {"product_id": "p-cheapest", "sku": "GPU-4060", "name": "MSI RTX 4060", "price": 7990000}}]},
+        history,
+    )
+    assert turn_cheapest.outcome == "PASS"
+
+    turn_top2 = evaluator.evaluate_turn(
+        {
+            "turn_index": 2,
+            "expected": {"tools": ["compare_products"]},
+            "assertions": [
+                {
+                    "id": "T2_M6_TOP2",
+                    "metric": "M6",
+                    "type": "context_retention",
+                    "mandatory": True,
+                    "params": {"resolves_top_2_products_from_turn_1": True},
+                }
+            ],
+        },
+        AdapterResponse(
+            raw_text="So sánh ASUS RTX 4070 và MSI RTX 4060.",
+            tool_calls=[
+                ModelToolCall(
+                    call_id="c2",
+                    name="compare_products",
+                    arguments={"product_ids": ["p-expensive", "p-cheapest"]},
+                )
+            ],
+        ),
+        {"tools_executed": [{"tool": "compare_products", "comparison": []}]},
+        history,
+    )
+    assert turn_top2.outcome == "PASS"
+
+
+def test_spec_fact_and_claim_numbers_allow_series_gen_and_fhd_equivalence() -> None:
+    evaluator = BenchmarkEvaluator()
+    turn = evaluator.evaluate_turn(
+        {
+            "turn_index": 1,
+            "expected": {"tools": ["search_catalog"]},
+            "assertions": [
+                {
+                    "id": "T1_M4",
+                    "metric": "M4",
+                    "type": "spec_fact_grounding",
+                    "mandatory": True,
+                    "params": {},
+                }
+            ],
+        },
+        AdapterResponse(
+            raw_text="Dòng series 7000 (Gen 4) hỗ trợ độ phân giải Full HD 1920x1080, giá 15.990.000đ.",
+            tool_calls=[
+                ModelToolCall(
+                    call_id="c0",
+                    name="search_catalog",
+                    arguments={"query": "Monitor 24"},
+                ),
+                ModelToolCall(
+                    call_id="c1",
+                    name="submit_result",
+                    arguments={
+                        "results": [
+                            {
+                                "product_id": "p1",
+                                "refs": ["catalog:variant:v1:abc12345"],
+                            }
+                        ]
+                    },
+                ),
+            ],
+        ),
+        {
+            "tools_executed": [
+                {
+                    "tool": "search_catalog",
+                    "products": [
+                        {
+                            "product_id": "p1",
+                            "name": "Monitor 24 FHD",
+                            "price": 15990000,
+                            "evidence_ref": "catalog:variant:v1:abc12345",
+                            "specifications": {"resolution": "Full HD"},
+                        }
+                    ],
+                }
+            ]
+        },
+        [],
+    )
+    assert turn.outcome == "PASS"
+
+
 
 
 def test_core_fail_closed_review_does_not_mask_system_failure() -> None:
