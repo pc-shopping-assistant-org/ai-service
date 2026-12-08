@@ -289,12 +289,25 @@ class BenchmarkRunner:
         suite: str = "core",
         case_ids: list[str] | None = None,
     ) -> list[dict[str, Any]]:
-        if suite not in {"core", "all"}:
+        if suite not in {"core", "build_pc", "all"}:
             raise ValueError(f"Unsupported benchmark suite: {suite}")
-        self.active_suite = "core"
-        manifest = json.loads(
-            self.config.core_manifest_path.read_text(encoding="utf-8")
-        )
+        self.active_suite = suite
+        if suite == "core":
+            manifest_paths = [self.config.core_manifest_path]
+        elif suite == "build_pc":
+            manifest_paths = [self.config.build_pc_manifest_path]
+        else:
+            manifest_paths = [
+                self.config.core_manifest_path,
+                self.config.build_pc_manifest_path,
+            ]
+        raw_cases = [
+            raw_case
+            for manifest_path in manifest_paths
+            for raw_case in json.loads(manifest_path.read_text(encoding="utf-8")).get(
+                "cases", []
+            )
+        ]
         requested_groups = {group.upper() for group in groups}
 
         cases: list[dict[str, Any]] = []
@@ -317,7 +330,7 @@ class BenchmarkRunner:
             except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
                 fixture_error = _safe_exception_detail(exc)
 
-        for raw_case in manifest.get("cases", []):
+        for raw_case in raw_cases:
             case = copy.deepcopy(raw_case)
             case_group = str(case.get("group", "")).upper()
             source_group = str(case.get("source_group", "")).upper()
@@ -1275,9 +1288,9 @@ def main() -> None:
     parser.add_argument("--models", nargs="+", default=["gemini", "qwen"])
     parser.add_argument(
         "--suite",
-        choices=["core", "all"],
+        choices=["core", "build_pc", "all"],
         default="core",
-        help="Run the curated 60-case core suite (default) or the full source bank.",
+        help="Run the curated 40-case core suite (default), standalone 16-case build_pc suite, or all.",
     )
     parser.add_argument(
         "--groups",
@@ -1314,7 +1327,7 @@ def main() -> None:
     if args.groups is None:
         args.groups = (
             [f"S{index}" for index in range(1, 9)]
-            if args.suite == "core"
+            if args.suite in {"core", "build_pc", "all"}
             else list("ABCDEFGHIJKLM")
         )
 

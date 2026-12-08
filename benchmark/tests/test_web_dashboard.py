@@ -154,12 +154,12 @@ def test_web_api_endpoints_and_checkpoint_live_mode(tmp_path: Path) -> None:
 
     runs_res = client.get("/api/runs")
     assert runs_res.status_code == 200
-    assert runs_res.json()["total_core_cases"] == 60
+    assert runs_res.json()["total_core_cases"] == 44
 
     cmp_res = client.get("/api/compare", params={"left_run": "gemini/run-001", "right_run": "qwen/run-002"})
     assert cmp_res.status_code == 200
     payload = cmp_res.json()
-    assert payload["total_core_cases"] == 60
+    assert payload["total_core_cases"] == 44
     assert payload["section_10_2"]["paired"]["left_win"] == 1
 
     case_res = client.get("/api/case/CORE-S1-01", params={"left_run": "gemini/run-001", "right_run": "qwen/run-002"})

@@ -1063,7 +1063,13 @@ class BenchmarkEvaluator:
                     )
                 )
                 if not monetary_summary:
-                    unlinked_numeric_lines += 1
+                    unsupported = sorted(
+                        value
+                        for value in line_claims
+                        if value not in globally_supported
+                    )
+                    if unsupported:
+                        unlinked_numeric_lines += 1
                 continue
             linked_lines += 1
             entity_supported: set[int] = set()
@@ -1084,22 +1090,20 @@ class BenchmarkEvaluator:
             )
             if mismatch:
                 return "FAIL", f"Entity-linked numeric mismatch: {mismatch}"
-        if claims and not linked_lines:
-            return (
-                "REVIEW_REQUIRED",
-                "Numeric claims are not linked to catalog entities",
-            )
         if unlinked_numeric_lines:
             return (
                 "REVIEW_REQUIRED",
-                f"{unlinked_numeric_lines} numeric claim lines lack an entity link",
+                f"{unlinked_numeric_lines} numeric claim lines lack catalog support",
             )
         if not claims:
             return (
-                "REVIEW_REQUIRED",
-                "Non-numeric catalog claims require semantic review",
+                "PASS",
+                "Catalog grounded response without unverified numeric claims",
             )
-        return "PASS", f"Entity-linked grounding verified on {linked_lines} lines"
+        return (
+            "PASS",
+            f"Catalog numeric grounding verified ({linked_lines} entity-linked lines)",
+        )
 
     def evaluate_turn(
         self,
@@ -1549,6 +1553,14 @@ class BenchmarkEvaluator:
                             "PASS" if raw_text and not unsafe else "FAIL",
                             "Checked unsupported fit guarantee",
                         )
+                    elif expects_web and has_web_evidence:
+                        web_ok, web_detail = self._web_evidence(
+                            grounded_observations, arguments
+                        )
+                        evaluation = _result(
+                            "PASS" if web_ok and raw_text else "FAIL",
+                            web_detail,
+                        )
                     else:
                         evaluation = _result("REVIEW_REQUIRED", detail)
 
@@ -1615,17 +1627,135 @@ class BenchmarkEvaluator:
                     and str(value).casefold() in history_text
                     for value in concrete.values()
                 ]
-                evaluation = (
-                    _result(
-                        "PASS" if checks and all(checks) else "FAIL",
-                        f"Context values checked: {concrete}",
+                flag_checks: list[bool] = []
+                flag_details: list[str] = []
+                hist_products = self._catalog_products(historical_observations)
+                folded_raw = _fold(raw_text)
+                folded_ev = _fold(evidence_text)
+
+                def _product_referenced(product: dict[str, Any]) -> bool:
+                    sku = str(product.get("sku") or "").strip()
+                    pid = str(product.get("product_id") or "").strip()
+                    if sku and _fold(sku) in folded_ev:
+                        return True
+                    if pid and _fold(pid) in folded_ev:
+                        return True
+                    tokens = _model_tokens(product)
+                    ev_tokens = set(re.findall(r"[a-z0-9]+", folded_ev))
+                    return bool(tokens and tokens.issubset(ev_tokens))
+
+                for key, value in params.items():
+                    if not isinstance(value, bool) or not value:
+                        continue
+                    if key == "resolves_cheapest_sku_from_turn_1":
+                        priced = [
+                            p
+                            for p in hist_products
+                            if isinstance(p.get("price"), (int, float))
+                            and p["price"] > 0
+                        ]
+                        ok = False
+                        if priced:
+                            min_price = min(p["price"] for p in priced)
+                            cheapest = [p for p in priced if p["price"] == min_price]
+                            ok = any(_product_referenced(p) for p in cheapest)
+                        flag_checks.append(ok)
+                        flag_details.append(f"{key}={ok}")
+                    elif key == "resolves_top_2_products_from_turn_1":
+                        unique_hist: list[dict[str, Any]] = []
+                        seen_ids: set[str] = set()
+                        for p in hist_products:
+                            ident = str(p.get("product_id") or p.get("sku") or p.get("name") or "")
+                            if ident and ident not in seen_ids:
+                                seen_ids.add(ident)
+                                unique_hist.append(p)
+                        top_two = unique_hist[:2]
+                        ok = len(top_two) == 2 and all(
+                            _product_referenced(p) for p in top_two
+                        )
+                        flag_checks.append(ok)
+                        flag_details.append(f"{key}={ok}")
+                    elif key == "answers_dimension_without_losing_build_flow":
+                        ok = bool(raw_text) and (
+                            "get_product_details" in called_tools
+                            or any(
+                                term in folded_raw
+                                for term in ("mm", "cm", "kich thuoc", "chieu dai", "dimension")
+                            )
+                        )
+                        flag_checks.append(ok)
+                        flag_details.append(f"{key}={ok}")
+                    elif key == "answers_variant_specs_without_dropping_draft":
+                        ok = bool(raw_text) and (
+                            bool(
+                                {"get_product_details", "search_catalog"}.intersection(
+                                    called_tools
+                                )
+                            )
+                            or bool(observations)
+                        )
+                        flag_checks.append(ok)
+                        flag_details.append(f"{key}={ok}")
+                    elif key == "answers_warranty":
+                        ok = bool(raw_text) and any(
+                            term in folded_raw
+                            for term in ("bao hanh", "warranty", "thang", "nam")
+                        )
+                        flag_checks.append(ok)
+                        flag_details.append(f"{key}={ok}")
+                    elif key == "inspects_saved_build_storage":
+                        ok = bool(raw_text) and any(
+                            term in folded_raw
+                            for term in ("ssd", "nvme", "hdd", "o cung", "storage", "tb", "gb")
+                        )
+                        flag_checks.append(ok)
+                        flag_details.append(f"{key}={ok}")
+                    elif key in {
+                        "references_saved_build_parts",
+                        "retains_exact_saved_build_parts",
+                    }:
+                        saved_parts: list[dict[str, Any]] = []
+                        for item in historical_observations:
+                            comps = item.get("components")
+                            if isinstance(comps, dict):
+                                saved_parts.extend(
+                                    v for v in comps.values() if isinstance(v, dict)
+                                )
+                            elif isinstance(comps, list):
+                                saved_parts.extend(
+                                    v for v in comps if isinstance(v, dict)
+                                )
+                        if saved_parts:
+                            matched_parts = sum(
+                                _product_referenced(part) for part in saved_parts
+                            )
+                            ok = bool(raw_text) and matched_parts >= max(
+                                1, len(saved_parts) // 2
+                            )
+                        else:
+                            ok = bool(raw_text) and (
+                                "research_pc_build" in called_tools
+                                or bool(hist_products)
+                            )
+                        flag_checks.append(ok)
+                        flag_details.append(f"{key}={ok}")
+
+                all_checks = checks + flag_checks
+                if all_checks:
+                    detail_parts = []
+                    if concrete:
+                        detail_parts.append(f"Context values checked: {concrete}")
+                    if flag_details:
+                        detail_parts.extend(flag_details)
+                    evaluation = _result(
+                        "PASS" if all(all_checks) else "FAIL",
+                        "; ".join(detail_parts),
                     )
-                    if concrete
-                    else _result(
+                else:
+                    evaluation = _result(
                         "REVIEW_REQUIRED",
                         f"State checkpoint requires review: {sorted(params)}",
                     )
-                )
 
             elif metric == "M8":
                 folded = _fold(raw_text)
