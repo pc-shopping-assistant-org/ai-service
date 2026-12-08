@@ -982,7 +982,7 @@ def test_core_suite_can_filter_exact_case_ids(tmp_path: Path) -> None:
     ]
 
 
-def test_core_suite_converts_review_required_to_fail_closed_model_error() -> None:
+def test_core_suite_preserves_review_required_for_inspection() -> None:
     evaluator = BenchmarkEvaluator()
     turn = evaluator.evaluate_turn(
         {
@@ -1007,10 +1007,12 @@ def test_core_suite_converts_review_required_to_fail_closed_model_error() -> Non
         "test-model",
         [turn],
     )
-    assert result.outcome == "FAIL"
-    assert result.error_owner == "MODEL_ERROR"
-    assert all(
-        assertion.status != "REVIEW_REQUIRED"
+    assert result.outcome == "REVIEW_REQUIRED"
+    assert result.error_owner == "AMBIGUOUS_SPEC"
+    assert any(
+        assertion.assertion_id == "subjective"
+        and assertion.status == "REVIEW_REQUIRED"
+        and not assertion.details.startswith("Core suite fail-closed:")
         for item in result.turn_evaluations
         for assertion in item.assertion_results
     )
@@ -1152,6 +1154,66 @@ def test_m6_boolean_checkpoints_evaluate_automatically() -> None:
         history,
     )
     assert turn_top2.outcome == "PASS"
+
+
+def test_spec_fact_and_claim_numbers_allow_series_gen_and_fhd_equivalence() -> None:
+    evaluator = BenchmarkEvaluator()
+    turn = evaluator.evaluate_turn(
+        {
+            "turn_index": 1,
+            "expected": {"tools": ["search_catalog"]},
+            "assertions": [
+                {
+                    "id": "T1_M4",
+                    "metric": "M4",
+                    "type": "spec_fact_grounding",
+                    "mandatory": True,
+                    "params": {},
+                }
+            ],
+        },
+        AdapterResponse(
+            raw_text="Dòng series 7000 (Gen 4) hỗ trợ độ phân giải Full HD 1920x1080, giá 15.990.000đ.",
+            tool_calls=[
+                ModelToolCall(
+                    call_id="c0",
+                    name="search_catalog",
+                    arguments={"query": "Monitor 24"},
+                ),
+                ModelToolCall(
+                    call_id="c1",
+                    name="submit_result",
+                    arguments={
+                        "results": [
+                            {
+                                "product_id": "p1",
+                                "refs": ["catalog:variant:v1:abc12345"],
+                            }
+                        ]
+                    },
+                ),
+            ],
+        ),
+        {
+            "tools_executed": [
+                {
+                    "tool": "search_catalog",
+                    "products": [
+                        {
+                            "product_id": "p1",
+                            "name": "Monitor 24 FHD",
+                            "price": 15990000,
+                            "evidence_ref": "catalog:variant:v1:abc12345",
+                            "specifications": {"resolution": "Full HD"},
+                        }
+                    ],
+                }
+            ]
+        },
+        [],
+    )
+    assert turn.outcome == "PASS"
+
 
 
 

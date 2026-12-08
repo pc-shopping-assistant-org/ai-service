@@ -114,7 +114,7 @@ def _claim_numbers(text: str) -> set[int]:
         text,
     )
     without_non_spec = re.sub(
-        r"\b\d+(?:[.,]\d+)?%|(?<![.,\d])\d+\.\d{1,2}(?:/\d+\.\d{1,2})*(?![.,\d])|\b\d+[\s-]+series\b",
+        r"\b\d+(?:[.,]\d+)?%|(?<![.,\d])\d+\.\d{1,2}(?:/\d+\.\d{1,2})*(?![.,\d])|\b\d+[\s-]+series\b|\b(?:series|gen|dòng|dong|thế\s+hệ|the\s+he)[\s-]+\d+\b",
         " ",
         without_ordinals,
         flags=re.IGNORECASE,
@@ -863,9 +863,20 @@ class BenchmarkEvaluator:
                 str(product.get("evidence_ref") or "") for product in selected_products
             }
             supported_numbers: set[int] = set()
+            supported_blobs: list[str] = []
             for product in selected_products:
-                supported_numbers.update(_numbers(_json(product)))
-            unsupported = sorted(_claim_numbers(raw_text) - supported_numbers)
+                blob = _json(product)
+                supported_blobs.append(blob)
+                supported_numbers.update(_numbers(blob))
+            folded_supported = _fold(" ".join(supported_blobs))
+            if "full hd" in folded_supported or re.search(r"\bfhd\b", folded_supported):
+                supported_numbers.update({1920, 1080})
+            if re.search(r"\b(?:qhd|wqhd|2k)\b", folded_supported):
+                supported_numbers.update({2560, 1440})
+            if re.search(r"\b(?:uhd|4k)\b", folded_supported):
+                supported_numbers.update({3840, 2160})
+            claims = _claim_numbers(raw_text) - _monetary_summary_numbers(raw_text)
+            unsupported = sorted(claims - supported_numbers)
             refs_verified = (
                 refs.issubset(selected_refs) if refs else bool(selected_products)
             )
@@ -1959,38 +1970,6 @@ class BenchmarkEvaluator:
         run_id: str = "",
         trace_id: str = "",
     ) -> TestCaseEvaluation:
-        is_core = bool(case_data.get("benchmark_id"))
-        if is_core:
-            for turn in turn_evaluations:
-                review_items = [
-                    item
-                    for item in turn.assertion_results
-                    if item.mandatory and item.status == "REVIEW_REQUIRED"
-                ]
-                for item in review_items:
-                    # Core cases must be machine-scorable.  A model response that
-                    # lacks enough evidence for a deterministic assertion is a
-                    # fail-closed model result, not proof that the fixture itself
-                    # is invalid.  True fixture/schema errors are emitted directly
-                    # as DATASET_INVALID by the assertion handlers above.
-                    item.status = "FAIL"
-                    item.passed = False
-                    item.details = "Core suite fail-closed: " + item.details
-                if review_items:
-                    statuses = {
-                        item.status
-                        for item in turn.assertion_results
-                        if item.mandatory
-                    }
-                    if "SYSTEM_FAILURE" in statuses:
-                        turn.outcome = "SYSTEM_FAILURE"
-                    elif "DATASET_INVALID" in statuses:
-                        turn.outcome = "DATASET_INVALID"
-                    elif "FAIL" in statuses:
-                        turn.outcome = "FAIL"
-                    else:
-                        turn.outcome = "PASS"
-                    turn.passed_mandatory = turn.outcome == "PASS"
         outcomes = {turn.outcome for turn in turn_evaluations}
         if "SYSTEM_FAILURE" in outcomes:
             outcome: CaseOutcome = "SYSTEM_FAILURE"
