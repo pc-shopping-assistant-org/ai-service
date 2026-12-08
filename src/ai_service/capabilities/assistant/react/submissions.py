@@ -4,8 +4,9 @@ from uuid import UUID
 
 from pydantic import Field, StrictInt
 
-from ai_service.application.ports.web_search import WebFactStatus
+from ai_service.application.ports.web_search import WebFactStatus, WebPageReadStatus
 from ai_service.capabilities.assistant.stateful_contracts import Contract, Text
+from ai_service.capabilities.web_search.research_contracts import ResearchSourceStatus
 
 from .actions import (
     AskClarificationAction,
@@ -24,14 +25,47 @@ from .contracts import (
     ConsultationExplanation,
     DetailsResult,
     ProductReview,
+    ReadWebPageResult,
+    ResearchResult,
+    SearchWebResult,
     ToolContext,
+    ToolError,
     ToolName,
     ToolRecord,
+    ToolResult,
     WebExcerpt,
     result_web_pages,
 )
 
 MAX_TASK_RESULTS = 8
+MAX_SUPPORTING_CALL_IDS = 20
+
+
+def is_negative_completed_result(result: ToolResult) -> bool:
+    """Return True for completed lookup results that prove empty or unreadable data."""
+    if result.status != "COMPLETED":
+        return False
+    payload = result.result
+    if isinstance(payload, CatalogResult):
+        return not payload.products
+    if isinstance(payload, SearchWebResult):
+        return not payload.results
+    if isinstance(payload, ReadWebPageResult):
+        return payload.status != WebPageReadStatus.READABLE
+    if isinstance(payload, ResearchResult):
+        return bool(payload.sections) and all(
+            section.status != ResearchSourceStatus.READABLE
+            for section in payload.sections
+        )
+    return False
+
+
+def is_unavailable_tool_result(result: ToolResult) -> bool:
+    """Return True for adapter unavailability failures accepted by negative outcomes."""
+    return result.status == "FAILED" and result.error in {
+        ToolError.CATALOG_UNAVAILABLE,
+        ToolError.WEB_SEARCH_UNAVAILABLE,
+    }
 
 
 def evidence_requirements(
@@ -241,6 +275,29 @@ def resolve_result_selection(
         ]
         if len(candidates) == 1:
             ids = [candidates[0].call.call_id]
+        elif not known_refs and not any(
+            record.result and isinstance(record.result.result, BuildResult)
+            for record in records
+        ):
+            # All lookups returned empty/unreadable data (no positive evidence to
+            # disambiguate). Bind the homogeneous negative calls so canonical
+            # negative-outcome validation can certify INSUFFICIENT_EVIDENCE /
+            # DEPENDENCY_UNAVAILABLE instead of deadlocking on repeated searches.
+            negative_completed = [
+                record.call.call_id
+                for record in records
+                if record.result and is_negative_completed_result(record.result)
+            ]
+            if negative_completed:
+                ids = negative_completed[:MAX_SUPPORTING_CALL_IDS]
+            else:
+                unavailable = [
+                    record.call.call_id
+                    for record in records
+                    if record.result and is_unavailable_tool_result(record.result)
+                ]
+                if unavailable:
+                    ids = unavailable[:MAX_SUPPORTING_CALL_IDS]
     selected = [
         record
         for record in records

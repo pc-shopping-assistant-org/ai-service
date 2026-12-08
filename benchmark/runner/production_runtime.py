@@ -386,6 +386,20 @@ class FrozenProductCatalog:
                 )
         return rows
 
+    @staticmethod
+    def _product_evidence_ref(source: dict[str, Any], variant: dict[str, Any]) -> str:
+        digest = canonical_hash(
+            {
+                "product_id": source["product_id"],
+                "product_name": source.get("product_name"),
+                "brand_name": source.get("brand_name"),
+                "category_name": source.get("category_name"),
+                "specifications": source.get("specifications") or {},
+                "variant": variant,
+            }
+        )[:8]
+        return f"catalog:product:{source['product_id']}:{digest}"
+
     def _product_evidence(self, public: dict[str, Any]) -> ProductEvidence:
         source = self.by_product_id[public["product_id"]]
         variant = next(
@@ -398,7 +412,7 @@ class FrozenProductCatalog:
             name=public["name"],
             price_vnd=public["price"],
             specifications=public.get("specifications") or {},
-            evidence_ref=self._evidence(source, variant),
+            evidence_ref=self._product_evidence_ref(source, variant),
             retrieved_at=_FIXED_RETRIEVED_AT,
         )
 
@@ -429,9 +443,14 @@ class FrozenProductCatalog:
         return [self._product_evidence(item) for item in result["products"]]
 
     async def get(self, product_id: UUID) -> ProductEvidence | None:
-        result = self.engine.get_product_details({"product_id": str(product_id)})
+        key = str(product_id)
+        if key not in self.by_product_id:
+            return None
+        result = self.engine.get_product_details({"product_id": key})
         product = result.get("product")
-        return self._product_evidence(product) if product else None
+        if not product or str(product.get("product_id")) != key:
+            return None
+        return self._product_evidence(product)
 
 
 @lru_cache(maxsize=4)

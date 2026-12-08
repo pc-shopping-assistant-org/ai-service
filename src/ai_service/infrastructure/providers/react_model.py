@@ -567,12 +567,22 @@ class NativeFlexibleModel:
             else:
                 options["tool_choice"] = "required"
         bound = self._model.bind_tools(schemas, **options) if schemas else self._model
+        emitted_public_text = False
+        sink = self.text_sink
+
+        async def _tracked_sink(text: str, replace: bool) -> None:
+            nonlocal emitted_public_text
+            assert sink is not None
+            emitted_public_text = True
+            await sink(text, replace)
+
         response = await invoke_provider(
             lambda: (
-                stream_public_text(bound, messages, self.text_sink)
-                if self.text_sink is not None and isinstance(bound, StreamingModel)
+                stream_public_text(bound, messages, _tracked_sink)
+                if sink is not None and isinstance(bound, StreamingModel)
                 else bound.ainvoke(messages)
-            )
+            ),
+            can_retry=lambda: not emitted_public_text,
         )
         rejections: list[str] = []
         decision = parse_flexible_response(

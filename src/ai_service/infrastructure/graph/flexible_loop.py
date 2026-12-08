@@ -46,6 +46,10 @@ from ai_service.capabilities.assistant.react.phases import ReActPhase
 from ai_service.capabilities.assistant.react.proposal_resolution import (
     resolve_requirement_proposal,
 )
+from ai_service.capabilities.assistant.react.submissions import (
+    is_negative_completed_result,
+    is_unavailable_tool_result,
+)
 from ai_service.capabilities.assistant.react.tools import (
     ToolDispatcher,
     allowed_tools,
@@ -75,6 +79,81 @@ from ai_service.infrastructure.graph.tool_batches import execute_tool_batch
 
 _CORE_BUILD_SUBJECTS = frozenset({"SETUP", "WORKLOAD"})
 logger = logging.getLogger(__name__)
+
+_FINAL_ANSWER_REPAIR_MAP: dict[str, tuple[str, list[str]]] = {
+    "Web excerpt must match selected source content": (
+        "MISSING_EVIDENCE",
+        ["submit_result.quotes_must_be_verbatim"],
+    ),
+    "Research answer requires selected source excerpts or typed facts": (
+        "MISSING_EVIDENCE",
+        ["submit_result.quotes"],
+    ),
+    "Web answer requires source excerpts": (
+        "MISSING_EVIDENCE",
+        ["submit_result.quotes"],
+    ),
+    "Product review requires source excerpts": (
+        "MISSING_EVIDENCE",
+        ["submit_result.quotes"],
+    ),
+    "Product review requires read web page evidence": (
+        "MISSING_EVIDENCE",
+        ["submit_result.refs", "submit_result.quotes"],
+    ),
+    "Server owns web citation links": (
+        "INVALID_ACTION",
+        ["remove_urls_from_text"],
+    ),
+    "Unknown or duplicate evidence reference": (
+        "MISSING_EVIDENCE",
+        ["submit_result.refs"],
+    ),
+    "Explanation must cite selected canonical evidence": (
+        "MISSING_EVIDENCE",
+        ["submit_result.refs"],
+    ),
+    "Answer completion requires typed evidence": (
+        "MISSING_EVIDENCE",
+        ["submit_result.refs"],
+    ),
+    "Unknown build evidence reference": (
+        "MISSING_EVIDENCE",
+        ["submit_result.build_ref"],
+    ),
+    "Built answer requires an optimizer build reference": (
+        "MISSING_EVIDENCE",
+        ["submit_result.build_ref"],
+    ),
+    "Build completion requires a verified optimizer outcome": (
+        "MISSING_EVIDENCE",
+        ["submit_result.build_ref"],
+    ),
+    "Comparison completion requires all requested canonical products": (
+        "TASK_INCOMPLETE",
+        ["submit_result.refs"],
+    ),
+    "Answer must cover the selected canonical products": (
+        "TASK_INCOMPLETE",
+        ["submit_result.refs"],
+    ),
+    "Web answer candidate must provide synthesized text": (
+        "TASK_INCOMPLETE",
+        ["submit_result.explanation"],
+    ),
+    "Unknown/conflicting fact requires unresolved insufficient evidence": (
+        "MISSING_EVIDENCE",
+        ["submit_result.calls"],
+    ),
+    "No-solution receipt requires scoped search validation": (
+        "SEARCH_PROOF_REQUIRED",
+        ["supporting_tool_call_ids", "search_evidence"],
+    ),
+}
+
+
+def _final_answer_repair(reason: str) -> tuple[str, list[str]]:
+    return _FINAL_ANSWER_REPAIR_MAP.get(reason, ("TASK_INCOMPLETE", []))
 
 
 @dataclass(frozen=True, slots=True)
@@ -557,6 +636,26 @@ def build_loop_nodes(
                         next_actions=[ActionKind.FINAL_ANSWER],
                     )
                 if (
+                    ctx.completion_requirements
+                    and not any(
+                        task.kind == "BUILD" for task in ctx.completion_requirements
+                    )
+                    and any(
+                        entry.result
+                        and (
+                            is_negative_completed_result(entry.result)
+                            or is_unavailable_tool_result(entry.result)
+                        )
+                        for entry in transcript
+                    )
+                ):
+                    return runtime.repair(
+                        state,
+                        "MISSING_EVIDENCE",
+                        ["submit_result.calls"],
+                        next_actions=[ActionKind.FINAL_ANSWER],
+                    )
+                if (
                     not ctx.read_only_turn
                     and ctx.execution_allowed
                     and ctx.read_catalog_allowed
@@ -676,7 +775,10 @@ def build_loop_nodes(
                     ["supporting_tool_call_ids"],
                     next_actions=non_respond,
                 )
-            return runtime.repair(state, "TASK_INCOMPLETE", next_actions=non_respond)
+            code, missing = _final_answer_repair(str(exc))
+            return runtime.repair(
+                state, code, missing or None, next_actions=non_respond
+            )
         return runtime.bounded(
             state,
             {

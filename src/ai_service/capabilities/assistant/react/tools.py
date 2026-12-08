@@ -568,6 +568,41 @@ def _format_product_fallback_lines(products: list[ProductEvidence]) -> str:
     )
 
 
+MIN_ELLIPSIS_QUOTE_SEGMENT_CHARS = 15
+_ELLIPSIS_SPLIT_PATTERN = re.compile(r"(?:\s*(?:\.{3,}|…)\s*)+")
+
+
+def _matches_source_content(quote: str, content: str) -> bool:
+    """Verify a web excerpt is verbatim in source content, allowing ordered ellipsis splits."""
+    stripped = quote.strip()
+    if not stripped or not content:
+        return False
+    if quote in content or stripped in content:
+        return True
+    folded_content = " ".join(content.split()).casefold()
+    folded_quote = " ".join(stripped.split()).casefold()
+    if folded_quote in folded_content:
+        return True
+    if "..." not in stripped and "…" not in stripped:
+        return False
+    segments = [
+        " ".join(part.split()).casefold()
+        for part in _ELLIPSIS_SPLIT_PATTERN.split(stripped)
+        if part.strip()
+    ]
+    if not segments or any(
+        len(segment) < MIN_ELLIPSIS_QUOTE_SEGMENT_CHARS for segment in segments
+    ):
+        return False
+    cursor = 0
+    for segment in segments:
+        pos = folded_content.find(segment, cursor)
+        if pos < 0:
+            return False
+        cursor = pos + len(segment)
+    return True
+
+
 def validate_answer(
     candidate: AnswerCandidate,
     ledger: list[ToolResult],
@@ -711,11 +746,7 @@ def validate_answer(
     for excerpt in candidate.web_excerpts:
         page = pages_by_ref.get(excerpt.evidence_ref)
         content = (page.content or "") if page is not None else ""
-        quote = excerpt.quote.strip()
-        matched = bool(quote) and (
-            excerpt.quote in content
-            or " ".join(quote.split()).casefold() in " ".join(content.split()).casefold()
-        )
+        matched = _matches_source_content(excerpt.quote, content)
         if page is None or excerpt.evidence_ref not in selected or not matched:
             raise ValueError("Web excerpt must match selected source content")
 
