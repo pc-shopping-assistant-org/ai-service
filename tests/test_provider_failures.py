@@ -205,7 +205,6 @@ def _http_status(code: int) -> httpx.HTTPStatusError:
 
 
 def _failure_table():
-    import asyncio
     import socket
     import ssl
 
@@ -232,7 +231,6 @@ def _failure_table():
         # Timeouts
         ("httpx.ReadTimeout", httpx.ReadTimeout("t"), timeout),
         ("builtin TimeoutError", TimeoutError("t"), timeout),
-        ("asyncio.TimeoutError", asyncio.TimeoutError(), timeout),
         ("aiohttp.ServerTimeoutError", aiohttp.ServerTimeoutError("t"), timeout),
         ("genai ClientError 408", genai_errors.ClientError(408, {"error": {"message": "x"}}), timeout),
         ("genai ServerError 504", genai_errors.ServerError(504, {"error": {"message": "x"}}), timeout),
@@ -259,10 +257,8 @@ def _failure_table():
 
 
 def _raise_from(outer: Exception, cause: Exception) -> Exception:
-    try:
-        raise outer from cause
-    except Exception as caught:
-        return caught
+    outer.__cause__ = cause
+    return outer
 
 
 @pytest.mark.parametrize(
