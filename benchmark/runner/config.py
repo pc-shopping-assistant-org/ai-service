@@ -1,0 +1,108 @@
+"""Configuration and preflight checks for the controlled benchmark."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+BENCHMARK_ROOT = REPO_ROOT / "benchmark"
+ENV_PATH = BENCHMARK_ROOT / ".env"
+
+
+def _load_environment() -> None:
+    """Load benchmark-local secrets without overriding the caller's environment."""
+
+    load_dotenv(ENV_PATH, override=False)
+
+
+@dataclass
+class BenchmarkConfig:
+    # Gemini is served through an OpenAI-compatible provider endpoint.
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_base_url: str = "http://127.0.0.1:8045/v1"
+    gemini_api_key: str = ""
+
+    qwen_model: str = "Qwen/Qwen3.5-9B"
+    qwen_base_url: str = "http://localhost:8000/v1"
+    qwen_api_key: str = "EMPTY"
+
+    temperature: float = 0.0
+    top_p: float = 0.95
+    max_tokens: int = 2048
+    request_timeout: float = 120.0
+    # Match ai-service ReactLimits.max_model_calls default.
+    max_react_turns: int = 12
+    repetitions: int = 1
+
+    dataset_dir: Path = BENCHMARK_ROOT / "dataset"
+    core_manifest_path: Path = BENCHMARK_ROOT / "dataset" / "core_suite.json"
+    build_pc_manifest_path: Path = BENCHMARK_ROOT / "dataset" / "build_pc_suite.json"
+    catalog_path: Path = BENCHMARK_ROOT / "fixtures" / "catalog_snapshot.json"
+    web_evidence_path: Path = BENCHMARK_ROOT / "fixtures" / "web_evidence.json"
+    output_dir: Path = BENCHMARK_ROOT / "results" / "runs"
+
+    dry_run: bool = False
+    groups: list[str] = field(default_factory=lambda: list("ABCDEFGHIJKLM"))
+    target_models: list[str] = field(default_factory=lambda: ["gemini", "qwen"])
+
+    def validate(self, *, require_credentials: bool = False) -> list[str]:
+        errors: list[str] = []
+        if not self.dataset_dir.is_dir():
+            errors.append(f"Dataset directory not found: {self.dataset_dir}")
+        if not self.core_manifest_path.is_file():
+            errors.append(f"Core suite manifest not found: {self.core_manifest_path}")
+        if not self.catalog_path.is_file():
+            errors.append(f"Catalog fixture not found: {self.catalog_path}")
+        if self.repetitions < 1:
+            errors.append("BENCHMARK_REPETITIONS must be >= 1")
+        if self.max_react_turns < 1:
+            errors.append("BENCHMARK_MAX_REACT_TURNS must be >= 1")
+        if (
+            require_credentials
+            and "gemini" in self.target_models
+            and not self.gemini_api_key
+        ):
+            errors.append("BENCHMARK_GEMINI_API_KEY is required for a Gemini run")
+        if (
+            require_credentials
+            and "qwen" in self.target_models
+            and not self.qwen_base_url
+        ):
+            errors.append("BENCHMARK_QWEN_BASE_URL is required for a Qwen run")
+        return errors
+
+
+def load_config() -> BenchmarkConfig:
+    _load_environment()
+    return BenchmarkConfig(
+        gemini_model=os.getenv("BENCHMARK_GEMINI_MODEL", "gemini-3.5-flash-lite"),
+        gemini_base_url=os.getenv(
+            "BENCHMARK_GEMINI_BASE_URL",
+            "http://127.0.0.1:8045/v1",
+        ),
+        gemini_api_key=os.getenv(
+            "BENCHMARK_GEMINI_API_KEY", os.getenv("GEMINI_API_KEY", "")
+        ),
+        qwen_model=os.getenv("BENCHMARK_QWEN_MODEL", "Qwen/Qwen3.5-9B"),
+        qwen_base_url=os.getenv("BENCHMARK_QWEN_BASE_URL", "http://localhost:8000/v1"),
+        qwen_api_key=os.getenv("BENCHMARK_QWEN_API_KEY", "EMPTY"),
+        temperature=float(os.getenv("BENCHMARK_TEMPERATURE", "0")),
+        top_p=float(os.getenv("BENCHMARK_TOP_P", "0.95")),
+        max_tokens=int(os.getenv("BENCHMARK_MAX_TOKENS", "2048")),
+        request_timeout=float(os.getenv("BENCHMARK_REQUEST_TIMEOUT", "120")),
+        max_react_turns=int(os.getenv("BENCHMARK_MAX_REACT_TURNS", "12")),
+        repetitions=int(os.getenv("BENCHMARK_REPETITIONS", "1")),
+        output_dir=Path(
+            os.getenv("BENCHMARK_OUTPUT_DIR", str(BENCHMARK_ROOT / "results" / "runs"))
+        ),
+        web_evidence_path=Path(
+            os.getenv(
+                "BENCHMARK_WEB_EVIDENCE_PATH",
+                str(BENCHMARK_ROOT / "fixtures" / "web_evidence.json"),
+            )
+        ),
+    )

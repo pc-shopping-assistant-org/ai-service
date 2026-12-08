@@ -25,6 +25,7 @@ class RecommendationReason(StrEnum):
     """Reason code explaining why a particular build was selected as the recommendation."""
 
     USER_SELECTED = "USER_SELECTED_OBJECTIVE"
+    REQUESTED_OBJECTIVE_UNAVAILABLE = "REQUESTED_OBJECTIVE_UNAVAILABLE"
     PROFILE_DEFAULT = "PROFILE_DEFAULT_OBJECTIVE"
     DEFAULT_UNAVAILABLE = "DEFAULT_OBJECTIVE_UNAVAILABLE"
     FEASIBLE_UNRANKED = "FEASIBLE_WITHOUT_RANKING"
@@ -57,7 +58,10 @@ def choose_recommended_build(
 
     Rules:
     1. If only an unranked feasible result exists, return it without assigning an objective.
-    2. If the user explicitly requested an objective, select it. If unavailable, raise ValueError.
+    2. If the user explicitly requested an objective, select it when available.
+       If the requested objective could not be ranked but other ranked builds exist,
+       fall back deterministically (profile default -> FALLBACK_OBJECTIVE_ORDER)
+       and mark reason_code as REQUESTED_OBJECTIVE_UNAVAILABLE for explicit disclosure.
     3. Otherwise, look up the profile's configured default objective.
     4. If the default objective is not feasible in the result, fall back deterministically in order:
        FALLBACK_OBJECTIVE_ORDER (BALANCED -> PERFORMANCE -> UPGRADE_FRIENDLY).
@@ -72,15 +76,31 @@ def choose_recommended_build(
         )
     if requested_objective is not None:
         build = result.builds.get(requested_objective)
-        if build is None:
-            raise ValueError(
-                f"No feasible build for requested objective '{requested_objective.value}'"
+        if build is not None:
+            return RecommendationDecision(
+                objective=requested_objective,
+                build=build,
+                reason_code=RecommendationReason.USER_SELECTED,
+                policy_version=RECOMMENDATION_POLICY_VERSION,
             )
-        return RecommendationDecision(
-            objective=requested_objective,
-            build=build,
-            reason_code=RecommendationReason.USER_SELECTED,
-            policy_version=RECOMMENDATION_POLICY_VERSION,
+        default_objective = DEFAULT_OBJECTIVE_BY_PROFILE.get(result.use_case)
+        fallback_order: list[BuildObjective] = []
+        if default_objective is not None:
+            fallback_order.append(default_objective)
+        for candidate_objective in FALLBACK_OBJECTIVE_ORDER:
+            if candidate_objective not in fallback_order:
+                fallback_order.append(candidate_objective)
+        for candidate_objective in fallback_order:
+            candidate = result.builds.get(candidate_objective)
+            if candidate is not None:
+                return RecommendationDecision(
+                    objective=candidate_objective,
+                    build=candidate,
+                    reason_code=RecommendationReason.REQUESTED_OBJECTIVE_UNAVAILABLE,
+                    policy_version=RECOMMENDATION_POLICY_VERSION,
+                )
+        raise ValueError(
+            f"No feasible build for requested objective '{requested_objective.value}'"
         )
 
     default_objective = DEFAULT_OBJECTIVE_BY_PROFILE.get(result.use_case)

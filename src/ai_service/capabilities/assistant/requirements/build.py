@@ -9,6 +9,9 @@ from ai_service.capabilities.assistant.conversation_core import Digest
 from ai_service.capabilities.assistant.provenance import CatalogRowV1, canonical_hash
 from ai_service.capabilities.assistant.public_contracts import PublicClarificationV1
 from ai_service.capabilities.assistant.stateful_contracts import Contract
+from ai_service.capabilities.pc_builder.application.recommendation_policy import (
+    RecommendationReason,
+)
 from ai_service.capabilities.pc_builder.application.service import (
     PCBuildApplicationService,
 )
@@ -53,6 +56,9 @@ class BuildReceipt(Contract):
     outcome: Literal["BUILT", "INFEASIBLE", "CLARIFICATION", "UNSUPPORTED", "CONFLICT"]
     build: SelectedBuild | None = None
     observed_use_case: UseCaseProfile | None = None
+    recommendation_reason: RecommendationReason | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     search_trace: OptimizerSearchTrace | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -88,7 +94,11 @@ def optimize_requirements(
         return BuildReceipt(compilation=compiled, outcome=outcome)
     policy_hash = canonical_hash(service.configuration_snapshot())
     try:
-        result = service.build_pc(normalized.constraints, normalized.candidates)
+        result = service.build_pc(
+            normalized.constraints,
+            normalized.candidates,
+            normalized.requested_objective,
+        )
     except (NoFeasibleBuildError, CaseSupportMetadataError) as exc:
         return BuildReceipt(
             compilation=compiled,
@@ -102,6 +112,7 @@ def optimize_requirements(
         outcome="BUILT",
         build=result.recommendation.build,
         observed_use_case=result.optimization.use_case,
+        recommendation_reason=result.recommendation.reason_code,
         search_trace=result.optimization.search_trace,
         search_policy_hash=policy_hash,
     )
@@ -120,6 +131,7 @@ def verify_receipt(
         receipt.build,
         catalog,
         observed_use_case=receipt.observed_use_case,
+        recommendation_reason=receipt.recommendation_reason,
     )
     if not report.hard_satisfied:
         raise ValueError("Optimizer output failed canonical requirement satisfaction")
@@ -148,9 +160,32 @@ def grounded_summary(
     setup = receipt.compilation.setup
     total = receipt.build.total_price + (setup.spending if setup else 0)
     lines = [f"**Tổng chi phí linh kiện:** {total:,} VND."]
+    requested_objective = (
+        receipt.compilation.optimizer_input.requested_objective
+        if receipt.compilation.optimizer_input is not None
+        else None
+    )
     if receipt.build.ranking_status == RankingStatus.UNRANKED:
+        if requested_objective is not None:
+            lines.append(
+                f"*Lưu ý:* Chưa đủ dữ liệu để xếp hạng theo mục tiêu {requested_objective.value} hoặc khẳng định hiệu năng; cấu hình đáp ứng ngân sách và các kiểm tra tương thích đã mô hình hóa."
+            )
+        else:
+            lines.append(
+                "*Lưu ý:* Cấu hình đáp ứng ngân sách và các kiểm tra tương thích đã mô hình hóa; chưa đủ dữ liệu để xếp hạng hoặc khẳng định hiệu năng."
+            )
+    elif (
+        receipt.recommendation_reason
+        == RecommendationReason.REQUESTED_OBJECTIVE_UNAVAILABLE
+        and requested_objective is not None
+    ):
+        actual_label = (
+            receipt.build.objective.value
+            if receipt.build.objective is not None
+            else "khả dụng"
+        )
         lines.append(
-            "*Lưu ý:* Cấu hình đáp ứng ngân sách và các kiểm tra tương thích đã mô hình hóa; chưa đủ dữ liệu để xếp hạng hoặc khẳng định hiệu năng."
+            f"*Lưu ý:* Chưa đủ dữ liệu để xếp hạng theo mục tiêu {requested_objective.value}; đang hiển thị cấu hình hợp lệ đã xếp hạng theo mục tiêu {actual_label}."
         )
     if include_parts:
         for slot, part in sorted(receipt.build.parts.items()):
@@ -167,7 +202,11 @@ def grounded_summary(
             )
     mappings = {item.requirement_id: item for item in receipt.compilation.mapping}
     for result in report.results:
-        if result.strength == "SOFT" and not result.satisfied:
+        if (
+            result.strength == "SOFT"
+            and not result.satisfied
+            and result.reason != "OBJECTIVE_NOT_RANKED"
+        ):
             mapping = mappings[result.requirement_id]
             lines.append(
                 f"- *Ưu tiên chưa đáp ứng: {mapping.subject} ({mapping.predicate}); chưa thỏa hoặc thiếu dữ liệu.*"

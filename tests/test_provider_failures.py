@@ -4,7 +4,12 @@ from google.genai.errors import APIError
 from openai import APIStatusError
 
 from ai_service.capabilities.assistant.recovery_policy import RetryFailure
-from ai_service.infrastructure.providers.failures import provider_failure
+from ai_service.infrastructure.execution.supervisor import ExecutionFailed
+from ai_service.infrastructure.providers.failures import (
+    invoke_provider,
+    provider_error_details,
+    provider_failure,
+)
 
 
 @pytest.mark.parametrize(
@@ -94,3 +99,98 @@ def test_langchain_gemini_wrappers_preserve_status_classification(code, expected
         }[code]("fixture")
         wrapped.__cause__ = APIError(code, payload)
     assert provider_failure(wrapped) == expected
+
+
+def test_provider_error_details_extracts_gemini_http_status_and_message():
+    from langchain_google_genai.chat_models import GoogleAPIError
+
+    payload = {
+        "error": {
+            "code": 503,
+            "status": "UNAVAILABLE",
+            "message": "This model is currently experiencing high demand.",
+        }
+    }
+    wrapped = GoogleAPIError(503, payload)
+    details = provider_error_details(wrapped)
+    assert details["error_type"] == "GoogleAPIError"
+    assert details["status_code"] == 503
+    assert details["upstream_status"] == "UNAVAILABLE"
+    assert "high demand" in details["message"]
+
+
+@pytest.mark.asyncio
+async def test_invoke_provider_retries_transient_503_and_logs_status(caplog):
+    from langchain_google_genai.chat_models import GoogleAPIError
+
+    attempts = 0
+    sleeps: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    async def flaky_call() -> str:
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            raise GoogleAPIError(
+                503,
+                {
+                    "error": {
+                        "code": 503,
+                        "status": "UNAVAILABLE",
+                        "message": "high demand",
+                    }
+                },
+            )
+        return "ok"
+
+    with caplog.at_level("WARNING"):
+        result = await invoke_provider(
+            flaky_call, max_retries=2, base_delay_seconds=0.5, sleep=fake_sleep
+        )
+    assert result == "ok"
+    assert attempts == 3
+    assert len(sleeps) == 2
+    assert any(
+        "provider.call_retrying" in rec.message and "status_code=503" in rec.message
+        for rec in caplog.records
+    )
+
+
+@pytest.mark.asyncio
+async def test_invoke_provider_does_not_retry_after_partial_stream_or_on_timeout(caplog):
+    from langchain_google_genai.chat_models import GoogleAPIError
+
+    attempts = 0
+
+    async def fail_503() -> str:
+        nonlocal attempts
+        attempts += 1
+        raise GoogleAPIError(
+            503,
+            {"error": {"code": 503, "status": "UNAVAILABLE", "message": "mid-stream"}},
+        )
+
+    with caplog.at_level("WARNING"), pytest.raises(ExecutionFailed) as exc_info:
+        await invoke_provider(
+            fail_503, max_retries=2, base_delay_seconds=0.0, can_retry=lambda: False
+        )
+    assert exc_info.value.failure == RetryFailure.UPSTREAM_SERVER_ERROR
+    assert attempts == 1
+    assert any(
+        "provider.call_failed" in rec.message and "status_code=503" in rec.message
+        for rec in caplog.records
+    )
+
+    timeout_attempts = 0
+
+    async def fail_timeout() -> str:
+        nonlocal timeout_attempts
+        timeout_attempts += 1
+        raise httpx.ReadTimeout("60s timeout")
+
+    with pytest.raises(ExecutionFailed) as timeout_exc:
+        await invoke_provider(fail_timeout, max_retries=2, base_delay_seconds=0.0)
+    assert timeout_exc.value.failure == RetryFailure.UPSTREAM_TIMEOUT
+    assert timeout_attempts == 1

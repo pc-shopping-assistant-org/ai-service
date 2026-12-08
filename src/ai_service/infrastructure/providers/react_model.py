@@ -445,6 +445,7 @@ def parse_flexible_response(
     provider_name: str = "openai",
     context: ToolContext | None = None,
     transcript: list[ToolRecord] | None = None,
+    rejection_out: list[str] | None = None,
 ) -> FlexibleDecision | None:
     """Reject malformed native protocol; plain text never asserts task completion."""
     if response.invalid_tool_calls or len(response.tool_calls) > MAX_NATIVE_TOOL_CALLS:
@@ -476,6 +477,17 @@ def parse_flexible_response(
             and kind not in repair.allowed_next_actions
             and decision.action.kind not in repair.allowed_next_actions
         ):
+            if rejection_out is not None:
+                allowed_names = ", ".join(
+                    a.value if hasattr(a, "value") else str(a)
+                    for a in repair.allowed_next_actions
+                )
+                action_name = str(decision.action.kind)
+                rejection_out.append(
+                    f"Action {action_name} is not allowed; expected one of: {allowed_names}"[
+                        :240
+                    ]
+                )
             return None
         return decision
     except (ValidationError, ValueError, KeyError, TypeError) as error:
@@ -484,11 +496,22 @@ def parse_flexible_response(
             if isinstance(error, ValidationError)
             else []
         )
+        call_names = [call.name for call in calls] if "calls" in locals() else []
+        reason = str(error)[:160]
+        if rejection_out is not None:
+            hint = (
+                " (copy exact words from the latest user message, never from saved_build)"
+                if "Source quote not found" in reason
+                else ""
+            )
+            prefix = f"{','.join(call_names)}: " if call_names else ""
+            rejection_out.append(f"{prefix}{reason}{hint}"[:240])
         logger.warning(
-            "model.response_rejected error_type=%s fields=%s reason=%s",
+            "model.response_rejected calls=%s error_type=%s fields=%s reason=%s",
+            call_names,
             type(error).__name__,
             locations,
-            str(error)[:160],
+            reason,
         )
         return None
 
@@ -507,6 +530,7 @@ class NativeFlexibleModel:
         self.limits = limits or ReactLimits()
         self._model: ToolCallingModel | None = None
         self.text_sink = text_sink
+        self.last_rejection_reason: str | None = None
 
     async def decide(
         self,
@@ -516,6 +540,7 @@ class NativeFlexibleModel:
         repair: RepairFeedback | None,
         context: ToolContext | None = None,
     ) -> FlexibleDecision | None:
+        self.last_rejection_reason = None
         messages, schemas = build_react_request(
             message,
             transcript,
@@ -532,17 +557,35 @@ class NativeFlexibleModel:
             if self.provider.name in {"openai", "qwen"}
             else {}
         )
-        if repair and repair.allowed_next_actions == [ActionKind.FINAL_ANSWER]:
-            options["tool_choice"] = ControlName.SUBMIT_RESULT.value
+        if repair and ActionKind.RESPOND not in repair.allowed_next_actions and schemas:
+            schema_names = {schema["name"] for schema in schemas}
+            if (
+                repair.allowed_next_actions == [ActionKind.FINAL_ANSWER]
+                and ControlName.SUBMIT_RESULT.value in schema_names
+            ):
+                options["tool_choice"] = ControlName.SUBMIT_RESULT.value
+            else:
+                options["tool_choice"] = "required"
         bound = self._model.bind_tools(schemas, **options) if schemas else self._model
+        emitted_public_text = False
+        sink = self.text_sink
+
+        async def _tracked_sink(text: str, replace: bool) -> None:
+            nonlocal emitted_public_text
+            assert sink is not None
+            emitted_public_text = True
+            await sink(text, replace)
+
         response = await invoke_provider(
             lambda: (
-                stream_public_text(bound, messages, self.text_sink)
-                if self.text_sink is not None and isinstance(bound, StreamingModel)
+                stream_public_text(bound, messages, _tracked_sink)
+                if sink is not None and isinstance(bound, StreamingModel)
                 else bound.ainvoke(messages)
-            )
+            ),
+            can_retry=lambda: not emitted_public_text,
         )
-        return parse_flexible_response(
+        rejections: list[str] = []
+        decision = parse_flexible_response(
             response,
             allowed,
             repair,
@@ -550,4 +593,8 @@ class NativeFlexibleModel:
             provider_name=self.provider.name,
             context=context,
             transcript=transcript,
+            rejection_out=rejections,
         )
+        if decision is None and rejections:
+            self.last_rejection_reason = rejections[0]
+        return decision

@@ -11,6 +11,7 @@ from pydantic import ConfigDict, Field, JsonValue, ValidationError, model_valida
 
 from ai_service.capabilities.assistant.conversation_core import Digest
 from ai_service.capabilities.assistant.provenance import CatalogRowV1, canonical_hash
+from ai_service.capabilities.assistant.public_contracts import PublicBuildV1
 from ai_service.capabilities.assistant.react.actions import (
     ProposeRequirementsAction,
     decode_flexible_decision,
@@ -60,6 +61,7 @@ def admit_source_draft(
     run_id: UUID,
     message: str,
     catalog: list[CatalogRowV1],
+    saved_build: PublicBuildV1 | None = None,
 ) -> UserRequirementReceipt | None:
     if proposed.source_text is not None:
         return None
@@ -76,6 +78,7 @@ def admit_source_draft(
         message=message,
         state=state,
         catalog=catalog,
+        saved_build=saved_build,
     )
     return receipt if resolution.patch is not None else None
 
@@ -166,6 +169,7 @@ def apply_user_receipt(
     run_id: UUID,
     message: str,
     catalog: list[CatalogRowV1],
+    saved_build: PublicBuildV1 | None = None,
 ) -> CanonicalRequirementState:
     state = CanonicalRequirementState.model_validate(state.model_dump())
     receipt = UserRequirementReceipt.model_validate(receipt.model_dump())
@@ -187,6 +191,7 @@ def apply_user_receipt(
         message=message,
         state=state,
         catalog=catalog,
+        saved_build=saved_build,
     )
     if resolution.patch is None:
         raise ValueError("User admission requires a completely resolved draft")

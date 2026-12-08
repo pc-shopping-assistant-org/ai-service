@@ -40,7 +40,7 @@ Root package: src/ai_service/.
 | V2 graph | infrastructure/graph/flexible.py |
 | Managed runtime wiring | infrastructure/stateful.py, infrastructure/execution/build_runtime.py |
 | Structured logs / run traces | infrastructure/observability.py |
-| Offline dataset/export/evaluation | training/; repository data in training/pilot-v1/ |
+| Offline dataset/export/evaluation | `training/` (top-level package outside `src/`); repository data in `training/pilot-v1/` |
 | Qwen model-call adapter | infrastructure/providers/qwen.py; vLLM runs separately |
 
 Local log store: `docker compose -f ../backend/docker-compose.yml up -d lgtm`.
@@ -54,7 +54,7 @@ Training plan/pilot (not a trained model): [guide](../docs/04-ai/training-plan.m
 and [scenario index](training/pilot-v1/SCENARIOS.md). Validate offline without GPU:
 
 ```bash
-uv run python -m ai_service.training training/pilot-v1
+uv run python -m training training/pilot-v1
 ```
 
 All pilot labels are DRAFT; validation is not human approval or proof of model quality.
@@ -66,8 +66,8 @@ Model weights/GPU packages are not loaded in the FastAPI process.
 ```bash
 uv run pytest -q
 uv run pytest -q integration_tests
-uv run ruff check src tests integration_tests migrations
-uv run mypy src
+uv run ruff check src training tests integration_tests migrations
+uv run mypy src training
 uv lock --check
 ```
 

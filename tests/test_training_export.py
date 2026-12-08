@@ -7,8 +7,8 @@ from test_training_dataset import dataset, sample
 
 from ai_service.capabilities.assistant.react.tools import allowed_tools
 from ai_service.infrastructure.providers.react_model import NativeFlexibleModel
-from ai_service.training.dataset import load_dataset
-from ai_service.training.export import build_example, export_dataset
+from training.dataset import load_dataset
+from training.export import build_example, export_dataset
 
 PILOT = Path(__file__).parents[1] / "training" / "pilot-v1"
 
@@ -121,7 +121,7 @@ async def test_tool_batch_export_matches_native_agent_protocol(tmp_path):
     from langchain_core.messages import convert_to_messages
     from test_react_tools import context
 
-    from ai_service.training.dataset import validate_label
+    from training.dataset import validate_label
 
     row = sample()
     call = row["target"]["action"]["call"]

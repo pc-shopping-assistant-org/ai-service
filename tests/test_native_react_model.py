@@ -212,3 +212,66 @@ async def test_gemini_signature_survives_canonical_tool_record_serialization():
     assert provider.model.messages[2].additional_kwargs[signature_key] == {
         "search": "c2lnbmF0dXJl"
     }
+
+
+def test_model_contracts_normalize_empty_optional_fields():
+    from ai_service.capabilities.assistant.react.model_contracts import (
+        EvidenceResultInput,
+        RequirementInput,
+    )
+
+    ev = EvidenceResultInput.model_validate(
+        {"build_ref": "", "explanation": "   ", "text": "ok", "refs": []}
+    )
+    assert ev.build_ref is None
+    assert ev.explanation is None
+
+    req = RequirementInput.model_validate(
+        {
+            "subject": "SETUP",
+            "predicate": "budget",
+            "operation": "CLEAR",
+            "target_id": "",
+            "value": None,
+            "unit": "VND",
+            "quote": "bỏ ngân sách",
+        }
+    )
+    quoted = req.quoted()
+    assert quoted.target_id is None
+    assert quoted.value is None
+
+    req_empty_unit = RequirementInput.model_validate(
+        {
+            "subject": "WORKLOAD",
+            "predicate": "game",
+            "value": "Valorant",
+            "unit": "",
+            "quote": "chơi Valorant",
+        }
+    )
+    assert req_empty_unit.unit is None
+    assert req_empty_unit.quoted().value.text == "Valorant"
+
+
+@pytest.mark.asyncio
+async def test_native_model_forces_required_tool_choice_when_respond_disallowed():
+    from ai_service.capabilities.assistant.react.actions import (
+        ActionKind,
+        RepairFeedback,
+    )
+
+    provider = Provider(AIMessage(content="plain text"))
+    adapter = NativeFlexibleModel(provider)
+    repair = RepairFeedback(
+        code="TASK_INCOMPLETE",
+        allowed_next_actions=[ActionKind.CALL_TOOL, ActionKind.PROPOSE_REQUIREMENTS],
+    )
+    decision = await adapter.decide(
+        "GPU nào tốt", [], (ToolName.SEARCH_CATALOG,), repair
+    )
+    assert decision is None
+    assert provider.model.options["tool_choice"] == "required"
+    assert adapter.last_rejection_reason is not None
+    assert "RESPOND" in adapter.last_rejection_reason
+

@@ -5,10 +5,15 @@ from enum import StrEnum
 from ai_service.application.ports.web_search import WebPageReadStatus
 from ai_service.capabilities.assistant.requirements.contracts import QuantityValue
 from ai_service.capabilities.assistant.requirements.diagnostics import CompilationReason
+from ai_service.capabilities.assistant.requirements.resolver import RequirementDraft
 from ai_service.capabilities.assistant.requirements.units import (
     UnresolvedQuantityValue,
     is_standalone_money_amount,
     unresolved_amount,
+)
+from ai_service.capabilities.assistant.source_quotes import (
+    QuotedRequirementDraft,
+    quote_span,
 )
 from ai_service.capabilities.assistant.stateful_contracts import Contract
 from ai_service.capabilities.pc_builder.schemas import UseCaseProfile
@@ -76,8 +81,18 @@ CONTROL_DESCRIPTIONS = {
         'Budget: subject="SETUP", predicate="budget", target="GOAL", operator="LTE", numeric value in VND. '
         'Workload: subject="WORKLOAD", predicate="use_case", target="GOAL", operator="EQ", value one of '
         + ", ".join(profile.value for profile in UseCaseProfile)
-        + '; never guess a profile. RAM/storage: subject="RAM"/"STORAGE", predicate="capacity", numeric value with GB/TB; '
-        'SSD/HDD: subject="STORAGE", predicate="media", text value. Capacity is HARD; preferences SOFT. Exact identity text resolves through catalog. '
+        + "; never guess a profile. "
+        'Optimization priority (only when user explicitly states one; never guess): subject="SETUP", '
+        'predicate="objective", target="GOAL", operator="EQ", value one of PERFORMANCE, BALANCED, UPGRADE_FRIENDLY. '
+        'RAM/storage: subject="RAM"/"STORAGE", predicate="capacity", numeric value with GB/TB; '
+        'SSD/HDD: subject="STORAGE", predicate="media", text value; '
+        'PSU wattage: subject="PSU", predicate="wattage", unit="W"; GPU VRAM: subject="GPU", predicate="vram_gb", unit="GB"; '
+        "also supports brand, model, socket, ram_type, form_factor, cooler_type, efficiency_rating, modular, chipset, wifi, color, interface. "
+        'Use operator="NEQ" to exclude/avoid a brand, model, spec, or use predicate="identity", operator="NEQ", value="CURRENT" '
+        "to swap/exclude the current part of that slot in saved_build. "
+        "To modify, swap, upgrade, exclude, or add constraints to an existing saved_build, ALWAYS call propose_requirements first; "
+        "search_catalog only inspects products and never updates saved_build. "
+        "Capacity/hard constraints are HARD; preferences SOFT. Exact identity text resolves through catalog. "
         "Owned uses RESOURCE; paid pins use identity requirements. "
         "If subject/predicate already exists, SET/CLEAR must copy its target_id from context; do not add a second budget. "
         "source_text is only your own suggestion (requires consent)."
@@ -120,6 +135,66 @@ def allowed_controls(
     return tuple(controls)
 
 
+def _quote_exists_in(text: str, quote: str) -> bool:
+    try:
+        quote_span(text, quote, allow_repeated=True)
+    except ValueError:
+        return False
+    return True
+
+
+def _bind_proposal_draft(
+    quoted_draft: QuotedRequirementDraft,
+    message: str,
+    source_text: str | None,
+    context: ToolContext | None,
+) -> tuple[RequirementDraft, str | None]:
+    if source_text is not None:
+        return quoted_draft.bind(source_text, allow_repeated=True), source_text
+    try:
+        return quoted_draft.bind(message, allow_repeated=True), None
+    except ValueError as exc:
+        if (
+            str(exc) != "Source quote not found"
+            or context is None
+            or not context.history
+        ):
+            raise
+        remaining_missing: list[str] = []
+        for item in quoted_draft.items:
+            try:
+                quote_span(message, item.quote, allow_repeated=True)
+            except ValueError as item_exc:
+                if str(item_exc) == "Source quote not found":
+                    remaining_missing.append(item.quote)
+        if not remaining_missing:
+            raise
+        matched_reversed: list[str] = []
+        unresolved = list(remaining_missing)
+        for turn in reversed(context.history):
+            prior_text = turn.user_text.strip()
+            if (
+                not prior_text
+                or prior_text == message.strip()
+                or prior_text in matched_reversed
+            ):
+                continue
+            still_unresolved = [
+                quote for quote in unresolved if not _quote_exists_in(prior_text, quote)
+            ]
+            if len(still_unresolved) < len(unresolved):
+                matched_reversed.append(prior_text)
+                unresolved = still_unresolved
+                if not unresolved:
+                    break
+        if unresolved or not matched_reversed:
+            raise
+        combined = "\n".join([*reversed(matched_reversed), message])
+        if len(combined) > 4000:
+            raise
+        return quoted_draft.bind(combined, allow_repeated=True), combined
+
+
 def normalize_control(
     call: ToolCall,
     records: list[ToolRecord],
@@ -129,61 +204,55 @@ def normalize_control(
     name = ControlName(call.name)
     if name == ControlName.PROPOSE_REQUIREMENTS:
         quoted = RequirementProposalInput.model_validate(call.arguments)
-        source_text = quoted.source_text or message
-        draft = quoted.quoted().bind(source_text)
+        draft, bound_source_text = _bind_proposal_draft(
+            quoted.quoted(), message, quoted.source_text, context
+        )
+        effective_source = bound_source_text or message
         # If the model guessed a unit on a unitless quote (e.g. "RAM 32" -> 32 GB),
         # keep it unresolved so the user gets an interactive unit prompt instead of
         # a QUANTITY_EVIDENCE_MISMATCH failure.
         for item in draft.items:
             if (
                 isinstance(item.value, QuantityValue)
-                and unresolved_amount(source_text[item.start : item.end])
+                and unresolved_amount(effective_source[item.start : item.end])
                 == item.value.amount
             ):
                 item.value = UnresolvedQuantityValue(amount=item.value.amount)
+        # Spending caps with bare money quotes (e.g. "28 triệu") default to upper-bound
+        # LTE even when the model leaves the default EQ operator, while explicit exact-amount
+        # quotes (e.g. "Đúng 30 triệu") stay EQ untouched.
+        for item in draft.items:
+            item_quote = effective_source[item.start : item.end]
+            if (
+                item.subject == "SETUP"
+                and item.operation == "SET"
+                and item.operator == "EQ"
+                and item.predicate in PENDING_SPENDING_CAPS
+                and is_standalone_money_amount(item_quote)
+            ):
+                item.operator = "LTE"
         # Existing IDs are globally unique; their trusted collection determines
         # scope, even when the provider repeats the default REQUIREMENT target.
         if context is not None:
-            standalone_money = (
-                quoted.source_text is None and is_standalone_money_amount(message)
-            )
-            # A bare amount answers either the server's pending spending-cap question
-            # or a plain-text budget question when no budget has been admitted yet.
-            pending_cap = (
-                set(context.pending.missing_fields)
-                if context.pending and standalone_money
-                else set()
-            )
-            has_budget = any(
-                row.subject == "SETUP" and row.predicate == "budget"
-                for row in (
-                    *context.requirements.goals.values(),
-                    *context.requirements.requirements.values(),
-                )
-            )
             for item in draft.items:
-                if (
-                    item.subject == "SETUP"
-                    and item.operation == "SET"
-                    and item.operator == "EQ"
-                    and (
-                        PENDING_SPENDING_CAPS.get(item.predicate) in pending_cap
-                        or (
-                            standalone_money
-                            and context.pending is None
-                            and item.predicate == "budget"
-                            and not has_budget
-                        )
-                    )
-                ):
-                    item.operator = "LTE"
                 if item.target_id in context.requirements.goals:
                     item.target = "GOAL"
                 elif item.target_id in context.requirements.requirements:
                     item.target = "REQUIREMENT"
+                elif (
+                    item.operation == "SET"
+                    and item.target_id is not None
+                    and item.target_id not in context.requirements.available_resources
+                    and context.saved_build is not None
+                    and any(
+                        part.variant_id == item.target_id
+                        for part in context.saved_build.snapshot.parts
+                    )
+                ):
+                    item.target_id = None
         action = ProposeRequirementsAction(
             draft=draft,
-            source_text=quoted.source_text,
+            source_text=bound_source_text,
         )
         return FlexibleDecision(action=action, control_call=call)
     if name == ControlName.ASK_CLARIFICATION:

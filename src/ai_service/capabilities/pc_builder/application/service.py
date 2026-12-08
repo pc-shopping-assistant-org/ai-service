@@ -106,6 +106,7 @@ class PCBuildApplicationService:
         optimization = self._optimizer.optimize(
             constraints=constraints,
             catalog=catalog,
+            requested_objective=requested_objective,
         )
 
         recommendation = choose_recommended_build(

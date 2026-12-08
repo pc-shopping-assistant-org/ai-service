@@ -390,6 +390,7 @@ def prepare_waiting_publication(
         message=text,
         state=state,
         catalog=context.catalog,
+        saved_build=context.saved_build.snapshot if context.saved_build else None,
     )
     if resolution.patch is None:
         expected = PendingResolution(

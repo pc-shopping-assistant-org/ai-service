@@ -46,6 +46,10 @@ from ai_service.capabilities.assistant.react.phases import ReActPhase
 from ai_service.capabilities.assistant.react.proposal_resolution import (
     resolve_requirement_proposal,
 )
+from ai_service.capabilities.assistant.react.submissions import (
+    is_negative_completed_result,
+    is_unavailable_tool_result,
+)
 from ai_service.capabilities.assistant.react.tools import (
     ToolDispatcher,
     allowed_tools,
@@ -75,6 +79,81 @@ from ai_service.infrastructure.graph.tool_batches import execute_tool_batch
 
 _CORE_BUILD_SUBJECTS = frozenset({"SETUP", "WORKLOAD"})
 logger = logging.getLogger(__name__)
+
+_FINAL_ANSWER_REPAIR_MAP: dict[str, tuple[str, list[str]]] = {
+    "Web excerpt must match selected source content": (
+        "MISSING_EVIDENCE",
+        ["submit_result.quotes_must_be_verbatim"],
+    ),
+    "Research answer requires selected source excerpts or typed facts": (
+        "MISSING_EVIDENCE",
+        ["submit_result.quotes"],
+    ),
+    "Web answer requires source excerpts": (
+        "MISSING_EVIDENCE",
+        ["submit_result.quotes"],
+    ),
+    "Product review requires source excerpts": (
+        "MISSING_EVIDENCE",
+        ["submit_result.quotes"],
+    ),
+    "Product review requires read web page evidence": (
+        "MISSING_EVIDENCE",
+        ["submit_result.refs", "submit_result.quotes"],
+    ),
+    "Server owns web citation links": (
+        "INVALID_ACTION",
+        ["remove_urls_from_text"],
+    ),
+    "Unknown or duplicate evidence reference": (
+        "MISSING_EVIDENCE",
+        ["submit_result.refs"],
+    ),
+    "Explanation must cite selected canonical evidence": (
+        "MISSING_EVIDENCE",
+        ["submit_result.refs"],
+    ),
+    "Answer completion requires typed evidence": (
+        "MISSING_EVIDENCE",
+        ["submit_result.refs"],
+    ),
+    "Unknown build evidence reference": (
+        "MISSING_EVIDENCE",
+        ["submit_result.build_ref"],
+    ),
+    "Built answer requires an optimizer build reference": (
+        "MISSING_EVIDENCE",
+        ["submit_result.build_ref"],
+    ),
+    "Build completion requires a verified optimizer outcome": (
+        "MISSING_EVIDENCE",
+        ["submit_result.build_ref"],
+    ),
+    "Comparison completion requires all requested canonical products": (
+        "TASK_INCOMPLETE",
+        ["submit_result.refs"],
+    ),
+    "Answer must cover the selected canonical products": (
+        "TASK_INCOMPLETE",
+        ["submit_result.refs"],
+    ),
+    "Web answer candidate must provide synthesized text": (
+        "TASK_INCOMPLETE",
+        ["submit_result.explanation"],
+    ),
+    "Unknown/conflicting fact requires unresolved insufficient evidence": (
+        "MISSING_EVIDENCE",
+        ["submit_result.calls"],
+    ),
+    "No-solution receipt requires scoped search validation": (
+        "SEARCH_PROOF_REQUIRED",
+        ["supporting_tool_call_ids", "search_evidence"],
+    ),
+}
+
+
+def _final_answer_repair(reason: str) -> tuple[str, list[str]]:
+    return _FINAL_ANSWER_REPAIR_MAP.get(reason, ("TASK_INCOMPLETE", []))
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,10 +301,30 @@ def build_loop_nodes(
         )
         merged = state | loaded if loaded else state
         ctx = runtime.current(merged) if loaded else ctx
-        if not should_build or not (
-            ctx.catalog_ready
-            and compile_requirements(ctx.requirements, ctx.catalog).ready
-        ):
+        compilation = (
+            compile_requirements(ctx.requirements, ctx.catalog)
+            if should_build and ctx.catalog_ready
+            else None
+        )
+        if not should_build or compilation is None or not compilation.ready:
+            if ctx.requirements != runtime.trusted.requirements:
+                preflight = (
+                    compilation
+                    if compilation is not None
+                    else compile_requirements(ctx.requirements, ctx.catalog)
+                )
+                blocked = [
+                    f"{m.subject}.{m.predicate}:{m.status.value}:{m.reason.value}"
+                    for m in preflight.mapping
+                    if m.status != "APPLIED"
+                ]
+                logger.warning(
+                    "[%s] prepare_agent.build_skipped should_build=%s catalog_ready=%s blocked=%s",
+                    str(ctx.run_id)[:8],
+                    should_build,
+                    ctx.catalog_ready,
+                    blocked,
+                )
             if (
                 can_clarify
                 and (
@@ -306,13 +405,34 @@ def build_loop_nodes(
             if state.get("repair_feedback")
             else None
         )
-        # Proactively stop exposing tools once the tool call budget is exhausted so
-        # models synthesize from existing evidence instead of crashing with REACT_TOOL_LIMIT.
-        exposed = (
-            ()
-            if state.get("tool_calls", 0) >= runtime.limits.max_tool_calls
-            else allowed_tools(ctx, transcript)
+        # Proactively stop exposing tools once the tool call budget is exhausted, or
+        # lock post-build synthesis to build inspection on pure-build turns so the
+        # model grounds its prose on the rendered Build Card instead of shopping
+        # for an unrelated PC or overflowing max_tool_calls.
+        tasks_for_turn = runtime.registered_tasks(state)
+        build_only_tasks = bool(tasks_for_turn) and all(
+            task.kind == "BUILD" for task in tasks_for_turn
         )
+        has_completed_build = any(
+            entry.call.name == ToolName.BUILD_PC
+            and entry.origin_run_id == ctx.run_id
+            and entry.result is not None
+            and entry.result.status == "COMPLETED"
+            and entry.result.constraints_revision == ctx.requirements.revision
+            and isinstance(entry.result.result, BuildResult)
+            and entry.result.result.receipt.outcome == "BUILT"
+            for entry in entries
+        )
+        if state.get("tool_calls", 0) >= runtime.limits.max_tool_calls:
+            exposed: tuple[ToolName, ...] = ()
+        elif has_completed_build and (not tasks_for_turn or build_only_tasks):
+            exposed = (
+                (ToolName.RESEARCH_PC_BUILD,)
+                if ToolName.RESEARCH_PC_BUILD in allowed_tools(ctx, transcript)
+                else ()
+            )
+        else:
+            exposed = allowed_tools(ctx, transcript)
         payload: dict[str, JsonValue] = {
             "message": state["message"],
             "transcript": [r.model_dump(mode="json") for r in transcript],
@@ -337,6 +457,9 @@ def build_loop_nodes(
                 ).model_dump(mode="json")
                 if decision
                 else None,
+                "last_rejection_reason": getattr(model, "last_rejection_reason", None)
+                if decision is None
+                else None,
                 "phase": ReActPhase.REGISTER_REQUEST.code
                 if decision and decision.registration is not None
                 else ReActPhase.DECIDED.code,
@@ -345,7 +468,21 @@ def build_loop_nodes(
 
     async def validate(state: FlexibleState) -> FlexibleState:
         if state.get("decision") is None:
-            return runtime.repair(state, "INVALID_ACTION")
+            reason = state.get("last_rejection_reason")
+            prev_feedback = (
+                RepairFeedback.model_validate(state["repair_feedback"])
+                if state.get("repair_feedback")
+                else None
+            )
+            return runtime.repair(
+                state,
+                "INVALID_ACTION",
+                [reason] if isinstance(reason, str) and reason else None,
+                next_actions=prev_feedback.allowed_next_actions
+                if prev_feedback
+                and prev_feedback.allowed_next_actions != list(ActionKind)
+                else None,
+            )
         decision = decode_flexible_decision(state["decision"])
         action = decision.action
         ctx = runtime.current(state)
@@ -360,7 +497,24 @@ def build_loop_nodes(
                 return runtime.repair(
                     state, "BAD_TOOL_ARGUMENTS", ["max_tool_calls_per_batch"]
                 )
-            if state.get("tool_calls", 0) + len(calls) > runtime.limits.max_tool_calls:
+            used_tool_calls = state.get("tool_calls", 0)
+            if used_tool_calls + len(calls) > runtime.limits.max_tool_calls:
+                has_completed_evidence = any(
+                    entry.result is not None
+                    and entry.result.status == "COMPLETED"
+                    and entry.result.evidence_refs
+                    for entry in project_current_tools(entries, ctx)
+                )
+                if (
+                    used_tool_calls < runtime.limits.max_tool_calls
+                    and has_completed_evidence
+                ):
+                    return runtime.repair(
+                        state,
+                        "BAD_TOOL_ARGUMENTS",
+                        ["tool_call_budget_exceeded"],
+                        next_actions=[ActionKind.FINAL_ANSWER, ActionKind.RESPOND],
+                    )
                 raise ValueError("REACT_TOOL_LIMIT")
             loaded: FlexibleState = {}
             if (
@@ -453,7 +607,12 @@ def build_loop_nodes(
                         ),
                         decision,
                     )
-                return runtime.repair(state, "TASK_INCOMPLETE", unresolved)
+                return runtime.repair(
+                    state,
+                    "TASK_INCOMPLETE",
+                    unresolved,
+                    next_actions=[a for a in ActionKind if a != ActionKind.RESPOND],
+                )
             try:
                 response = validate_response(
                     action,
@@ -477,6 +636,26 @@ def build_loop_nodes(
                         next_actions=[ActionKind.FINAL_ANSWER],
                     )
                 if (
+                    ctx.completion_requirements
+                    and not any(
+                        task.kind == "BUILD" for task in ctx.completion_requirements
+                    )
+                    and any(
+                        entry.result
+                        and (
+                            is_negative_completed_result(entry.result)
+                            or is_unavailable_tool_result(entry.result)
+                        )
+                        for entry in transcript
+                    )
+                ):
+                    return runtime.repair(
+                        state,
+                        "MISSING_EVIDENCE",
+                        ["submit_result.calls"],
+                        next_actions=[ActionKind.FINAL_ANSWER],
+                    )
+                if (
                     not ctx.read_only_turn
                     and ctx.execution_allowed
                     and ctx.read_catalog_allowed
@@ -496,7 +675,11 @@ def build_loop_nodes(
                     )
                     if question is not None:
                         return loaded | wait_for_build_input(merged, question, decision)
-                return runtime.repair(state, "TASK_INCOMPLETE")
+                return runtime.repair(
+                    state,
+                    "TASK_INCOMPLETE",
+                    next_actions=[a for a in ActionKind if a != ActionKind.RESPOND],
+                )
             return runtime.bounded(
                 state,
                 {
@@ -543,7 +726,12 @@ def build_loop_nodes(
         emit_activity(AgentActivityStage.VERIFYING)
         unresolved = runtime.unresolved_tasks(state)
         if unresolved:
-            return runtime.repair(state, "TASK_INCOMPLETE", unresolved)
+            return runtime.repair(
+                state,
+                "TASK_INCOMPLETE",
+                unresolved,
+                next_actions=[a for a in ActionKind if a != ActionKind.RESPOND],
+            )
         transcript = project_current_tools(entries, ctx)
         try:
             answer = validate_final_answer(
@@ -559,6 +747,7 @@ def build_loop_nodes(
                 "TASK_INCOMPLETE",
                 ["task_answers"],
                 task_indices=exc.task_indices,
+                next_actions=[a for a in ActionKind if a != ActionKind.RESPOND],
             )
         except ValueError as exc:
             logger.warning(
@@ -569,17 +758,27 @@ def build_loop_nodes(
                 action.answer.evidence_refs[:8],
                 action.supporting_tool_call_ids[:8],
             )
+            non_respond: list[ActionKind] = [
+                a for a in ActionKind if a != ActionKind.RESPOND
+            ]
             if action.outcome in {"INFEASIBLE", "SEARCH_INCOMPLETE"}:
                 return runtime.repair(
                     state,
                     "SEARCH_PROOF_REQUIRED",
                     ["supporting_tool_call_ids", "search_evidence"],
+                    next_actions=non_respond,
                 )
             if action.outcome in {"INSUFFICIENT_EVIDENCE", "DEPENDENCY_UNAVAILABLE"}:
                 return runtime.repair(
-                    state, "MISSING_EVIDENCE", ["supporting_tool_call_ids"]
+                    state,
+                    "MISSING_EVIDENCE",
+                    ["supporting_tool_call_ids"],
+                    next_actions=non_respond,
                 )
-            return runtime.repair(state, "TASK_INCOMPLETE")
+            code, missing = _final_answer_repair(str(exc))
+            return runtime.repair(
+                state, code, missing or None, next_actions=non_respond
+            )
         return runtime.bounded(
             state,
             {
@@ -645,6 +844,7 @@ def build_loop_nodes(
                     run_id=ctx.run_id,
                     message=state["message"],
                     catalog=ctx.catalog,
+                    saved_build=ctx.saved_build.snapshot if ctx.saved_build else None,
                 )
                 update.update(
                     {
@@ -670,9 +870,19 @@ def build_loop_nodes(
                         else ReActPhase.REQUIREMENTS_UNCHANGED.code,
                     }
                 )
-        except ValueError:
+        except ValueError as exc:
+            logger.warning(
+                "[%s] resolve_proposal.rejected error=%s items=%s",
+                str(ctx.run_id)[:8],
+                str(exc)[:160],
+                [
+                    f"{i.subject}.{i.predicate}:{i.operator}"
+                    for i in action.draft.items[:6]
+                ],
+            )
             return runtime.bounded(
-                state, loaded | runtime.repair(state, "INVALID_ACTION")
+                state,
+                loaded | runtime.repair(state, "INVALID_ACTION", [str(exc)[:160]]),
             )
         return runtime.bounded(
             state, loaded | runtime.acknowledge_control(state, update)

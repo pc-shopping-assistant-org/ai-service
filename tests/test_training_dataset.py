@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from test_react_tools import context
 
-from ai_service.training.dataset import validate_dataset
+from training.dataset import validate_dataset
 
 
 def sample(**updates):

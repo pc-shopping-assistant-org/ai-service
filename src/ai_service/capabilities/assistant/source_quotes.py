@@ -1,9 +1,10 @@
 """Model-facing quotes; source offsets belong to application code only."""
 
+import re
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 
 from ai_service.capabilities.assistant.react.task_amendment import TaskAmendment
 from ai_service.capabilities.assistant.react.task_resolution import TaskChoiceDraft
@@ -31,19 +32,52 @@ from ai_service.capabilities.assistant.stateful_contracts import (
 )
 
 
+def _find_quote_matches(
+    source: str, candidate: str, start: int, bound: int
+) -> list[tuple[int, int]]:
+    position = source.find(candidate, start, bound)
+    if position >= 0:
+        second = source.find(candidate, position + 1, bound)
+        if second >= 0:
+            return [(position, position + len(candidate)), (second, second + len(candidate))]
+        return [(position, position + len(candidate))]
+    tokens = candidate.strip().split()
+    if not tokens:
+        return []
+    pattern = re.compile(r"\s+".join(re.escape(token) for token in tokens), re.IGNORECASE)
+    return [(m.start(), m.end()) for m in pattern.finditer(source, start, bound)]
+
+
 def quote_span(
-    source: str, quote: str, *, start: int = 0, end: int | None = None
+    source: str,
+    quote: str,
+    *,
+    start: int = 0,
+    end: int | None = None,
+    allow_repeated: bool = False,
 ) -> dict[str, int]:
     """Bind one exact occurrence, using Python character offsets like source slicing."""
     if not quote or not quote.strip():
         raise ValueError("Empty source quote")
     bound = len(source) if end is None else end
-    position = source.find(quote, start, bound)
-    if position < 0:
+    matches = _find_quote_matches(source, quote, start, bound)
+    if not matches:
+        stripped = quote.strip().strip(".,;:!?\"'()[]`’“”")
+        if stripped and stripped != quote:
+            matches = _find_quote_matches(source, stripped, start, bound)
+    if not matches:
+        word_tokens = re.findall(r"\w+", quote, re.UNICODE)
+        if len(word_tokens) >= 2:
+            sep = r"[\s\-_/+.,:;()\"'’“”–—]+"
+            pattern = re.compile(
+                sep.join(re.escape(token) for token in word_tokens), re.IGNORECASE
+            )
+            matches = [(m.start(), m.end()) for m in pattern.finditer(source, start, bound)]
+    if not matches:
         raise ValueError("Source quote not found")
-    if source.find(quote, position + 1, bound) >= 0:
+    if not allow_repeated and len(matches) > 1:
         raise ValueError("Ambiguous source quote")
-    return {"start": position, "end": position + len(quote)}
+    return {"start": matches[0][0], "end": matches[0][1]}
 
 
 class QuotedEvidence(Contract):
@@ -52,9 +86,10 @@ class QuotedEvidence(Contract):
     def bound(
         self, source: str, *, start: int = 0, end: int | None = None
     ) -> dict[str, str | int]:
+        span = quote_span(source, self.quote, start=start, end=end)
         return {
-            "quote": self.quote,
-            **quote_span(source, self.quote, start=start, end=end),
+            "quote": source[span["start"] : span["end"]],
+            **span,
         }
 
 
@@ -73,7 +108,7 @@ class QuotedTaskBatch(Contract):
             tasks.append(
                 {
                     "kind": task.kind,
-                    "quote": task.quote,
+                    "quote": source[task_span["start"] : task_span["end"]],
                     **task_span,
                     "subjects": [
                         subject.bound(source, **task_span) for subject in task.subjects
@@ -85,10 +120,16 @@ class QuotedTaskBatch(Contract):
         return batch
 
 
+def _empty_uuid_to_none(value: object) -> object:
+    if isinstance(value, str) and value.strip().lower() in {"", "null", "none"}:
+        return None
+    return value
+
+
 class QuotedDraftItem(Contract):
     target: Literal["REQUIREMENT", "GOAL", "RESOURCE"] = "REQUIREMENT"
     operation: Literal["SET", "CLEAR"] = "SET"
-    target_id: UUID | None = None
+    target_id: Annotated[UUID | None, BeforeValidator(_empty_uuid_to_none)] = None
     subject: Subject
     predicate: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
     operator: Literal["EQ", "GTE", "LTE", "NEQ"] = "EQ"
@@ -102,10 +143,10 @@ class QuotedDraftItem(Contract):
     ) = None
     quote: str = Field(min_length=1, max_length=4000)
 
-    def bound(self, source: str) -> dict[str, object]:
+    def bound(self, source: str, *, allow_repeated: bool = False) -> dict[str, object]:
         return {
             **self.model_dump(exclude={"quote"}),
-            **quote_span(source, self.quote),
+            **quote_span(source, self.quote, allow_repeated=allow_repeated),
         }
 
 
@@ -113,9 +154,14 @@ class QuotedRequirementDraft(Contract):
     schema_version: Literal[2] = 2
     items: list[QuotedDraftItem] = Field(max_length=100)
 
-    def bind(self, source: str) -> RequirementDraft:
+    def bind(self, source: str, *, allow_repeated: bool = False) -> RequirementDraft:
         return RequirementDraft.model_validate(
-            {"items": [item.bound(source) for item in self.items]}
+            {
+                "items": [
+                    item.bound(source, allow_repeated=allow_repeated)
+                    for item in self.items
+                ]
+            }
         )
 
 

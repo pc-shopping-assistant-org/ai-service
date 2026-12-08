@@ -160,13 +160,31 @@ def test_user_explicitly_chooses_performance() -> None:
     assert decision.policy_version == RECOMMENDATION_POLICY_VERSION
 
 
-def test_user_requests_unavailable_objective_raises_value_error() -> None:
-    """If the user requests an objective that has no feasible build, raise ValueError."""
+def test_user_requests_unavailable_objective_falls_back_with_explicit_reason() -> None:
+    """When the requested objective cannot be ranked but another ranked build exists, fall back deterministically."""
     build_bal = _make_dummy_build(BuildObjective.BALANCED, 24_000_000, 88.0)
     result = _make_dummy_optimization_result(
         use_case=UseCaseProfile.GAMING_1080P,
         target_budget_vnd=28_000_000,
         builds={BuildObjective.BALANCED: build_bal},
+    )
+
+    decision = choose_recommended_build(
+        result=result,
+        requested_objective=BuildObjective.PERFORMANCE,
+    )
+    assert decision.objective == BuildObjective.BALANCED
+    assert decision.build is build_bal
+    assert decision.reason_code == RecommendationReason.REQUESTED_OBJECTIVE_UNAVAILABLE
+    assert decision.policy_version == RECOMMENDATION_POLICY_VERSION
+
+
+def test_user_requests_unavailable_objective_with_no_builds_raises_value_error() -> None:
+    """If no feasible build exists for any objective, raise ValueError."""
+    result = _make_dummy_optimization_result(
+        use_case=UseCaseProfile.GAMING_1080P,
+        target_budget_vnd=28_000_000,
+        builds={},
     )
 
     with pytest.raises(ValueError, match="No feasible build for requested objective"):
