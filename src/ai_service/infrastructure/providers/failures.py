@@ -23,10 +23,35 @@ TRANSIENT_RETRY_FAILURES = frozenset(
 DEFAULT_PROVIDER_MAX_RETRIES = 2
 DEFAULT_PROVIDER_BACKOFF_SECONDS = 1.0
 MAX_PROVIDER_ERROR_MESSAGE_CHARS = 240
+_PROVIDER_TRANSPORT_MODULE_PREFIXES = (
+    "aiohttp.",
+    "google.genai.",
+    "langchain_google_genai.",
+    "httpx.",
+    "httpcore.",
+    "openai.",
+)
+
+
+def _is_provider_transport_timeout(error: BaseException) -> bool:
+    """Distinguish aiohttp/SDK HTTP timeouts from application-level TimeoutError."""
+    if not isinstance(error, TimeoutError):
+        return False
+    tb = error.__traceback__
+    while tb is not None:
+        module_name = tb.tb_frame.f_globals.get("__name__", "")
+        if isinstance(module_name, str) and module_name.startswith(
+            _PROVIDER_TRANSPORT_MODULE_PREFIXES
+        ):
+            return True
+        tb = tb.tb_next
+    return False
 
 
 def provider_failure(error: Exception) -> RetryFailure | None:
-    if isinstance(error, httpx.TimeoutException):
+    if isinstance(error, httpx.TimeoutException) or _is_provider_transport_timeout(
+        error
+    ):
         return RetryFailure.UPSTREAM_TIMEOUT
     if isinstance(error, httpx.HTTPStatusError):
         if error.response.status_code == 429:

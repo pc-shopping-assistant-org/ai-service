@@ -194,3 +194,52 @@ async def test_invoke_provider_does_not_retry_after_partial_stream_or_on_timeout
         await invoke_provider(fail_timeout, max_retries=2, base_delay_seconds=0.0)
     assert timeout_exc.value.failure == RetryFailure.UPSTREAM_TIMEOUT
     assert timeout_attempts == 1
+
+
+@pytest.mark.asyncio
+async def test_aiohttp_client_timeout_error_is_classified_as_upstream_timeout(caplog):
+    import aiohttp
+
+    with pytest.raises(TimeoutError) as caught:
+        async with (
+            aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=0.001)
+            ) as session,
+            session.get("http://10.255.255.1"),
+        ):
+            pass
+
+    assert provider_failure(caught.value) == RetryFailure.UPSTREAM_TIMEOUT
+
+    async def fail_transport_timeout() -> str:
+        async with (
+            aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=0.001)
+            ) as session,
+            session.get("http://10.255.255.1"),
+        ):
+            pass
+        return "unreachable"
+
+    with caplog.at_level("WARNING"), pytest.raises(ExecutionFailed) as exc_info:
+        await invoke_provider(
+            fail_transport_timeout, max_retries=2, base_delay_seconds=0.0
+        )
+    assert exc_info.value.failure == RetryFailure.UPSTREAM_TIMEOUT
+    assert any(
+        "provider.call_failed" in rec.message
+        and "failure=UPSTREAM_TIMEOUT" in rec.message
+        and "error_type=TimeoutError" in rec.message
+        for rec in caplog.records
+    )
+
+
+def test_bare_application_timeout_still_is_not_classified_as_upstream_timeout():
+    async def raise_app_timeout():
+        raise TimeoutError("application timeout")
+
+    import asyncio
+
+    with pytest.raises(TimeoutError) as caught:
+        asyncio.run(raise_app_timeout())
+    assert provider_failure(caught.value) is None
