@@ -13,9 +13,11 @@ from ai_service.capabilities.assistant.react.contracts import (
     ToolRecord,
 )
 from ai_service.capabilities.assistant.react.tools import ToolDispatcher
+from ai_service.capabilities.assistant.recovery_policy import RetryFailure
 from ai_service.capabilities.pc_builder.application.service import (
     PCBuildApplicationService,
 )
+from ai_service.infrastructure.execution.supervisor import ExecutionFailed
 from ai_service.infrastructure.providers.react_model import (
     GEMINI_SIGNATURES_KEY,
     NativeFlexibleModel,
@@ -260,8 +262,10 @@ async def test_repair_restricts_action_and_network_failure_is_not_a_fake_answer(
         raise ConnectionError("Provider unavailable")
 
     provider.model.ainvoke = unavailable
-    with pytest.raises(ConnectionError):
+    # Still never a fake answer; now classified so the supervisor can retry the run.
+    with pytest.raises(ExecutionFailed) as caught:
         await NativeFlexibleModel(provider).decide("GPU", [], (), None)
+    assert caught.value.failure == RetryFailure.UPSTREAM_SERVER_ERROR
 
 
 @pytest.mark.asyncio

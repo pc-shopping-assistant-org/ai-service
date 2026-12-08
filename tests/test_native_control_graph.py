@@ -27,6 +27,10 @@ from ai_service.infrastructure.providers.react_model import (
 )
 
 
+class WorkerInterrupted(Exception):
+    """Simulated process death; deliberately not a provider failure class."""
+
+
 def test_gemini_integer_text_with_explicit_unit_is_normalized_before_domain_validation():
     wire = RequirementInput(
         subject="SETUP",
@@ -218,7 +222,7 @@ async def test_native_control_acknowledgement_precedes_later_tool_pairs(resume):
         if len(paired) == 1:
             if resume and not interrupted:
                 interrupted = True
-                raise TimeoutError("after control transition checkpoint")
+                raise WorkerInterrupted("after control transition checkpoint")
             return AIMessage(
                 content="",
                 tool_calls=[
@@ -270,7 +274,7 @@ async def test_native_control_acknowledgement_precedes_later_tool_pairs(resume):
     )
     config = {"configurable": {"thread_id": str(trusted.conversation_id)}}
     if resume:
-        with pytest.raises(TimeoutError):
+        with pytest.raises(WorkerInterrupted):
             await flow.ainvoke({"message": "RAM 32GB"}, config, durability="sync")
         snapshot = await flow.aget_state(config)
         assert len(snapshot.values["control_history"]) == 1

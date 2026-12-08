@@ -37,8 +37,9 @@ def test_only_allowlisted_provider_statuses_are_retryable(provider, code, expect
     assert provider_failure(error) == expected
 
 
-def test_application_timeout_is_not_assumed_to_be_a_provider_timeout():
-    assert provider_failure(TimeoutError("application timeout")) is None
+def test_timeout_inside_a_model_call_is_a_provider_timeout():
+    # invoke_provider only wraps the model call, so a bare timeout there is upstream.
+    assert provider_failure(TimeoutError("read timed out")) == RetryFailure.UPSTREAM_TIMEOUT
 
 
 @pytest.mark.parametrize(
@@ -196,50 +197,120 @@ async def test_invoke_provider_does_not_retry_after_partial_stream_or_on_timeout
     assert timeout_attempts == 1
 
 
-@pytest.mark.asyncio
-async def test_aiohttp_client_timeout_error_is_classified_as_upstream_timeout(caplog):
-    import aiohttp
-
-    with pytest.raises(TimeoutError) as caught:
-        async with (
-            aiohttp.ClientSession(
-                timeout=aiohttp.ClientTimeout(total=0.001)
-            ) as session,
-            session.get("http://10.255.255.1"),
-        ):
-            pass
-
-    assert provider_failure(caught.value) == RetryFailure.UPSTREAM_TIMEOUT
-
-    async def fail_transport_timeout() -> str:
-        async with (
-            aiohttp.ClientSession(
-                timeout=aiohttp.ClientTimeout(total=0.001)
-            ) as session,
-            session.get("http://10.255.255.1"),
-        ):
-            pass
-        return "unreachable"
-
-    with caplog.at_level("WARNING"), pytest.raises(ExecutionFailed) as exc_info:
-        await invoke_provider(
-            fail_transport_timeout, max_retries=2, base_delay_seconds=0.0
-        )
-    assert exc_info.value.failure == RetryFailure.UPSTREAM_TIMEOUT
-    assert any(
-        "provider.call_failed" in rec.message
-        and "failure=UPSTREAM_TIMEOUT" in rec.message
-        and "error_type=TimeoutError" in rec.message
-        for rec in caplog.records
+def _http_status(code: int) -> httpx.HTTPStatusError:
+    request = httpx.Request("POST", "https://model.test/chat")
+    return httpx.HTTPStatusError(
+        "fixture", request=request, response=httpx.Response(code, request=request)
     )
 
 
-def test_bare_application_timeout_still_is_not_classified_as_upstream_timeout():
-    async def raise_app_timeout():
-        raise TimeoutError("application timeout")
-
+def _failure_table():
     import asyncio
+    import socket
+    import ssl
 
-    with pytest.raises(TimeoutError) as caught:
-        asyncio.run(raise_app_timeout())
-    assert provider_failure(caught.value) is None
+    import aiohttp
+    from google.genai import errors as genai_errors
+    from openai import APIConnectionError, InternalServerError
+
+    request = httpx.Request("POST", "https://model.test/chat")
+    server = RetryFailure.UPSTREAM_SERVER_ERROR
+    timeout = RetryFailure.UPSTREAM_TIMEOUT
+    return [
+        # Transport / connection loss -> retryable server-side class
+        ("httpx.ConnectError", httpx.ConnectError("refused"), server),
+        ("httpx.RemoteProtocolError", httpx.RemoteProtocolError("peer closed"), server),
+        ("httpx.ReadError", httpx.ReadError("reset"), server),
+        ("openai.APIConnectionError", APIConnectionError(request=request), server),
+        ("aiohttp.ServerDisconnectedError", aiohttp.ServerDisconnectedError(), server),
+        ("aiohttp.ClientPayloadError", aiohttp.ClientPayloadError("payload"), server),
+        ("aiohttp.ClientConnectionError", aiohttp.ClientConnectionError("conn"), server),
+        ("ConnectionResetError", ConnectionResetError("reset"), server),
+        ("BrokenPipeError", BrokenPipeError("pipe"), server),
+        ("ssl.SSLError", ssl.SSLError("eof"), server),
+        ("socket.gaierror", socket.gaierror("dns"), server),
+        # Timeouts
+        ("httpx.ReadTimeout", httpx.ReadTimeout("t"), timeout),
+        ("builtin TimeoutError", TimeoutError("t"), timeout),
+        ("asyncio.TimeoutError", asyncio.TimeoutError(), timeout),
+        ("aiohttp.ServerTimeoutError", aiohttp.ServerTimeoutError("t"), timeout),
+        ("genai ClientError 408", genai_errors.ClientError(408, {"error": {"message": "x"}}), timeout),
+        ("genai ServerError 504", genai_errors.ServerError(504, {"error": {"message": "x"}}), timeout),
+        # HTTP statuses
+        ("genai ServerError 503", genai_errors.ServerError(503, {"error": {"message": "x"}}), server),
+        ("openai 500", InternalServerError("x", response=httpx.Response(500, request=request), body=None), server),
+        ("httpx 502", _http_status(502), server),
+        ("genai ClientError 429", genai_errors.ClientError(429, {"error": {"message": "x"}}), RetryFailure.UPSTREAM_RATE_LIMIT),
+        # Wrapped causes
+        (
+            "ExceptionGroup[503]",
+            ExceptionGroup("g", [genai_errors.ServerError(503, {"error": {"message": "x"}})]),
+            server,
+        ),
+        ("RuntimeError from ConnectError", _raise_from(RuntimeError("wrap"), httpx.ConnectError("refused")), server),
+        # Terminal: caller bugs, auth, programming errors
+        ("genai ClientError 400", genai_errors.ClientError(400, {"error": {"message": "x"}}), None),
+        ("genai ClientError 401", genai_errors.ClientError(401, {"error": {"message": "x"}}), None),
+        ("httpx 404", _http_status(404), None),
+        ("ValueError", ValueError("bad"), None),
+        ("KeyError", KeyError("k"), None),
+        ("FileNotFoundError", FileNotFoundError("f"), None),
+    ]
+
+
+def _raise_from(outer: Exception, cause: Exception) -> Exception:
+    try:
+        raise outer from cause
+    except Exception as caught:
+        return caught
+
+
+@pytest.mark.parametrize(
+    "name,error,expected", _failure_table(), ids=[row[0] for row in _failure_table()]
+)
+def test_every_known_infra_failure_has_one_deterministic_class(name, error, expected):
+    # Add a row here whenever production shows a new infrastructure failure.
+    assert provider_failure(error) == expected, name
+
+
+@pytest.mark.asyncio
+async def test_invoke_provider_retries_connection_loss_once_then_succeeds():
+    attempts = 0
+
+    async def flaky() -> str:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise httpx.RemoteProtocolError("peer closed")
+        return "ok"
+
+    result = await invoke_provider(flaky, base_delay_seconds=0.0)
+    assert result == "ok" and attempts == 2
+
+
+@pytest.mark.asyncio
+async def test_invoke_provider_does_not_retry_rate_limit_inside_one_call():
+    attempts = 0
+
+    async def limited() -> str:
+        nonlocal attempts
+        attempts += 1
+        raise _http_status(429)
+
+    with pytest.raises(ExecutionFailed) as caught:
+        await invoke_provider(limited, base_delay_seconds=0.0)
+    assert caught.value.failure == RetryFailure.UPSTREAM_RATE_LIMIT
+    assert attempts == 1
+
+
+@pytest.mark.asyncio
+async def test_invoke_provider_logs_unclassified_errors_with_cause_chain(caplog):
+    async def bug() -> str:
+        raise ValueError("programming bug")
+
+    with caplog.at_level("WARNING"), pytest.raises(ValueError):
+        await invoke_provider(bug)
+    assert any(
+        "provider.call_unclassified" in rec.message and "ValueError" in rec.message
+        for rec in caplog.records
+    )
