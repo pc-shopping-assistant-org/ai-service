@@ -22,6 +22,7 @@ from ai_service.capabilities.pc_builder.pruning import (
     is_nvidia_gpu,
 )
 from ai_service.capabilities.pc_builder.schemas import (
+    BuildObjective,
     ConstraintSource,
     ConstraintValue,
     OwnedComponent,
@@ -119,6 +120,7 @@ SUPPORTED_PROPOSAL_PREDICATES: tuple[str, ...] = (
     "budget",
     "accessory_budget",
     "use_case",
+    "objective",
     "scope",
     "selection",
     *SUPPORTED_COMPONENT_PREDICATES,
@@ -442,6 +444,7 @@ def compile_requirements(
     mapping: list[Mapping] = []
     budget: int | None = None
     use_case: UseCaseProfile | None = None
+    objective: BuildObjective | None = None
     pinned: dict[ComponentCategory, UUID] = {}
     owned: dict[ComponentCategory, UUID] = {}
     predicates: dict[ComponentCategory, list[Requirement]] = {}
@@ -474,6 +477,32 @@ def compile_requirements(
         if r.id in setup_decisions:
             status, reason = setup_decisions[r.id]
             outcome(r, status, reason)
+        elif (
+            r.subject in ("SETUP", "WORKLOAD")
+            and r.predicate == "objective"
+            and r.operator == "EQ"
+            and isinstance(v, TextValue)
+        ):
+            try:
+                requested_obj = BuildObjective(v.text.strip().upper())
+            except ValueError:
+                outcome(
+                    r, CompilationStatus.UNSUPPORTED, CompilationReason.UNKNOWN_OBJECTIVE
+                )
+                continue
+            if objective is not None and objective != requested_obj:
+                outcome(
+                    r,
+                    CompilationStatus.CONFLICT,
+                    CompilationReason.CONFLICTING_OBJECTIVE,
+                )
+            else:
+                objective = requested_obj
+                outcome(
+                    r,
+                    CompilationStatus.APPLIED,
+                    CompilationReason.OBJECTIVE_PREFERENCE,
+                )
         elif r.strength == "SOFT":
             supported = r.subject in set(ComponentCategory) and (
                 is_supported_component_predicate(r)
@@ -778,6 +807,7 @@ def compile_requirements(
         candidates=[
             row.component for row in usable if isinstance(row.component, ComponentSpec)
         ],
+        requested_objective=objective,
         pinned_parts=pinned,
         effective_spending_vnd={
             row.variant_id: 0

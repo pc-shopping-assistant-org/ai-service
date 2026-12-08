@@ -155,6 +155,18 @@ def project_build_result(build: BuildResult) -> dict[str, Any]:
         if receipt.build
         else None,
     }
+    if receipt.outcome == "BUILT":
+        requested_objective = (
+            receipt.compilation.optimizer_input.requested_objective
+            if receipt.compilation.optimizer_input is not None
+            else None
+        )
+        if requested_objective is not None and (
+            receipt.build is None or receipt.build.objective != requested_objective
+        ):
+            projected["requested_objective"] = requested_objective.value
+            if receipt.recommendation_reason is not None:
+                projected["recommendation_reason"] = receipt.recommendation_reason.value
     if search is not None and receipt.outcome != "BUILT":
         projected["search_evidence"] = {
             "outcome": search.outcome,

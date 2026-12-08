@@ -160,13 +160,14 @@ def _score_unranked_feasible_build(
     power: PowerEstimate,
     budget: int,
     platform_policy: dict[str, float],
+    objective: BuildObjective | None = None,
 ) -> float:
     """Order UNRANKED feasible builds using only physical specs present in the catalog.
 
     Never fabricates benchmark scores or converts an UNRANKED build into RANKED.
     Purely deterministic and independent of catalog iteration order.
     """
-    weights = spec.scoring_weights[spec.default_objective]
+    weights = spec.scoring_weights[objective or spec.default_objective]
     cpu = parts.get(ComponentCategory.CPU)
     gpu = parts.get(ComponentCategory.GPU)
     ram = parts.get(ComponentCategory.RAM)
@@ -843,6 +844,8 @@ class DeterministicPCOptimizer:
         self,
         constraints: PCBuildConstraints,
         catalog: list[ComponentSpec],
+        *,
+        requested_objective: BuildObjective | None = None,
     ) -> OptimizationResult:
         """Run deterministic constrained enumeration with early feasibility pruning."""
         budget = constraints.target_budget_vnd.value
@@ -1351,6 +1354,7 @@ class DeterministicPCOptimizer:
                                             power,
                                             budget,
                                             self.platform_policy,
+                                            objective=requested_objective,
                                         )
                                         feasible_key = (-pref_sum, -unranked_utility, tie_key)
                                         if feasible_record is None or feasible_key < feasible_record[0]:

@@ -81,7 +81,10 @@ CONTROL_DESCRIPTIONS = {
         'Budget: subject="SETUP", predicate="budget", target="GOAL", operator="LTE", numeric value in VND. '
         'Workload: subject="WORKLOAD", predicate="use_case", target="GOAL", operator="EQ", value one of '
         + ", ".join(profile.value for profile in UseCaseProfile)
-        + '; never guess a profile. RAM/storage: subject="RAM"/"STORAGE", predicate="capacity", numeric value with GB/TB; '
+        + "; never guess a profile. "
+        'Optimization priority (only when user explicitly states one; never guess): subject="SETUP", '
+        'predicate="objective", target="GOAL", operator="EQ", value one of PERFORMANCE, BALANCED, UPGRADE_FRIENDLY. '
+        'RAM/storage: subject="RAM"/"STORAGE", predicate="capacity", numeric value with GB/TB; '
         'SSD/HDD: subject="STORAGE", predicate="media", text value; '
         'PSU wattage: subject="PSU", predicate="wattage", unit="W"; GPU VRAM: subject="GPU", predicate="vram_gb", unit="GB"; '
         "also supports brand, model, socket, ram_type, form_factor, cooler_type, efficiency_rating, modular, chipset, wifi, color, interface. "

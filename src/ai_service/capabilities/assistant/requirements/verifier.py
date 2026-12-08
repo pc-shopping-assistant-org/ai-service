@@ -8,6 +8,9 @@ from ai_service.application.ports.accessories import AccessorySpec, AccessoryTyp
 from ai_service.application.ports.hardware import ComponentCategory, ComponentSpec
 from ai_service.capabilities.assistant.provenance import CatalogRowV1, canonical_hash
 from ai_service.capabilities.assistant.stateful_contracts import Contract
+from ai_service.capabilities.pc_builder.application.recommendation_policy import (
+    RecommendationReason,
+)
 from ai_service.capabilities.pc_builder.optimizer import (
     SYNTHETIC_NAMESPACE,
     calculate_power_estimate,
@@ -15,7 +18,11 @@ from ai_service.capabilities.pc_builder.optimizer import (
     stable_component_id,
     synthetic_igpu_for_cpu,
 )
-from ai_service.capabilities.pc_builder.schemas import SelectedBuild, UseCaseProfile
+from ai_service.capabilities.pc_builder.schemas import (
+    RankingStatus,
+    SelectedBuild,
+    UseCaseProfile,
+)
 
 from .compiler import (
     Compilation,
@@ -46,7 +53,9 @@ class SatisfactionReport(Contract):
     @property
     def hard_satisfied(self) -> bool:
         return not self.errors and all(
-            r.satisfied for r in self.results if r.strength == "HARD"
+            r.satisfied or r.reason == "OBJECTIVE_NOT_RANKED"
+            for r in self.results
+            if r.strength == "HARD"
         )
 
 
@@ -79,6 +88,7 @@ def verify_satisfaction(
     catalog: list[CatalogRowV1],
     *,
     observed_use_case: UseCaseProfile,
+    recommendation_reason: RecommendationReason | None = None,
 ) -> SatisfactionReport:
     state = CanonicalRequirementState.model_validate(state.model_dump())
     build = TypeAdapter[SelectedBuild](SelectedBuild).validate_python(
@@ -203,6 +213,7 @@ def verify_satisfaction(
     for r in requirements:
         value = r.value
         ok = False
+        reason_text: str | None = None
         if (
             r.subject == "SETUP"
             and r.predicate == "budget"
@@ -226,6 +237,27 @@ def verify_satisfaction(
                 compilation.setup is not None
                 and compilation.setup.scope.value == value.text
             )
+        elif (
+            r.subject in ("SETUP", "WORKLOAD")
+            and r.predicate == "objective"
+            and isinstance(value, TextValue)
+        ):
+            requested_text = value.text.strip().upper()
+            if build.objective is not None and build.objective.value == requested_text:
+                ok = True
+            elif (
+                compilation.optimizer_input is not None
+                and compilation.optimizer_input.requested_objective is not None
+                and compilation.optimizer_input.requested_objective.value
+                == requested_text
+                and (
+                    build.ranking_status == RankingStatus.UNRANKED
+                    or recommendation_reason
+                    == RecommendationReason.REQUESTED_OBJECTIVE_UNAVAILABLE
+                )
+            ):
+                ok = False
+                reason_text = "OBJECTIVE_NOT_RANKED"
         elif r.subject in set(AccessoryType):
             selected_accessory = accessories.get(AccessoryType(r.subject))
             ok = (
@@ -260,7 +292,7 @@ def verify_satisfaction(
                 requirement_id=r.id,
                 satisfied=ok,
                 strength=r.strength,
-                reason="SATISFIED" if ok else "UNSATISFIED_OR_UNKNOWN",
+                reason=reason_text or ("SATISFIED" if ok else "UNSATISFIED_OR_UNKNOWN"),
             )
         )
     return report
