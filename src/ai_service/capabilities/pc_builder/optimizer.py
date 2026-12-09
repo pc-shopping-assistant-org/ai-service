@@ -1245,6 +1245,8 @@ class DeterministicPCOptimizer:
                             and r.kit_modules is not None
                             and r.kit_modules > mb.ram_slots
                         )
+                        and check_ram_ecc_compatibility(mb, r, cpu)
+                        == CompatibilityStatus.COMPATIBLE
                     ]
                     if not mb_rams:
                         if not mb.ram_type:

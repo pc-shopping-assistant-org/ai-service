@@ -18,7 +18,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from ai_service.application.ports.hardware import ComponentCategory, ComponentSpec
-from ai_service.capabilities.pc_builder.compatibility import case_supported_form_factors
+from ai_service.capabilities.pc_builder.compatibility import (
+    case_supported_form_factors,
+    is_registered_ecc_ram,
+)
 from ai_service.capabilities.pc_builder.profiles import (
     DEFAULT_ENVELOPES,
     EnvelopeRange,
@@ -339,8 +342,10 @@ def dominates(
     if better.category == ComponentCategory.CPU and not preserves_cpu_optional_capabilities(better, worse):
         return False
 
-    # RAM standard & module-count matching (more modules restricts 2-slot mainboards)
+    # RAM standard, ECC Registered/RDIMM compatibility, and module-count matching
     if _norm_str(better.ram_type) != _norm_str(worse.ram_type):
+        return False
+    if better.category == ComponentCategory.RAM and is_registered_ecc_ram(better) != is_registered_ecc_ram(worse):
         return False
     if (
         better.category == ComponentCategory.RAM

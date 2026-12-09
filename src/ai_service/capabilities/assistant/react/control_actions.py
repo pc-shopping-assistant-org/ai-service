@@ -8,7 +8,7 @@ from ai_service.capabilities.assistant.requirements.diagnostics import Compilati
 from ai_service.capabilities.assistant.requirements.resolver import RequirementDraft
 from ai_service.capabilities.assistant.requirements.units import (
     UnresolvedQuantityValue,
-    is_standalone_money_amount,
+    is_spending_cap_money_quote,
     unresolved_amount,
 )
 from ai_service.capabilities.assistant.source_quotes import (
@@ -228,7 +228,7 @@ def normalize_control(
                 and item.operation == "SET"
                 and item.operator == "EQ"
                 and item.predicate in PENDING_SPENDING_CAPS
-                and is_standalone_money_amount(item_quote)
+                and is_spending_cap_money_quote(item_quote)
             ):
                 item.operator = "LTE"
         # Existing IDs are globally unique; their trusted collection determines

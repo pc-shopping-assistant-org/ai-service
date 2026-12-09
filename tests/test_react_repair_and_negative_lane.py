@@ -611,3 +611,178 @@ def test_ecc_registered_ram_is_rejected_on_desktop_boards_in_optimizer_and_rule_
         check_compatibility_status(server_parts, power.minimum_capacity_watts)
         == CompatibilityStatus.COMPATIBLE
     )
+
+
+def test_pareto_pruning_never_lets_rdimm_dominate_udimm_and_optimizer_passes_verify_receipt():
+    from ai_service.application.ports.hardware import ComponentCategory, ComponentSpec
+    from ai_service.capabilities.pc_builder.pruning import dominates
+    from ai_service.capabilities.pc_builder.schemas import BuildObjective, UseCaseProfile
+
+    udimm = ComponentSpec(
+        id=UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"),
+        name="TLZGD48G3200HC16F01 DDR4 16GB",
+        category=ComponentCategory.RAM,
+        price=1_100_000,
+        ram_type="DDR4",
+        capacity_gb=16,
+        kit_modules=1,
+        speed_mhz=3200,
+    )
+    cheaper_rdimm = ComponentSpec(
+        id=UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2"),
+        name="RAM Samsung 16GB DDR4 2133MHz ECC Registered",
+        category=ComponentCategory.RAM,
+        price=900_000,
+        ram_type="DDR4",
+        capacity_gb=16,
+        kit_modules=1,
+        speed_mhz=2133,
+    )
+    assert not dominates(
+        cheaper_rdimm, udimm, UseCaseProfile.GAMING_1440P, BuildObjective.PERFORMANCE
+    )
+
+    snapshot = Path("benchmark/fixtures/catalog_snapshot.json")
+    if snapshot.is_file():
+        from benchmark.runner.production_runtime import FrozenProductCatalog
+        from test_build_objective_flow import _state_with_objective
+
+        from ai_service.capabilities.assistant.requirements.build import (
+            optimize_requirements,
+            verify_receipt,
+        )
+        from ai_service.capabilities.pc_builder.compatibility import (
+            is_registered_ecc_ram,
+        )
+
+        cat = FrozenProductCatalog(snapshot)
+        st = _state_with_objective("PERFORMANCE", budget=30_000_000)
+        receipt = optimize_requirements(st, cat.rows, PCBuildApplicationService())
+        assert receipt.outcome == "BUILT"
+        assert receipt.build is not None
+        assert not is_registered_ecc_ram(receipt.build.parts[ComponentCategory.RAM])
+        report = verify_receipt(st, receipt, cat.rows)
+        assert report is not None and report.hard_satisfied
+
+
+@pytest.mark.parametrize(
+    ("quote", "expected_op"),
+    [
+        ("tầm 30 triệu", "LTE"),
+        ("khoảng 25tr", "LTE"),
+        ("ngân sách 30 triệu", "LTE"),
+        ("30 triệu", "LTE"),
+        ("Đúng 30 triệu", "EQ"),
+        ("chính xác 25 triệu", "EQ"),
+        ("ít nhất 30 triệu", "EQ"),
+    ],
+)
+def test_approximate_budget_quotes_normalize_to_lte_without_breaking_exact_or_floor(
+    quote: str, expected_op: str
+):
+    from ai_service.capabilities.assistant.react.control_actions import normalize_control
+
+    call = ToolCall(
+        call_id="prop-1",
+        name="propose_requirements",
+        arguments={
+            "items": [
+                {
+                    "subject": "SETUP",
+                    "predicate": "budget",
+                    "operator": "EQ",
+                    "target": "GOAL",
+                    "strength": "HARD",
+                    "value": 30_000_000,
+                    "unit": "VND",
+                    "quote": quote,
+                }
+            ]
+        },
+    )
+    decision = normalize_control(call, [], f"Build giúp mình bộ PC {quote}")
+    assert decision.action.kind == "PROPOSE_REQUIREMENTS"
+    assert decision.action.draft.items[0].operator == expected_op
+
+
+@pytest.mark.asyncio
+async def test_plain_respond_after_research_forces_submit_result_with_citations():
+    from uuid import uuid4
+
+    from agent_task_proposals import WithTaskProposals
+    from test_flexible_publication import base_snapshot
+    from test_flexible_registration_graph import Extractor, Products
+    from test_react_research_tools import (
+        MockSearchClient as ScopedSearchClient,
+    )
+    from test_react_research_tools import (
+        MockWebPageReader as ScopedWebPageReader,
+    )
+
+    from ai_service.capabilities.assistant.react.snapshot_publication import (
+        FlexiblePublicationInput,
+    )
+
+    content = "The review lists a 250 W total graphics power for RTX 5070."
+    reader = ScopedWebPageReader(content=content)
+    seen_repairs: list[RepairFeedback | None] = []
+
+    class ResearchThenRespondModel:
+        async def decide(self, message, transcript, allowed, repair, ctx=None):
+            seen_repairs.append(repair)
+            if not transcript:
+                return FlexibleDecision(
+                    action={
+                        "kind": "CALL_TOOL",
+                        "call": {
+                            "call_id": "res-1",
+                            "name": "research_hardware",
+                            "arguments": {"model": "RTX 5070"},
+                        },
+                    }
+                )
+            if repair is None:
+                return FlexibleDecision(
+                    action={
+                        "kind": "RESPOND",
+                        "text": "RTX 5070 tiêu thụ khoảng 250W theo GamersNexus.",
+                    }
+                )
+            ref = transcript[0].result.evidence_refs[0]
+            return FlexibleDecision(
+                action={
+                    "kind": "FINAL_ANSWER",
+                    "answer": {
+                        "text": "RTX 5070 có TGP 250 W.",
+                        "evidence_refs": [ref],
+                        "web_excerpts": [{"evidence_ref": ref, "quote": content}],
+                    },
+                }
+            )
+
+    trusted = context()
+    products = Products()
+    question = "RTX 5070 tiêu thụ bao nhiêu điện?"
+    compiled = build_flexible_graph(
+        WithTaskProposals(ResearchThenRespondModel(), Extractor([])),
+        ToolDispatcher(
+            products, PCBuildApplicationService(), ScopedSearchClient(), reader
+        ),
+        trusted,
+        [],
+        Budget(),
+        conversation_revision=0,
+        task_catalog=products,
+        publication=FlexiblePublicationInput(
+            accepted=base_snapshot(trusted),
+            task_message_id=uuid4(),
+            task_message=question,
+            request_message=question,
+        ),
+    )
+    result = await compiled.ainvoke({"message": question})
+    assert result["phase"] == "READY_TO_PUBLISH"
+    assert seen_repairs[-1] is not None
+    assert seen_repairs[-1].allowed_next_actions == [ActionKind.FINAL_ANSWER]
+    assert "Nguồn tham khảo:" in result["answer"]["text"]
+    assert "https://" in result["answer"]["text"]

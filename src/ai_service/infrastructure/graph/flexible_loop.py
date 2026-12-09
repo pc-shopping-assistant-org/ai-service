@@ -31,6 +31,9 @@ from ai_service.capabilities.assistant.react.contracts import (
     TOOL_SCHEMAS,
     AnswerCandidate,
     BuildResult,
+    ComparisonResult,
+    ReadWebPageResult,
+    ResearchResult,
     ToolCall,
     ToolError,
     ToolName,
@@ -627,10 +630,17 @@ def build_loop_nodes(
                 )
             except ValueError:
                 transcript = project_current_tools(entries, ctx)
-                if ctx.completion_requirements and any(
+                if any(
                     entry.result
                     and entry.result.status == "COMPLETED"
                     and entry.result.evidence_refs
+                    and (
+                        ctx.completion_requirements
+                        or isinstance(
+                            entry.result.result,
+                            (ResearchResult, ReadWebPageResult, ComparisonResult),
+                        )
+                    )
                     for entry in transcript
                 ):
                     return runtime.repair(

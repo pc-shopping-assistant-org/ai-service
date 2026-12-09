@@ -8,10 +8,13 @@ from ai_service.capabilities.assistant.requirements.diagnostics import Compilati
 from .actions import RespondAction
 from .contracts import (
     AnswerCandidate,
+    ComparisonResult,
     CompletionRequirement,
     ConsultationExplanation,
     ConversationResponse,
     PendingConversationContext,
+    ReadWebPageResult,
+    ResearchResult,
     ToolContext,
     ToolRecord,
 )
@@ -60,6 +63,16 @@ def validate_response(
     if not context.execution_allowed or not context.read_catalog_allowed:
         raise ValueError("Conversation execution is not authorized")
     current = project_current_tools(records, context)
+    has_structured_lookup_evidence = any(
+        row.result is not None
+        and row.result.status == "COMPLETED"
+        and row.result.evidence_refs
+        and isinstance(
+            row.result.result,
+            (ResearchResult, ReadWebPageResult, ComparisonResult),
+        )
+        for row in current
+    )
     if (
         action.evidence_refs
         or action.build_ref is not None
@@ -85,6 +98,10 @@ def validate_response(
         )
         return ConversationResponse(
             text=rendered.text, evidence_refs=rendered.evidence_refs
+        )
+    if has_structured_lookup_evidence and not continuing_pending:
+        raise ValueError(
+            "Verified research or comparison evidence must be submitted via submit_result"
         )
     return ConversationResponse(text=action.text)
 

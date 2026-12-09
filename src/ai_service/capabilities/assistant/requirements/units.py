@@ -78,9 +78,29 @@ MEASUREMENT = re.compile(
 )
 
 
+_EXACT_OR_FLOOR_MONEY_MARKER_RE = re.compile(
+    r"\b(?:đúng|chính\s+xác|bằng\s+đúng|exact(?:ly)?|strictly|"
+    r"ít\s+nhất|tối\s+thiểu|trên|hơn|at\s+least|minimum|above|over)\b",
+    re.IGNORECASE,
+)
+
+
 def is_standalone_money_amount(text: str) -> bool:
     match = MEASUREMENT.fullmatch(text.strip())
     return match is not None and match.group(2).casefold() in MONEY_ALIASES
+
+
+def is_spending_cap_money_quote(text: str) -> bool:
+    """True for money quotes representing an upper cap (including approximate phrasing)."""
+    stripped = text.strip()
+    if not stripped or _EXACT_OR_FLOOR_MONEY_MARKER_RE.search(stripped):
+        return False
+    matches = [
+        match
+        for match in MEASUREMENT.finditer(stripped)
+        if match.group(2).casefold() in MONEY_ALIASES
+    ]
+    return len(matches) == 1
 
 
 def normalize_quantity(value: QuantityValue) -> QuantityValue:
