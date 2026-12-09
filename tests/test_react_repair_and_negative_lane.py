@@ -981,7 +981,7 @@ def test_structured_dimm_type_takes_precedence_over_name_heuristics():
         extra_specs={"dimm_type": "RDIMM"},
     )
     assert ram_structured_rdimm.dimm_type == "RDIMM"
-    assert mb_udimm.supported_dimm_types == ("UDIMM",)
+    assert mb_udimm.supported_dimm_types == ["UDIMM"]
     assert is_registered_ecc_ram(ram_structured_rdimm)
     assert check_ram_ecc_compatibility(ram_structured_rdimm, mb_udimm, cpu) is not None
     assert check_ram_ecc_compatibility(ram_structured_rdimm, mb_rdimm, cpu) is None
