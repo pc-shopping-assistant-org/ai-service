@@ -81,7 +81,7 @@ class ReactLimits(Contract):
     )
     max_model_input_bytes: StrictInt = Field(default=128_000, ge=1024)
     max_tool_context_bytes: StrictInt = Field(default=12_000, ge=512)
-    max_repairs: StrictInt = Field(default=2, ge=0, le=10)
+    max_repairs: StrictInt = Field(default=3, ge=0, le=10)
     max_state_bytes: StrictInt = Field(default=MAX_REACT_STATE_BYTES, ge=1)
     max_tool_bytes: StrictInt = Field(default=128_000, ge=1)
     max_build_result_bytes: StrictInt = Field(default=MAX_BUILD_RESULT_BYTES, ge=1)

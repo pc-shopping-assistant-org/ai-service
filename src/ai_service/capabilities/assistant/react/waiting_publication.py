@@ -81,8 +81,10 @@ _PENDING_REASON_MESSAGES: dict[str, str] = {
     "QUANTITY_EVIDENCE_MISMATCH": "Thông số bạn vừa nêu chưa khớp rõ đơn vị. Bạn nhắn lại kèm đơn vị giúp mình nhé (ví dụ: 32 GB RAM, 25 triệu VND).",
     "QUANTITY_EVIDENCE_AMBIGUOUS": "Thông số số lượng này có thể hiểu theo vài cách khác nhau — bạn chốt giúp mình một mức cụ thể hơn nhé!",
     "AMBIGUOUS_REFERENCE": "Mình tìm thấy vài mẫu linh kiện khớp với tên bạn nêu. Bạn chọn đúng mẫu mình ưng ở bên dưới nhé!",
+    "AMBIGUOUS_VARIANT": "Mình tìm thấy vài mẫu linh kiện khớp với tên bạn nêu. Bạn chọn đúng mẫu mình ưng ở bên dưới nhé!",
     "AMBIGUOUS_PART": "Mình tìm thấy vài mẫu linh kiện khớp với tên bạn nêu. Bạn chọn đúng mẫu mình ưng ở bên dưới nhé!",
     "PART_NOT_FOUND": "Mình chưa tìm thấy mẫu linh kiện khớp chính xác trong kho hiện tại. Bạn có muốn đổi sang mẫu khác không?",
+    "VARIANT_NOT_FOUND": "Mình chưa tìm thấy mẫu linh kiện khớp chính xác trong kho hiện tại. Bạn có muốn đổi sang mẫu khác không?",
     "REPLACEMENT_TARGET_REQUIRED": "Bạn muốn thay đổi yêu cầu nào đã đặt trước đó? Nhắn rõ giúp mình để mình cập nhật ngay nhé!",
 }
 _DEFAULT_PENDING_MESSAGE = "Mình cần bạn làm rõ thêm một chút trước khi tiếp tục nhé!"

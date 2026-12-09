@@ -99,7 +99,7 @@ async def open_build_runtime(
     web_search = DuckDuckGoSearchAdapter(settings)
     web_reader = TrafilaturaReader(settings)
     source_policy = ResearchSourcePolicy.model_validate(
-        settings.web_research_sources or {}
+        {"allow_general_fallback": True} | (settings.web_research_sources or {})
     )
 
     async def graph_factory(claim: ExecutionClaim) -> DurableConversationGraph:

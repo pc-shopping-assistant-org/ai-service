@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from typing import Any
 
 from pydantic import JsonValue, ValidationError
 
@@ -82,6 +83,13 @@ from ai_service.infrastructure.graph.flexible_state import (
 from ai_service.infrastructure.graph.tool_batches import execute_tool_batch
 
 _CORE_BUILD_SUBJECTS = frozenset({"SETUP", "WORKLOAD"})
+_MODEL_DRAFTING_PENDING_REASONS = frozenset(
+    {
+        "IDENTITY_SEMANTICS_REQUIRED",
+        "QUANTITY_EVIDENCE_MISMATCH",
+        "REPLACEMENT_TARGET_REQUIRED",
+    }
+)
 logger = logging.getLogger(__name__)
 
 
@@ -109,6 +117,93 @@ def build_loop_nodes(
     ) -> None:
         if activity_sink is not None:
             activity_sink(stage, tool, detail)
+
+    def _canonical_build_fallback(state: FlexibleState) -> FlexibleState | None:
+        if state.get("repairs", 0) < runtime.limits.max_repairs:
+            return None
+        if runtime.unresolved_tasks(state):
+            return None
+        ctx = runtime.current(state)
+        if not ctx.completion_requirements or not all(
+            task.kind == "BUILD" for task in ctx.completion_requirements
+        ):
+            return None
+        entries = runtime.records(state)
+        transcript = project_current_tools(entries, ctx)
+        build_entry: ToolRecord | None = None
+        build_result: ToolResult | None = None
+        build_payload: BuildResult | None = None
+        for entry in reversed(transcript):
+            res = entry.result
+            if (
+                res is not None
+                and res.status == "COMPLETED"
+                and res.constraints_revision == ctx.requirements.revision
+                and isinstance(res.result, BuildResult)
+                and res.result.receipt.outcome == "BUILT"
+                and res.result.receipt.build is not None
+            ):
+                build_entry = entry
+                build_result = res
+                build_payload = res.result
+                break
+        if build_entry is None or build_result is None or build_payload is None:
+            return None
+        fallback_action = FinalAnswerAction(
+            outcome="BUILT",
+            answer=AnswerCandidate(
+                text="BUILT",
+                evidence_refs=list(build_result.evidence_refs),
+                build_ref=build_payload.build_ref,
+                explanation=None,
+            ),
+            supporting_tool_call_ids=[build_entry.call.call_id],
+        )
+        try:
+            answer = validate_final_answer(
+                fallback_action,
+                [entry.result for entry in transcript if entry.result],
+                ctx,
+                ctx.completion_requirements,
+                dispatcher.service,
+            )
+        except (ValueError, InvalidTaskAnswer):
+            return None
+        logger.warning(
+            "[%s] react.repair_exhausted_canonical_build_fallback build_ref=%s repairs=%s/%s",
+            str(ctx.run_id)[:8],
+            build_payload.build_ref,
+            state.get("repairs", 0),
+            runtime.limits.max_repairs,
+        )
+        return runtime.bounded(
+            state,
+            {
+                "answer": answer.model_dump(mode="json"),
+                "repair_feedback": None,
+                "phase": ReActPhase.READY_TO_PUBLISH.code,
+            },
+        )
+
+    def repair_or_fallback(
+        state: FlexibleState,
+        code: Any,
+        missing: list[str] | None = None,
+        *,
+        task_indices: list[int] | None = None,
+        next_actions: list[ActionKind] | None = None,
+    ) -> FlexibleState:
+        if state.get("repairs", 0) >= runtime.limits.max_repairs:
+            fallback = _canonical_build_fallback(state)
+            if fallback is not None:
+                return fallback
+        return runtime.repair(
+            state,
+            code,
+            missing,
+            task_indices=task_indices,
+            next_actions=next_actions,
+        )
     def wait_for_build_input(
         state: FlexibleState,
         question: AskClarificationAction,
@@ -403,7 +498,7 @@ def build_loop_nodes(
                 if state.get("repair_feedback")
                 else None
             )
-            return runtime.repair(
+            return repair_or_fallback(
                 state,
                 "INVALID_ACTION",
                 [reason] if isinstance(reason, str) and reason else None,
@@ -419,11 +514,11 @@ def build_loop_nodes(
         if decision.control_call and decision.control_call.call_id in {
             entry.call.call_id for entry in entries
         } | {entry.call.call_id for entry in ctx.control_history}:
-            return runtime.repair(state, "INVALID_ACTION")
+            return repair_or_fallback(state, "INVALID_ACTION")
         if isinstance(action, (CallToolAction, CallToolsAction)):
             calls = action_calls(action)
             if len(calls) > runtime.limits.max_tool_calls_per_batch:
-                return runtime.repair(
+                return repair_or_fallback(
                     state, "BAD_TOOL_ARGUMENTS", ["max_tool_calls_per_batch"]
                 )
             used_tool_calls = state.get("tool_calls", 0)
@@ -438,7 +533,7 @@ def build_loop_nodes(
                     used_tool_calls < runtime.limits.max_tool_calls
                     and has_completed_evidence
                 ):
-                    return runtime.repair(
+                    return repair_or_fallback(
                         state,
                         "BAD_TOOL_ARGUMENTS",
                         ["tool_call_budget_exceeded"],
@@ -463,7 +558,7 @@ def build_loop_nodes(
             if len({call.call_id for call in calls}) != len(calls) or any(
                 call.call_id in used for call in calls
             ):
-                return runtime.repair(state, "INVALID_ACTION")
+                return repair_or_fallback(state, "INVALID_ACTION")
             transcript = project_current_tools(entries, ctx)
             current_allowed = allowed_tools(ctx, transcript)
             for call in calls:
@@ -536,7 +631,7 @@ def build_loop_nodes(
                         ),
                         decision,
                     )
-                return runtime.repair(
+                return repair_or_fallback(
                     state,
                     "TASK_INCOMPLETE",
                     unresolved,
@@ -565,15 +660,14 @@ def build_loop_nodes(
                     )
                     for entry in transcript
                 ):
-                    return runtime.repair(
+                    return repair_or_fallback(
                         state,
                         "TASK_INCOMPLETE",
                         ["submit_result.results"],
                         next_actions=[ActionKind.FINAL_ANSWER],
                     )
                 if (
-                    ctx.completion_requirements
-                    and not any(
+                    not any(
                         task.kind == "BUILD" for task in ctx.completion_requirements
                     )
                     and any(
@@ -585,7 +679,7 @@ def build_loop_nodes(
                         for entry in transcript
                     )
                 ):
-                    return runtime.repair(
+                    return repair_or_fallback(
                         state,
                         "MISSING_EVIDENCE",
                         ["submit_result.calls"],
@@ -611,7 +705,7 @@ def build_loop_nodes(
                     )
                     if question is not None:
                         return loaded | wait_for_build_input(merged, question, decision)
-                return runtime.repair(
+                return repair_or_fallback(
                     state,
                     "TASK_INCOMPLETE",
                     next_actions=[a for a in ActionKind if a != ActionKind.RESPOND],
@@ -632,7 +726,7 @@ def build_loop_nodes(
                 or state.get("pending_proposal")
                 or state.get("pending_draft")
             ):
-                return runtime.repair(state, "INVALID_ACTION")
+                return repair_or_fallback(state, "INVALID_ACTION")
             pending_fields = runtime.unresolved_tasks(state)
             if pending_fields:
                 return wait_for_build_input(
@@ -644,7 +738,7 @@ def build_loop_nodes(
                     decision,
                 )
             if not any(task.kind == "BUILD" for task in ctx.completion_requirements):
-                return runtime.repair(state, "INVALID_ACTION")
+                return repair_or_fallback(state, "INVALID_ACTION")
             loaded = (
                 await runtime.load_catalog(state)
                 if not ctx.catalog_ready and build_needs_catalog(ctx.requirements)
@@ -656,13 +750,13 @@ def build_loop_nodes(
                 ctx.requirements, ctx.catalog, catalog_ready=ctx.catalog_ready
             )
             if question is None:
-                return loaded | runtime.repair(merged, "INVALID_ACTION")
+                return loaded | repair_or_fallback(merged, "INVALID_ACTION")
             return loaded | wait_for_build_input(merged, question, decision)
         assert isinstance(action, FinalAnswerAction)
         emit_activity(AgentActivityStage.VERIFYING)
         unresolved = runtime.unresolved_tasks(state)
         if unresolved:
-            return runtime.repair(
+            return repair_or_fallback(
                 state,
                 "TASK_INCOMPLETE",
                 unresolved,
@@ -678,7 +772,7 @@ def build_loop_nodes(
                 dispatcher.service,
             )
         except InvalidTaskAnswer as exc:
-            return runtime.repair(
+            return repair_or_fallback(
                 state,
                 "TASK_INCOMPLETE",
                 ["task_answers"],
@@ -698,7 +792,7 @@ def build_loop_nodes(
             non_respond: list[ActionKind] = [
                 a for a in ActionKind if a != ActionKind.RESPOND
             ]
-            return runtime.repair(
+            return repair_or_fallback(
                 state,
                 exc.repair_code,
                 exc.missing_fields or None,
@@ -715,20 +809,20 @@ def build_loop_nodes(
             )
             non_respond = [a for a in ActionKind if a != ActionKind.RESPOND]
             if action.outcome in {"INFEASIBLE", "SEARCH_INCOMPLETE"}:
-                return runtime.repair(
+                return repair_or_fallback(
                     state,
                     "SEARCH_PROOF_REQUIRED",
                     ["supporting_tool_call_ids", "search_evidence"],
                     next_actions=non_respond,
                 )
             if action.outcome in {"INSUFFICIENT_EVIDENCE", "DEPENDENCY_UNAVAILABLE"}:
-                return runtime.repair(
+                return repair_or_fallback(
                     state,
                     "MISSING_EVIDENCE",
                     ["supporting_tool_call_ids"],
                     next_actions=non_respond,
                 )
-            return runtime.repair(
+            return repair_or_fallback(
                 state, "TASK_INCOMPLETE", None, next_actions=non_respond
             )
         return runtime.bounded(
@@ -769,9 +863,9 @@ def build_loop_nodes(
                 state = state | loaded
         ctx = runtime.current(state)
         if state.get("pending_proposal"):
-            return runtime.repair(state, "PROPOSAL_CONFIRMATION_REQUIRED")
+            return repair_or_fallback(state, "PROPOSAL_CONFIRMATION_REQUIRED")
         if state.get("pending_draft"):
-            return runtime.repair(state, "INVALID_ACTION", ["pending_draft"])
+            return repair_or_fallback(state, "INVALID_ACTION", ["pending_draft"])
         try:
             result = await resolve_requirement_proposal(
                 action,
@@ -783,6 +877,34 @@ def build_loop_nodes(
                 "repair_feedback": None,
             }
             if isinstance(result, PendingResolution):
+                model_errors = [
+                    item
+                    for item in result.draft.resolution.pending
+                    if item.reason in _MODEL_DRAFTING_PENDING_REASONS
+                ]
+                if model_errors:
+                    logger.warning(
+                        "[%s] resolve_proposal.model_draft_repair reasons=%s items=%s",
+                        str(ctx.run_id)[:8],
+                        [f"{p.item_index}:{p.reason}" for p in model_errors[:6]],
+                        [
+                            f"{i.subject}.{i.predicate}:{i.operator}"
+                            for i in action.draft.items[:6]
+                        ],
+                    )
+                    repair_hints = [
+                        "propose_requirements: identity requires HARD + EQ/NEQ with a real catalog part name; omit non-catalog negations or use a supported predicate"
+                        if item.reason == "IDENTITY_SEMANTICS_REQUIRED"
+                        else f"propose_requirements.item[{item.item_index}]:{item.reason}"
+                        for item in model_errors[:6]
+                    ]
+                    return runtime.bounded(
+                        state,
+                        loaded
+                        | repair_or_fallback(
+                            state, "INVALID_ACTION", repair_hints
+                        ),
+                    )
                 update.update(
                     {
                         "pending_draft": result.model_dump(mode="json"),
@@ -834,7 +956,7 @@ def build_loop_nodes(
             )
             return runtime.bounded(
                 state,
-                loaded | runtime.repair(state, "INVALID_ACTION", [str(exc)[:160]]),
+                loaded | repair_or_fallback(state, "INVALID_ACTION", [str(exc)[:160]]),
             )
         return runtime.bounded(
             state, loaded | runtime.acknowledge_control(state, update)

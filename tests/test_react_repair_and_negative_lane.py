@@ -1023,3 +1023,307 @@ def test_structured_dimm_type_takes_precedence_over_name_heuristics():
         check_ram_ecc_compatibility(mb_rdimm, ram_structured_udimm, cpu_rdimm)
         == CompatibilityStatus.INCOMPATIBLE
     )
+
+
+@pytest.mark.asyncio
+async def test_canonical_build_fallback_recovers_on_repair_exhaustion_only_with_built_outcome(
+    realistic_catalog,
+):
+    from test_react_tools import state
+    from test_requirement_pipeline import rows
+
+    from ai_service.capabilities.assistant.react.contracts import ReactLimits
+
+    trusted = context(state(), rows(realistic_catalog))
+    requirements = [
+        CompletionRequirement(
+            kind="BUILD", constraints_revision=trusted.requirements.revision
+        )
+    ]
+
+    class AlwaysBadAfterBuildModel:
+        def __init__(self) -> None:
+            self.steps = 0
+
+        async def decide(self, message, transcript, allowed, repair, ctx=None):
+            self.steps += 1
+            if not transcript:
+                return FlexibleDecision(
+                    action={
+                        "kind": "CALL_TOOL",
+                        "call": {
+                            "call_id": "build-1",
+                            "name": "build_pc",
+                            "arguments": {},
+                        },
+                    }
+                )
+            build_result = transcript[0].result
+            # Always try plain RESPOND (twice) then hallucinated explanation -> exhausts max_repairs=2
+            if self.steps <= 3:
+                return FlexibleDecision(
+                    action={"kind": "RESPOND", "text": "Cấu hình đã sẵn sàng."}
+                )
+            return FlexibleDecision(
+                action={
+                    "kind": "FINAL_ANSWER",
+                    "outcome": "BUILT",
+                    "answer": {
+                        "text": "BUILT",
+                        "evidence_refs": list(build_result.evidence_refs),
+                        "build_ref": str(build_result.result.build_ref),
+                        "explanation": {
+                            "text": "Bộ PC dùng Ryzen 5 7500F cùng RTX 4070 SUPER.",
+                            "evidence_refs": list(build_result.evidence_refs),
+                        },
+                    },
+                    "supporting_tool_call_ids": ["build-1"],
+                }
+            )
+
+    compiled = build_flexible_graph(
+        AlwaysBadAfterBuildModel(),
+        ToolDispatcher(Catalog(), PCBuildApplicationService()),
+        trusted,
+        requirements,
+        Budget(),
+        conversation_revision=0,
+        limits=ReactLimits(max_repairs=2),
+    )
+    result = await compiled.ainvoke({"message": "Build giúp mình bộ PC gaming 1440p"})
+    assert result["phase"] == "READY_TO_PUBLISH"
+    assert result["answer"]["outcome"] == "BUILT"
+    assert "Ryzen 5 7500F" not in result["answer"]["text"]
+    assert "RTX 4070 SUPER" not in result["answer"]["text"]
+    assert result["answer"]["evidence_refs"]
+
+    # Without a verified BUILT outcome (e.g., ANSWER task never satisfied), repair exhaustion must still raise
+    class AlwaysRespondModel:
+        async def decide(self, message, transcript, allowed, repair, ctx=None):
+            return FlexibleDecision(
+                action={"kind": "RESPOND", "text": "Không cần tool."}
+            )
+
+    compiled_no_build = build_flexible_graph(
+        AlwaysRespondModel(),
+        ToolDispatcher(Catalog(), PCBuildApplicationService()),
+        context(),
+        [CompletionRequirement(kind="ANSWER")],
+        Budget(),
+        conversation_revision=0,
+        limits=ReactLimits(max_repairs=2),
+    )
+    with pytest.raises(ValueError, match="REACT_VALIDATION_EXHAUSTED"):
+        await compiled_no_build.ainvoke({"message": "So sánh CPU"})
+
+
+@pytest.mark.asyncio
+async def test_unreadable_research_hardware_blocks_plain_respond_on_open_question():
+    from uuid import uuid4
+
+    from agent_task_proposals import WithTaskProposals
+    from test_flexible_publication import base_snapshot
+    from test_flexible_registration_graph import Extractor, Products
+
+    from ai_service.application.ports.web_search import WebSearchResult
+    from ai_service.capabilities.assistant.react.snapshot_publication import (
+        FlexiblePublicationInput,
+    )
+
+    class EmptySearchClient:
+        async def search(self, query):
+            return WebSearchResult(query=query.query, category=query.category, items=[])
+
+    seen_repairs: list[RepairFeedback | None] = []
+
+    class ResearchNoResultsThenRespondModel:
+        async def decide(self, message, transcript, allowed, repair, ctx=None):
+            seen_repairs.append(repair)
+            if not transcript:
+                return FlexibleDecision(
+                    action={
+                        "kind": "CALL_TOOL",
+                        "call": {
+                            "call_id": "res-rtx-5070",
+                            "name": "research_hardware",
+                            "arguments": {"model": "RTX 5070"},
+                        },
+                    }
+                )
+            if repair is None:
+                return FlexibleDecision(
+                    action={
+                        "kind": "RESPOND",
+                        "text": "Hiện tại NVIDIA chưa công bố RTX 5070.",
+                    }
+                )
+            submission = SubmitResults(
+                results=[
+                    ResultSelection(
+                        text="Chưa đọc được nguồn web chính thức cho RTX 5070.",
+                    )
+                ]
+            )
+            return FlexibleDecision(action=derive_final_action(submission, transcript))
+
+    trusted = context()
+    products = Products()
+    question = "RTX 5070 tiêu thụ bao nhiêu điện và cần nguồn bao nhiêu W?"
+    compiled = build_flexible_graph(
+        WithTaskProposals(ResearchNoResultsThenRespondModel(), Extractor([])),
+        ToolDispatcher(
+            products,
+            PCBuildApplicationService(),
+            EmptySearchClient(),
+            ScopedWebPageReader(content="unused"),
+        ),
+        trusted,
+        [],
+        Budget(),
+        conversation_revision=0,
+        task_catalog=products,
+        publication=FlexiblePublicationInput(
+            accepted=base_snapshot(trusted),
+            task_message_id=uuid4(),
+            task_message=question,
+            request_message=question,
+        ),
+    )
+    result = await compiled.ainvoke({"message": question})
+    assert result["phase"] == "READY_TO_PUBLISH"
+    assert seen_repairs[-1] is not None
+    assert seen_repairs[-1].code == "MISSING_EVIDENCE"
+    assert seen_repairs[-1].missing_fields == ["submit_result.calls"]
+    assert seen_repairs[-1].allowed_next_actions == [ActionKind.FINAL_ANSWER]
+    assert result["answer"]["outcome"] == "INSUFFICIENT_EVIDENCE"
+    assert result["answer"]["supporting_tool_call_ids"] == ["res-rtx-5070"]
+
+
+@pytest.mark.asyncio
+async def test_identity_semantics_required_repairs_internally_instead_of_empty_waiting_input():
+    from uuid import uuid4
+
+    from test_flexible_publication import base_snapshot
+
+    from ai_service.capabilities.assistant.react.control_actions import (
+        normalize_control,
+    )
+    from ai_service.capabilities.assistant.react.snapshot_publication import (
+        FlexiblePublicationInput,
+    )
+
+    seen_repairs: list[RepairFeedback | None] = []
+    proposal_calls = 0
+    msg = "Build giúp mình bộ PC văn phòng tầm 15 triệu, không cần card rời"
+
+    class BadIdentityThenFixedProposalModel:
+        async def decide(self, message, transcript, allowed, repair, ctx=None):
+            nonlocal proposal_calls
+            seen_repairs.append(repair)
+            proposal_calls += 1
+            if proposal_calls == 1:
+                return normalize_control(
+                    ToolCall(
+                        call_id="prop-bad-1",
+                        name="propose_requirements",
+                        arguments={
+                            "items": [
+                                {
+                                    "target": "GOAL",
+                                    "operation": "SET",
+                                    "subject": "SETUP",
+                                    "predicate": "budget",
+                                    "operator": "LTE",
+                                    "strength": "HARD",
+                                    "value": 15_000_000,
+                                    "unit": "VND",
+                                    "quote": "tầm 15 triệu",
+                                },
+                                {
+                                    "target": "GOAL",
+                                    "operation": "SET",
+                                    "subject": "WORKLOAD",
+                                    "predicate": "use_case",
+                                    "operator": "EQ",
+                                    "strength": "HARD",
+                                    "value": "OFFICE_BUDGET",
+                                    "quote": "PC văn phòng",
+                                },
+                                {
+                                    "target": "REQUIREMENT",
+                                    "operation": "SET",
+                                    "subject": "GPU",
+                                    "predicate": "identity",
+                                    "operator": "NEQ",
+                                    "strength": "SOFT",
+                                    "value": "không cần card rời",
+                                    "quote": "không cần card rời",
+                                },
+                            ]
+                        },
+                    ),
+                    [],
+                    msg,
+                )
+            if proposal_calls == 2:
+                return normalize_control(
+                    ToolCall(
+                        call_id="prop-good-2",
+                        name="propose_requirements",
+                        arguments={
+                            "items": [
+                                {
+                                    "target": "GOAL",
+                                    "operation": "SET",
+                                    "subject": "SETUP",
+                                    "predicate": "budget",
+                                    "operator": "LTE",
+                                    "strength": "HARD",
+                                    "value": 15_000_000,
+                                    "unit": "VND",
+                                    "quote": "tầm 15 triệu",
+                                },
+                                {
+                                    "target": "GOAL",
+                                    "operation": "SET",
+                                    "subject": "WORKLOAD",
+                                    "predicate": "use_case",
+                                    "operator": "EQ",
+                                    "strength": "HARD",
+                                    "value": "OFFICE_BUDGET",
+                                    "quote": "PC văn phòng",
+                                },
+                            ]
+                        },
+                    ),
+                    [],
+                    msg,
+                )
+            return FlexibleDecision(
+                action={
+                    "kind": "RESPOND",
+                    "text": "Mình đã ghi nhận cấu hình văn phòng tầm 15 triệu.",
+                }
+            )
+
+    trusted = context()
+    compiled = build_flexible_graph(
+        BadIdentityThenFixedProposalModel(),
+        ToolDispatcher(Catalog(), PCBuildApplicationService()),
+        trusted,
+        [],
+        Budget(),
+        conversation_revision=0,
+        publication=FlexiblePublicationInput(
+            accepted=base_snapshot(trusted),
+            task_message_id=uuid4(),
+            task_message=msg,
+            request_message=msg,
+        ),
+    )
+    result = await compiled.ainvoke({"message": msg})
+    assert result["phase"] == "READY_TO_PUBLISH"
+    assert not result.get("pending_draft")
+    assert seen_repairs[1] is not None
+    assert seen_repairs[1].code == "INVALID_ACTION"
+    assert any("propose_requirements" in hint for hint in seen_repairs[1].missing_fields)

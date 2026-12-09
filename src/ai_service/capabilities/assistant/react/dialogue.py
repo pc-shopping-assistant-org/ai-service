@@ -15,10 +15,12 @@ from .contracts import (
     PendingConversationContext,
     ReadWebPageResult,
     ResearchResult,
+    SearchWebResult,
     ToolContext,
     ToolRecord,
 )
 from .published_state import FlexiblePublishedState
+from .submissions import is_negative_completed_result, is_unavailable_tool_result
 from .task_resolution import public_task_options
 from .tools import project_current_tools, validate_answer
 
@@ -73,6 +75,20 @@ def validate_response(
         )
         for row in current
     )
+    has_negative_or_unavailable_lookup = any(
+        row.result is not None
+        and (
+            (
+                is_negative_completed_result(row.result)
+                and isinstance(
+                    row.result.result,
+                    (ResearchResult, ReadWebPageResult, SearchWebResult),
+                )
+            )
+            or is_unavailable_tool_result(row.result)
+        )
+        for row in current
+    )
     if (
         action.evidence_refs
         or action.build_ref is not None
@@ -99,7 +115,7 @@ def validate_response(
         return ConversationResponse(
             text=rendered.text, evidence_refs=rendered.evidence_refs
         )
-    if has_structured_lookup_evidence and not continuing_pending:
+    if (has_structured_lookup_evidence or has_negative_or_unavailable_lookup) and not continuing_pending:
         raise ValueError(
             "Verified research or comparison evidence must be submitted via submit_result"
         )

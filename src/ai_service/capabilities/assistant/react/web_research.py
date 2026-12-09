@@ -1,5 +1,6 @@
 """Bounded search/read workflows. Readability is not benchmark verification."""
 
+import logging
 from dataclasses import dataclass
 
 from ai_service.application.ports.hardware import ComponentCategory
@@ -51,6 +52,8 @@ from .contracts import (
     ToolName,
     WebFactEvidence,
 )
+
+logger = logging.getLogger(__name__)
 
 COMPONENT_RESEARCH_FOCUS: dict[ComponentCategory, HardwareResearchFocus] = {
     ComponentCategory.CPU: HardwareResearchFocus.PERFORMANCE,
@@ -465,6 +468,19 @@ async def research_sources(
                 stage_pages,
                 unavailable=found.note == ToolError.WEB_SEARCH_UNAVAILABLE,
             )
+            if status != ResearchSourceStatus.READABLE:
+                logger.warning(
+                    "research.stage_unreadable tool=%s tier=%s status=%s note=%s raw=%s matched=%s pages=%s domains=%s query=%s",
+                    name.value,
+                    tier.value,
+                    status.value,
+                    found.note,
+                    len(found.items),
+                    len(candidates),
+                    len(stage_pages),
+                    query.target_domains[:6],
+                    query.query[:120],
+                )
             steps.append(
                 ResearchSearchStep(
                     tier=tier,

@@ -1,5 +1,6 @@
 """Typed read/build tools; model narration never becomes financial/catalog truth."""
 
+import logging
 import re
 from collections.abc import Sequence
 from typing import TypedDict
@@ -93,6 +94,8 @@ from .web_research import (
     research_build_subjects,
     research_sources,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class _ResultIdentity(TypedDict):
@@ -671,10 +674,19 @@ def _verify_build_explanation_grounding(
         ):
             continue
         verified_tokens = _extract_slot_model_tokens(verified_text, pattern)
-        if any(
-            token not in verified_tokens and f" {token} " not in normalized_verified
+        foreign = [
+            token
             for token in mentioned
-        ):
+            if token not in verified_tokens and f" {token} " not in normalized_verified
+        ]
+        if foreign:
+            logger.warning(
+                "validate.build_explanation_mismatch slot=%s foreign=%s mentioned=%s actual=%s",
+                slot.value,
+                sorted(foreign)[:6],
+                sorted(mentioned)[:6],
+                slot_part.name if slot_part is not None else None,
+            )
             raise AnswerValidationError(
                 "Build explanation references hardware not present in verified build",
                 repair_code="INVALID_ACTION",
