@@ -92,21 +92,25 @@ class ResearchPrerequisiteError(ValueError):
 def research_build_subjects(
     args: ResearchPCBuildArgs, context: ToolContext, builds: list[BuildResult]
 ) -> tuple[dict[ComponentCategory, str], str, dict[ComponentCategory, str | None]]:
+    selected: BuildResult | None = None
     if args.build_ref is None:
-        if context.saved_build is None:
+        if context.saved_build is not None:
+            return (
+                {
+                    part.slot: part.name
+                    for part in context.saved_build.snapshot.parts
+                    if isinstance(part.slot, ComponentCategory)
+                },
+                context.saved_build.evidence_ref,
+                {},  # Saved names are immutable; never infer brand from today's catalog.
+            )
+        if len(builds) != 1:
             raise ResearchPrerequisiteError("Saved build is required")
-        return (
-            {
-                part.slot: part.name
-                for part in context.saved_build.snapshot.parts
-                if isinstance(part.slot, ComponentCategory)
-            },
-            context.saved_build.evidence_ref,
-            {},  # Saved names are immutable; never infer brand from today's catalog.
+        selected = builds[0]
+    else:
+        selected = next(
+            (build for build in builds if build.build_ref == args.build_ref), None
         )
-    selected = next(
-        (build for build in builds if build.build_ref == args.build_ref), None
-    )
     if selected is None or selected.receipt.build is None:
         raise ResearchPrerequisiteError("Current build is required")
     report = verify_receipt(context.requirements, selected.receipt, context.catalog)

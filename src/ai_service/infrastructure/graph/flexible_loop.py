@@ -105,6 +105,10 @@ _FINAL_ANSWER_REPAIR_MAP: dict[str, tuple[str, list[str]]] = {
         "INVALID_ACTION",
         ["remove_urls_from_text"],
     ),
+    "Build explanation references hardware not present in verified build": (
+        "INVALID_ACTION",
+        ["submit_result.explanation_must_match_build_parts"],
+    ),
     "Unknown or duplicate evidence reference": (
         "MISSING_EVIDENCE",
         ["submit_result.refs"],

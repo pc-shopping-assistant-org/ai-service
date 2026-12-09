@@ -1,6 +1,7 @@
 """Typed read/build tools; model narration never becomes financial/catalog truth."""
 
 import re
+from collections.abc import Sequence
 from typing import TypedDict
 from uuid import UUID, uuid5
 
@@ -570,6 +571,64 @@ def _format_product_fallback_lines(products: list[ProductEvidence]) -> str:
 
 MIN_ELLIPSIS_QUOTE_SEGMENT_CHARS = 15
 _ELLIPSIS_SPLIT_PATTERN = re.compile(r"(?:\s*(?:\.{3,}|…)\s*)+")
+_BUILD_MODEL_TOKEN_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\b(?:rtx|gtx|rx)\s*[0-9]{4}(?:\s*(?:ti|super|xt|xtx|gre))?\b", re.IGNORECASE),
+    re.compile(
+        r"\b(?:ryzen\s*[3579]\s*[0-9]{4}[a-z0-9]*|"
+        r"i[3579][-\s]*[0-9]{4,5}[a-z]{0,2}|"
+        r"core\s+ultra\s*[579]\s*[0-9]{3}[a-z]{0,2})\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\bddr[45]\b", re.IGNORECASE),
+    re.compile(r"\b[abhxz][4-8][125679]0\b", re.IGNORECASE),
+)
+
+
+def _normalize_hardware_text(text: str) -> str:
+    spaced = re.sub(r"([0-9])(ti|super|xt|xtx|gre)\b", r"\1 \2", text.casefold())
+    cleaned = re.sub(r"[^a-z0-9]+", " ", spaced)
+    return f" {cleaned.strip()} " if cleaned.strip() else " "
+
+
+def _verify_build_explanation_grounding(
+    explanation_text: str,
+    build: BuildResult,
+    selected_results: Sequence[object],
+    saved: object | None,
+) -> None:
+    """Reject build explanations that name CPU/GPU/DDR/chipset models absent from verified evidence."""
+    selected_build = build.receipt.build
+    if selected_build is None or not explanation_text:
+        return
+    corpus_parts: list[str] = []
+    for part in selected_build.parts.values():
+        corpus_parts.extend(
+            str(v)
+            for v in (
+                part.name,
+                part.brand,
+                part.socket,
+                part.ram_type,
+                part.extra_specs.get("chipset") if part.extra_specs else None,
+                part.extra_specs.get("memory_types") if part.extra_specs else None,
+            )
+            if v
+        )
+    if saved is not None and hasattr(saved, "snapshot"):
+        corpus_parts.extend(part.name for part in saved.snapshot.parts)
+    for payload in selected_results:
+        if isinstance(payload, DetailsResult):
+            corpus_parts.append(payload.product.name)
+        elif isinstance(payload, (CatalogResult, ComparisonResult)):
+            corpus_parts.extend(product.name for product in payload.products)
+    corpus = _normalize_hardware_text(" ".join(corpus_parts))
+    for pattern in _BUILD_MODEL_TOKEN_PATTERNS:
+        for match in pattern.finditer(explanation_text):
+            token = _normalize_hardware_text(match.group(0)).strip()
+            if token and f" {token} " not in corpus and token not in corpus:
+                raise ValueError(
+                    "Build explanation references hardware not present in verified build"
+                )
 
 
 def _matches_source_content(quote: str, content: str) -> bool:
@@ -951,6 +1010,15 @@ def validate_answer(
 
     if not has_verified_evidence and not canonical_blocks:
         raise ValueError("Answer completion has no renderable evidence")
+    if (
+        explanation_text
+        and build is not None
+        and build.receipt.outcome == "BUILT"
+        and build.receipt.build is not None
+    ):
+        _verify_build_explanation_grounding(
+            explanation_text, build, selected_results, saved
+        )
     sections: list[str] = []
     if explanation_text:
         # Facts/financial output remain canonical in typed UI payloads and

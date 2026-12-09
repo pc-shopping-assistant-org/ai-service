@@ -371,3 +371,243 @@ async def test_frozen_product_catalog_enforces_canonical_product_id_contract():
     )
     assert res.status == "REJECTED"
     assert res.error == ToolError.PRODUCT_NOT_FOUND
+
+
+@pytest.mark.asyncio
+async def test_built_explanation_rejects_hallucinated_parts_and_repairs_cleanly(
+    realistic_catalog,
+):
+    from test_react_tools import state
+
+    trusted = context(state())
+    catalog_rows = [
+        r
+        for r in __import__("test_requirement_pipeline").rows(realistic_catalog)
+    ]
+    trusted = context(state(), catalog_rows)
+    dispatcher = ToolDispatcher(Catalog(), PCBuildApplicationService())
+    build_res = await dispatcher.execute(
+        ToolCall(call_id="build-1", name="build_pc", arguments={}), trusted
+    )
+    assert build_res.result.receipt.outcome == "BUILT"
+    build_ref = build_res.result.build_ref
+    actual_parts = build_res.result.receipt.build.parts
+    actual_cpu = actual_parts[
+        __import__("ai_service.application.ports.hardware", fromlist=["ComponentCategory"]).ComponentCategory.CPU
+    ].name
+
+    # Hallucinating an unrelated CPU/GPU/RAM generation fails validation
+    with pytest.raises(
+        ValueError, match="Build explanation references hardware not present"
+    ):
+        validate_answer(
+            AnswerCandidate(
+                text="unused",
+                evidence_refs=build_res.evidence_refs,
+                build_ref=build_ref,
+                explanation={
+                    "text": "Bộ PC dùng Ryzen 5 7500F cùng RTX 4070 SUPER cực mạnh.",
+                    "evidence_refs": build_res.evidence_refs,
+                },
+            ),
+            [build_res],
+            trusted,
+            [
+                CompletionRequirement(
+                    kind="BUILD", constraints_revision=trusted.requirements.revision
+                )
+            ],
+        )
+
+    # Naming actual build part passes cleanly
+    valid = validate_answer(
+        AnswerCandidate(
+            text="unused",
+            evidence_refs=build_res.evidence_refs,
+            build_ref=build_ref,
+            explanation={
+                "text": f"Cấu hình sử dụng {actual_cpu} cân đối trong tầm giá.",
+                "evidence_refs": build_res.evidence_refs,
+            },
+        ),
+        [build_res],
+        trusted,
+        [
+            CompletionRequirement(
+                kind="BUILD", constraints_revision=trusted.requirements.revision
+            )
+        ],
+    )
+    assert valid.status == "COMPLETED"
+
+
+@pytest.mark.asyncio
+async def test_research_pc_build_falls_back_to_single_current_build_without_build_ref(
+    realistic_catalog,
+):
+    from test_react_tools import state
+    from test_requirement_pipeline import rows
+
+    trusted = context(state(), rows(realistic_catalog))
+    dispatcher = ToolDispatcher(
+        Catalog(),
+        PCBuildApplicationService(),
+        MockSearchClient(),
+        MockWebPageReader(),
+    )
+    build_res = await dispatcher.execute(
+        ToolCall(call_id="build-1", name="build_pc", arguments={}), trusted
+    )
+    assert build_res.status == "COMPLETED"
+    records = [
+        ToolRecord(
+            call=ToolCall(call_id="build-1", name="build_pc", arguments={}),
+            result=build_res,
+            origin_run_id=trusted.run_id,
+            model_step=1,
+        )
+    ]
+
+    research_res = await dispatcher.execute(
+        ToolCall(
+            call_id="res-build-1",
+            name="research_pc_build",
+            arguments={"slots": ["GPU"]},
+        ),
+        trusted,
+        records=records,
+    )
+    assert research_res.status == "COMPLETED"
+    assert research_res.result.build_source_ref == f"build:{build_res.result.build_ref}"
+
+    # Still rejects if no current build or saved build exists
+    no_build_res = await dispatcher.execute(
+        ToolCall(
+            call_id="res-build-2",
+            name="research_pc_build",
+            arguments={"slots": ["GPU"]},
+        ),
+        trusted,
+        records=[],
+    )
+    assert no_build_res.status == "REJECTED"
+    assert no_build_res.error == ToolError.PREREQUISITE_MISSING
+
+
+def test_ecc_registered_ram_is_rejected_on_desktop_boards_in_optimizer_and_rule_engine():
+    from ai_service.application.ports.hardware import ComponentCategory, ComponentSpec
+    from ai_service.capabilities.pc_builder.optimizer import (
+        calculate_power_estimate,
+        check_compatibility_status,
+    )
+    from ai_service.capabilities.pc_builder.schemas import (
+        CompatibilityStatus,
+        UseCaseProfile,
+    )
+    from ai_service.infrastructure.hardware import LocalHardwareRuleEngine
+
+    cpu = ComponentSpec(
+        id=UUID("11111111-1111-4111-8111-111111111111"),
+        name="Intel Core i5 14400F",
+        category=ComponentCategory.CPU,
+        price=4_000_000,
+        socket="LGA1700",
+        tdp_watts=65,
+        supported_ram_types=["DDR4", "DDR5"],
+    )
+    mb_desktop = ComponentSpec(
+        id=UUID("22222222-2222-4222-8222-222222222222"),
+        name="ASUS PRIME B760M-F D4",
+        category=ComponentCategory.MAINBOARD,
+        price=2_500_000,
+        socket="LGA1700",
+        ram_type="DDR4",
+        form_factor="Micro-ATX",
+        ram_slots=2,
+        m2_slots=2,
+    )
+    ram_rdimm = ComponentSpec(
+        id=UUID("33333333-3333-4333-8333-333333333333"),
+        name="RAM Samsung 16GB DDR4 2133MHz ECC Registered",
+        category=ComponentCategory.RAM,
+        price=900_000,
+        ram_type="DDR4",
+        capacity_gb=16,
+        kit_modules=1,
+        extra_specs={"form": "desktop", "ram_type": "DDR4"},
+    )
+    gpu = ComponentSpec(
+        id=UUID("44444444-4444-4444-8444-444444444444"),
+        name="RTX 5060 8GB",
+        category=ComponentCategory.GPU,
+        price=10_000_000,
+        tdp_watts=150,
+        gpu_length_mm=220,
+    )
+    psu = ComponentSpec(
+        id=UUID("55555555-5555-4555-8555-555555555555"),
+        name="PSU 650W",
+        category=ComponentCategory.PSU,
+        price=1_500_000,
+        wattage=650,
+    )
+    case = ComponentSpec(
+        id=UUID("66666666-6666-4666-8666-666666666666"),
+        name="Case mATX",
+        category=ComponentCategory.CASE,
+        price=800_000,
+        supported_form_factors=["Micro-ATX"],
+        max_gpu_length_mm=300,
+        max_cooler_height_mm=160,
+    )
+    cooler = ComponentSpec(
+        id=UUID("77777777-7777-4777-8777-777777777777"),
+        name="Air Cooler",
+        category=ComponentCategory.COOLER,
+        price=500_000,
+        supported_sockets=["LGA1700", "LGA3647"],
+        cooler_height_mm=150,
+        tdp_watts=150,
+    )
+    storage = ComponentSpec(
+        id=UUID("88888888-8888-4888-8888-888888888888"),
+        name="SSD 512GB",
+        category=ComponentCategory.STORAGE,
+        price=1_000_000,
+        capacity_gb=512,
+        interface="SATA",
+    )
+
+    desktop_parts = {
+        ComponentCategory.CPU: cpu,
+        ComponentCategory.MAINBOARD: mb_desktop,
+        ComponentCategory.RAM: ram_rdimm,
+        ComponentCategory.GPU: gpu,
+        ComponentCategory.PSU: psu,
+        ComponentCategory.CASE: case,
+        ComponentCategory.COOLER: cooler,
+        ComponentCategory.STORAGE: storage,
+    }
+    power = calculate_power_estimate(desktop_parts, UseCaseProfile.GAMING_1440P)
+    assert (
+        check_compatibility_status(desktop_parts, power.minimum_capacity_watts)
+        == CompatibilityStatus.INCOMPATIBLE
+    )
+
+    report = LocalHardwareRuleEngine().check_compatibility([cpu, mb_desktop, ram_rdimm])
+    assert not report.is_compatible
+    assert any(issue.category == "RAM_TYPE_MISMATCH" for issue in report.issues)
+
+    # Server / workstation RDIMM platform accepts RDIMM
+    xeon = cpu.model_copy(update={"name": "Intel Xeon Silver 4210", "socket": "LGA3647"})
+    c621 = mb_desktop.model_copy(
+        update={"name": "ASUS WS C621E SAGE Server", "socket": "LGA3647"}
+    )
+    server_parts = desktop_parts | {
+        ComponentCategory.CPU: xeon,
+        ComponentCategory.MAINBOARD: c621,
+    }
+    assert (
+        check_compatibility_status(server_parts, power.minimum_capacity_watts)
+        == CompatibilityStatus.COMPATIBLE
+    )

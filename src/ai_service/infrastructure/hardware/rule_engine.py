@@ -20,7 +20,10 @@ from ai_service.application.ports.hardware import (
     UpgradePathReport,
     WattageReport,
 )
-from ai_service.capabilities.pc_builder.compatibility import check_case_form_factor
+from ai_service.capabilities.pc_builder.compatibility import (
+    check_case_form_factor,
+    check_ram_ecc_compatibility,
+)
 from ai_service.capabilities.pc_builder.schemas import CompatibilityStatus
 
 STANDARD_PSU_SIZES = [450, 550, 650, 750, 850, 1000, 1200, 1600]
@@ -84,9 +87,10 @@ class LocalHardwareRuleEngine(HardwareRuleEngine):
                     )
                 )
 
-        # 2. Mainboard vs RAM Type Check (DDR4 vs DDR5)
+        # 2. Mainboard vs RAM Type Check (DDR4 vs DDR5 & ECC Registered/RDIMM)
         if mainboards and rams:
             mb = mainboards[0]
+            cpu_for_ram: ComponentSpec | None = cpus[0] if cpus else None
             mb_ram = _norm_str(mb.ram_type or mb.extra_specs.get("ram_type"))
             for ram in rams:
                 ram_type = _norm_str(ram.ram_type or ram.extra_specs.get("ram_type"))
@@ -98,6 +102,22 @@ class LocalHardwareRuleEngine(HardwareRuleEngine):
                             components_involved=[mb.name, ram.name],
                             message=f"Bo mạch chủ yêu cầu chuẩn {mb_ram} nhưng thanh RAM là chuẩn {ram_type}.",
                             suggestion=f"Đổi RAM sang chuẩn {mb_ram} để cắm vừa khe cắm trên bo mạch chủ.",
+                        )
+                    )
+                elif (
+                    check_ram_ecc_compatibility(mb, ram, cpu_for_ram)
+                    != CompatibilityStatus.COMPATIBLE
+                ):
+                    issues.append(
+                        CompatibilityIssue(
+                            level="ERROR",
+                            category="RAM_TYPE_MISMATCH",
+                            components_involved=[mb.name, ram.name],
+                            message=(
+                                "Thanh RAM là loại máy chủ ECC Registered (RDIMM), không tương thích với "
+                                "bo mạch chủ/CPU desktop phổ thông (chỉ nhận UDIMM)."
+                            ),
+                            suggestion="Đổi sang RAM desktop phổ thông (Non-ECC Unbuffered UDIMM).",
                         )
                     )
 

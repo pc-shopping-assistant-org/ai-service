@@ -13,6 +13,7 @@ from ai_service.application.ports.hardware import ComponentCategory, ComponentSp
 from ai_service.capabilities.pc_builder.compatibility import (
     case_supported_form_factors,
     check_case_form_factor,
+    check_ram_ecc_compatibility,
 )
 from ai_service.capabilities.pc_builder.errors import (
     CaseSupportMetadataError,
@@ -394,6 +395,8 @@ def check_compatibility_status(
             and ram.kit_modules is not None
             and ram.kit_modules > mb.ram_slots
         ):
+            return CompatibilityStatus.INCOMPATIBLE
+        if check_ram_ecc_compatibility(mb, ram, cpu) != CompatibilityStatus.COMPATIBLE:
             return CompatibilityStatus.INCOMPATIBLE
 
     # 3. Mainboard Form Factor vs Case: must be known and supported
