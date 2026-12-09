@@ -378,31 +378,29 @@ def test_model_tool_schema_strips_grammar_bloating_constraints():
 
 
 @pytest.mark.parametrize(
-    ("message", "expected_operator"),
-    [("25 triệu", "LTE"), ("Đúng 25 triệu", "EQ")],
+    ("raw_operator", "expected_operator"),
+    [(None, "LTE"), ("EQ", "EQ"), ("LTE", "LTE")],
 )
-def test_bare_budget_reply_without_pending_context_normalizes_eq_to_lte(
-    message, expected_operator
+def test_budget_operator_defaults_to_lte_when_omitted_and_preserves_explicit_operator(
+    raw_operator, expected_operator
 ):
     trusted = context()
     assert trusted.pending is None
+    item: dict[str, object] = {
+        "subject": "SETUP",
+        "predicate": "budget",
+        "value": 25_000_000,
+        "unit": "VND",
+        "quote": "tầm 25 triệu",
+    }
+    if raw_operator is not None:
+        item["operator"] = raw_operator
     call = ToolCall(
         call_id="budget",
         name="propose_requirements",
-        arguments={
-            "items": [
-                {
-                    "subject": "SETUP",
-                    "predicate": "budget",
-                    "value": 25_000_000,
-                    "unit": "VND",
-                    "operator": "EQ",
-                    "quote": message,
-                }
-            ]
-        },
+        arguments={"items": [item]},
     )
-    decision = normalize_control(call, [], message, trusted)
+    decision = normalize_control(call, [], "Build PC tầm 25 triệu", trusted)
     assert decision.action.draft.items[0].operator == expected_operator
 
 

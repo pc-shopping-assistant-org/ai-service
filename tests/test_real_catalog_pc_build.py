@@ -510,7 +510,7 @@ def test_sc109_budget_eq_cpu_model_eq_and_repeated_quote_in_message():
     )
     decision = normalize_control(call, [], msg, context())
     draft = decision.action.draft
-    assert draft.items[0].operator == "LTE"
+    assert draft.items[0].operator == "EQ"
 
     msg_id = uuid4()
     resolved = resolve_draft(
