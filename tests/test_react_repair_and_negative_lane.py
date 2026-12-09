@@ -668,26 +668,38 @@ def test_pareto_pruning_never_lets_rdimm_dominate_udimm_and_optimizer_passes_ver
         assert report is not None and report.hard_satisfied
 
 
-@pytest.mark.parametrize(
-    ("quote", "expected_op"),
-    [
-        ("tầm 30 triệu", "LTE"),
-        ("khoảng 25tr", "LTE"),
-        ("ngân sách 30 triệu", "LTE"),
-        ("30 triệu", "LTE"),
-        ("Đúng 30 triệu", "EQ"),
-        ("chính xác 25 triệu", "EQ"),
-        ("ít nhất 30 triệu", "EQ"),
-    ],
-)
-def test_approximate_budget_quotes_normalize_to_lte_without_breaking_exact_or_floor(
-    quote: str, expected_op: str
-):
+def test_budget_accepts_lte_and_eq_in_domain_without_keyword_regex(realistic_catalog):
+    from uuid import uuid4
+
+    from test_requirement_pipeline import rows
+
     from ai_service.capabilities.assistant.react.control_actions import (
         normalize_control,
     )
+    from ai_service.capabilities.assistant.requirements.build import (
+        optimize_requirements,
+        verify_receipt,
+    )
+    from ai_service.capabilities.assistant.requirements.compiler import (
+        compile_requirements,
+    )
+    from ai_service.capabilities.assistant.requirements.contracts import (
+        CanonicalRequirementState,
+        Evidence,
+        QuantityValue,
+        Requirement,
+        TextValue,
+    )
+    from ai_service.capabilities.assistant.requirements.diagnostics import (
+        CompilationReason,
+        CompilationStatus,
+    )
+    from ai_service.capabilities.assistant.requirements.publication import (
+        public_projection,
+    )
 
-    call = ToolCall(
+    # Omitting operator on SETUP.budget defaults to LTE without inspecting quote prose
+    call_omitted = ToolCall(
         call_id="prop-1",
         name="propose_requirements",
         arguments={
@@ -695,19 +707,64 @@ def test_approximate_budget_quotes_normalize_to_lte_without_breaking_exact_or_fl
                 {
                     "subject": "SETUP",
                     "predicate": "budget",
-                    "operator": "EQ",
                     "target": "GOAL",
                     "strength": "HARD",
                     "value": 30_000_000,
                     "unit": "VND",
-                    "quote": quote,
+                    "quote": "tầm 30 triệu",
                 }
             ]
         },
     )
-    decision = normalize_control(call, [], f"Build giúp mình bộ PC {quote}")
-    assert decision.action.kind == "PROPOSE_REQUIREMENTS"
-    assert decision.action.draft.items[0].operator == expected_op
+    decision = normalize_control(call_omitted, [], "Build PC tầm 30 triệu")
+    assert decision.action.draft.items[0].operator == "LTE"
+
+    # Explicit EQ on SETUP.budget is accepted by compiler, optimizer, verifier, and projection
+    catalog = rows(realistic_catalog)
+    ev = Evidence(message_id=uuid4(), start=0, end=12, quote="tầm 30 triệu")
+    g_budget = Requirement(
+        id=uuid4(),
+        subject="SETUP",
+        predicate="budget",
+        operator="EQ",
+        value=QuantityValue(amount=30_000_000, unit="VND"),
+        strength="HARD",
+        evidence=ev,
+    )
+    g_uc = Requirement(
+        id=uuid4(),
+        subject="WORKLOAD",
+        predicate="use_case",
+        operator="EQ",
+        value=TextValue(text="GAMING_1440P"),
+        strength="HARD",
+        evidence=ev,
+    )
+    st = CanonicalRequirementState(goals={g_budget.id: g_budget, g_uc.id: g_uc})
+    compiled = compile_requirements(st, catalog)
+    assert compiled.ready
+    assert compiled.optimizer_input is not None
+    assert compiled.optimizer_input.constraints.target_budget_vnd.value == 30_000_000
+
+    receipt = optimize_requirements(st, catalog, PCBuildApplicationService())
+    assert receipt.outcome == "BUILT"
+    report = verify_receipt(st, receipt, catalog)
+    assert report is not None and report.hard_satisfied
+    consultation, _ = public_projection(st, receipt, None)
+    assert consultation.constraints.target_budget_vnd.value == 30_000_000
+
+    # GTE on SETUP.budget remains unsupported
+    g_floor = g_budget.model_copy(update={"id": uuid4(), "operator": "GTE"})
+    compiled_floor = compile_requirements(
+        CanonicalRequirementState(goals={g_floor.id: g_floor, g_uc.id: g_uc}),
+        catalog,
+    )
+    assert not compiled_floor.ready
+    assert any(
+        m.status == CompilationStatus.UNSUPPORTED
+        and m.reason == CompilationReason.SUBJECT_PREDICATE_NOT_SUPPORTED
+        for m in compiled_floor.mapping
+    )
 
 
 @pytest.mark.asyncio

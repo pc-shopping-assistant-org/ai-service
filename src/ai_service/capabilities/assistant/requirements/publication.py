@@ -39,7 +39,7 @@ def public_projection(
         for r in requirements
         if r.subject == "SETUP"
         and r.predicate == "budget"
-        and r.operator == "LTE"
+        and r.operator in ("LTE", "EQ")
         and r.strength == "HARD"
         and isinstance(r.value, QuantityValue)
         and r.value.unit == "VND"
@@ -88,7 +88,7 @@ def public_projection(
         for r in requirements
         if r.subject == "SETUP"
         and r.predicate == "accessory_budget"
-        and r.operator == "LTE"
+        and r.operator in ("LTE", "EQ")
         and r.strength == "HARD"
         and isinstance(r.value, QuantityValue)
         and r.value.unit == "VND"

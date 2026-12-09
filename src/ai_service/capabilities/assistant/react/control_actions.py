@@ -4,11 +4,9 @@ from enum import StrEnum
 
 from ai_service.application.ports.web_search import WebPageReadStatus
 from ai_service.capabilities.assistant.requirements.contracts import QuantityValue
-from ai_service.capabilities.assistant.requirements.diagnostics import CompilationReason
 from ai_service.capabilities.assistant.requirements.resolver import RequirementDraft
 from ai_service.capabilities.assistant.requirements.units import (
     UnresolvedQuantityValue,
-    is_spending_cap_money_quote,
     unresolved_amount,
 )
 from ai_service.capabilities.assistant.source_quotes import (
@@ -33,11 +31,6 @@ from .model_contracts import (
     ResultSubmissionInput,
 )
 from .submissions import derive_final_action, resolve_result_selection, selected_answer
-
-PENDING_SPENDING_CAPS = {
-    "budget": CompilationReason.BUDGET_REQUIRED,
-    "accessory_budget": CompilationReason.ACCESSORY_BUDGET_REQUIRED,
-}
 
 
 class ControlName(StrEnum):
@@ -218,19 +211,6 @@ def normalize_control(
                 == item.value.amount
             ):
                 item.value = UnresolvedQuantityValue(amount=item.value.amount)
-        # Spending caps with bare money quotes (e.g. "28 triệu") default to upper-bound
-        # LTE even when the model leaves the default EQ operator, while explicit exact-amount
-        # quotes (e.g. "Đúng 30 triệu") stay EQ untouched.
-        for item in draft.items:
-            item_quote = effective_source[item.start : item.end]
-            if (
-                item.subject == "SETUP"
-                and item.operation == "SET"
-                and item.operator == "EQ"
-                and item.predicate in PENDING_SPENDING_CAPS
-                and is_spending_cap_money_quote(item_quote)
-            ):
-                item.operator = "LTE"
         # Existing IDs are globally unique; their trusted collection determines
         # scope, even when the provider repeats the default REQUIREMENT target.
         if context is not None:

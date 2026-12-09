@@ -217,7 +217,7 @@ def verify_satisfaction(
         if (
             r.subject == "SETUP"
             and r.predicate == "budget"
-            and r.operator == "LTE"
+            and r.operator in ("LTE", "EQ")
             and isinstance(value, QuantityValue)
             and value.unit == "VND"
         ):
@@ -225,7 +225,9 @@ def verify_satisfaction(
         elif (
             r.subject == "SETUP"
             and r.predicate == "accessory_budget"
+            and r.operator in ("LTE", "EQ")
             and isinstance(value, QuantityValue)
+            and value.unit == "VND"
         ):
             ok = accessory_spending <= value.amount
         elif (

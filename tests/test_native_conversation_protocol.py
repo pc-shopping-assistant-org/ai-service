@@ -106,31 +106,30 @@ def test_model_gets_pending_build_fields_when_user_answers_a_clarification():
 
 
 @pytest.mark.parametrize(
-    ("message", "expected_operator"), [("30 triệu", "LTE"), ("Đúng 30 triệu", "EQ")]
+    ("raw_operator", "expected_operator"),
+    [(None, "LTE"), ("LTE", "LTE"), ("EQ", "EQ")],
 )
-def test_bare_budget_reply_uses_pending_spending_cap(message, expected_operator):
+def test_bare_budget_reply_uses_pending_spending_cap(raw_operator, expected_operator):
     trusted = context()
     trusted.pending = PendingConversationContext(
         question="Ngân sách tối đa của bạn là bao nhiêu?",
         missing_fields=[CompilationReason.BUDGET_REQUIRED],
     )
+    item: dict[str, object] = {
+        "subject": "SETUP",
+        "predicate": "budget",
+        "value": 30_000_000,
+        "unit": "VND",
+        "quote": "30 triệu",
+    }
+    if raw_operator is not None:
+        item["operator"] = raw_operator
     call = ToolCall(
         call_id="budget",
         name="propose_requirements",
-        arguments={
-            "items": [
-                {
-                    "subject": "SETUP",
-                    "predicate": "budget",
-                    "value": 30_000_000,
-                    "unit": "VND",
-                    "operator": "EQ",
-                    "quote": message,
-                }
-            ]
-        },
+        arguments={"items": [item]},
     )
-    decision = normalize_control(call, [], message, trusted)
+    decision = normalize_control(call, [], "30 triệu", trusted)
     assert decision.action.draft.items[0].operator == expected_operator
 
 

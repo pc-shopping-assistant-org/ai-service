@@ -128,8 +128,16 @@ class RequirementInput(Contract):
             if value is not None
             else None
         )
+        operator = (
+            "LTE"
+            if "operator" not in self.model_fields_set
+            and self.subject == "SETUP"
+            and self.predicate in ("budget", "accessory_budget")
+            else self.operator
+        )
         return QuotedDraftItem.model_validate(
-            self.model_dump(exclude={"value", "unit"}) | {"value": projected}
+            self.model_dump(exclude={"value", "unit"})
+            | {"operator": operator, "value": projected}
         )
 
     @classmethod

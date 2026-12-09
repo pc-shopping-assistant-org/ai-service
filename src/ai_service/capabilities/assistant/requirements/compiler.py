@@ -529,7 +529,7 @@ def compile_requirements(
         elif (
             r.subject == "SETUP"
             and r.predicate == "budget"
-            and r.operator == "LTE"
+            and r.operator in ("LTE", "EQ")
             and isinstance(v, QuantityValue)
             and v.unit == "VND"
         ):

@@ -116,7 +116,7 @@ def compile_setup(
             scopes.add(BudgetScope(value.text))
         elif (
             rule.predicate == "accessory_budget"
-            and rule.operator == "LTE"
+            and rule.operator in ("LTE", "EQ")
             and rule.strength == "HARD"
             and isinstance(value, QuantityValue)
             and value.unit == "VND"
