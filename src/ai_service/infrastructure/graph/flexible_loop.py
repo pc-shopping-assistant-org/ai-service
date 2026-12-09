@@ -179,6 +179,9 @@ def build_loop_nodes(
         return runtime.bounded(
             state,
             {
+                "decision": FlexibleDecision(action=fallback_action).model_dump(
+                    mode="json"
+                ),
                 "answer": answer.model_dump(mode="json"),
                 "repair_feedback": None,
                 "phase": ReActPhase.READY_TO_PUBLISH.code,

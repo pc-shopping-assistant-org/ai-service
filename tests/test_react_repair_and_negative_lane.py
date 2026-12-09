@@ -1029,10 +1029,16 @@ def test_structured_dimm_type_takes_precedence_over_name_heuristics():
 async def test_canonical_build_fallback_recovers_on_repair_exhaustion_only_with_built_outcome(
     realistic_catalog,
 ):
+    from uuid import uuid4
+
+    from test_flexible_publication import base_snapshot
     from test_react_tools import state
     from test_requirement_pipeline import rows
 
     from ai_service.capabilities.assistant.react.contracts import ReactLimits
+    from ai_service.capabilities.assistant.react.snapshot_publication import (
+        FlexiblePublicationInput,
+    )
 
     trusted = context(state(), rows(realistic_catalog))
     requirements = [
@@ -1040,6 +1046,7 @@ async def test_canonical_build_fallback_recovers_on_repair_exhaustion_only_with_
             kind="BUILD", constraints_revision=trusted.requirements.revision
         )
     ]
+    msg = "Build giúp mình bộ PC gaming 1440p"
 
     class AlwaysBadAfterBuildModel:
         def __init__(self) -> None:
@@ -1089,13 +1096,21 @@ async def test_canonical_build_fallback_recovers_on_repair_exhaustion_only_with_
         Budget(),
         conversation_revision=0,
         limits=ReactLimits(max_repairs=2),
+        publication=FlexiblePublicationInput(
+            accepted=base_snapshot(trusted),
+            task_message_id=uuid4(),
+            task_message=msg,
+            request_message=msg,
+        ),
     )
-    result = await compiled.ainvoke({"message": "Build giúp mình bộ PC gaming 1440p"})
+    result = await compiled.ainvoke({"message": msg})
     assert result["phase"] == "READY_TO_PUBLISH"
     assert result["answer"]["outcome"] == "BUILT"
     assert "Ryzen 5 7500F" not in result["answer"]["text"]
     assert "RTX 4070 SUPER" not in result["answer"]["text"]
     assert result["answer"]["evidence_refs"]
+    assert result.get("accepted_snapshot") is not None
+    assert result["accepted_snapshot"]["public_build"] is not None
 
     # Without a verified BUILT outcome (e.g., ANSWER task never satisfied), repair exhaustion must still raise
     class AlwaysRespondModel:
