@@ -945,13 +945,22 @@ def test_structured_dimm_type_takes_precedence_over_name_heuristics():
         check_ram_ecc_compatibility,
         is_registered_ecc_ram,
     )
+    from ai_service.capabilities.pc_builder.schemas import CompatibilityStatus
 
-    cpu = ComponentSpec(
+    cpu_desktop = ComponentSpec(
         id=UUID("11111111-1111-4111-8111-111111111112"),
         name="Intel Core i5 14400F",
         category=ComponentCategory.CPU,
         price=4_000_000,
         socket="LGA1700",
+    )
+    cpu_rdimm = ComponentSpec(
+        id=UUID("11111111-1111-4111-8111-111111111113"),
+        name="Workstation CPU",
+        category=ComponentCategory.CPU,
+        price=12_000_000,
+        socket="LGA4677",
+        extra_specs={"supported_dimm_types": ["RDIMM"]},
     )
     mb_udimm = ComponentSpec(
         id=UUID("22222222-2222-4222-8222-222222222223"),
@@ -964,14 +973,14 @@ def test_structured_dimm_type_takes_precedence_over_name_heuristics():
     )
     mb_rdimm = ComponentSpec(
         id=UUID("22222222-2222-4222-8222-222222222224"),
-        name="Workstation Board",
+        name="Custom Board",
         category=ComponentCategory.MAINBOARD,
         price=7_500_000,
-        socket="LGA1700",
+        socket="LGA4677",
         ram_type="DDR4",
         extra_specs={"supported_dimm_types": ["RDIMM"]},
     )
-    # Clean product name, but structured dimm_type=RDIMM -> must reject on UDIMM board, accept on RDIMM board
+    # Clean product name, but structured dimm_type=RDIMM -> rejected on UDIMM board, accepted on RDIMM platform
     ram_structured_rdimm = ComponentSpec(
         id=UUID("33333333-3333-4333-8333-333333333334"),
         name="Samsung 16GB DDR4 3200MHz",
@@ -983,8 +992,18 @@ def test_structured_dimm_type_takes_precedence_over_name_heuristics():
     assert ram_structured_rdimm.dimm_type == "RDIMM"
     assert mb_udimm.supported_dimm_types == ["UDIMM"]
     assert is_registered_ecc_ram(ram_structured_rdimm)
-    assert check_ram_ecc_compatibility(ram_structured_rdimm, mb_udimm, cpu) is not None
-    assert check_ram_ecc_compatibility(ram_structured_rdimm, mb_rdimm, cpu) is None
+    assert (
+        check_ram_ecc_compatibility(mb_udimm, ram_structured_rdimm, cpu_desktop)
+        == CompatibilityStatus.INCOMPATIBLE
+    )
+    assert (
+        check_ram_ecc_compatibility(mb_rdimm, ram_structured_rdimm, cpu_desktop)
+        == CompatibilityStatus.INCOMPATIBLE
+    )
+    assert (
+        check_ram_ecc_compatibility(mb_rdimm, ram_structured_rdimm, cpu_rdimm)
+        == CompatibilityStatus.COMPATIBLE
+    )
 
     # Noisy product name, but structured dimm_type=UDIMM -> structured metadata wins
     ram_structured_udimm = ComponentSpec(
@@ -996,5 +1015,11 @@ def test_structured_dimm_type_takes_precedence_over_name_heuristics():
         extra_specs={"dimm_type": "UDIMM"},
     )
     assert not is_registered_ecc_ram(ram_structured_udimm)
-    assert check_ram_ecc_compatibility(ram_structured_udimm, mb_udimm, cpu) is None
-    assert check_ram_ecc_compatibility(ram_structured_udimm, mb_rdimm, cpu) is not None
+    assert (
+        check_ram_ecc_compatibility(mb_udimm, ram_structured_udimm, cpu_desktop)
+        == CompatibilityStatus.COMPATIBLE
+    )
+    assert (
+        check_ram_ecc_compatibility(mb_rdimm, ram_structured_udimm, cpu_rdimm)
+        == CompatibilityStatus.INCOMPATIBLE
+    )
