@@ -80,9 +80,12 @@ def check_ram_ecc_compatibility(
     cpu: ComponentSpec | None = None,
 ) -> CompatibilityStatus:
     """Check DIMM module compatibility (structured dimm_type first, RDIMM/desktop fallback)."""
-    if ram.dimm_type is not None and mb.supported_dimm_types:
-        if ram.dimm_type not in mb.supported_dimm_types:
-            return CompatibilityStatus.INCOMPATIBLE
+    if (
+        ram.dimm_type is not None
+        and mb.supported_dimm_types
+        and ram.dimm_type not in mb.supported_dimm_types
+    ):
+        return CompatibilityStatus.INCOMPATIBLE
     if not is_registered_ecc_ram(ram):
         return CompatibilityStatus.COMPATIBLE
     if not supports_registered_ecc_ram(mb):
