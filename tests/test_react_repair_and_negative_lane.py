@@ -616,7 +616,10 @@ def test_ecc_registered_ram_is_rejected_on_desktop_boards_in_optimizer_and_rule_
 def test_pareto_pruning_never_lets_rdimm_dominate_udimm_and_optimizer_passes_verify_receipt():
     from ai_service.application.ports.hardware import ComponentCategory, ComponentSpec
     from ai_service.capabilities.pc_builder.pruning import dominates
-    from ai_service.capabilities.pc_builder.schemas import BuildObjective, UseCaseProfile
+    from ai_service.capabilities.pc_builder.schemas import (
+        BuildObjective,
+        UseCaseProfile,
+    )
 
     udimm = ComponentSpec(
         id=UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"),
@@ -644,7 +647,6 @@ def test_pareto_pruning_never_lets_rdimm_dominate_udimm_and_optimizer_passes_ver
 
     snapshot = Path("benchmark/fixtures/catalog_snapshot.json")
     if snapshot.is_file():
-        from benchmark.runner.production_runtime import FrozenProductCatalog
         from test_build_objective_flow import _state_with_objective
 
         from ai_service.capabilities.assistant.requirements.build import (
@@ -654,6 +656,7 @@ def test_pareto_pruning_never_lets_rdimm_dominate_udimm_and_optimizer_passes_ver
         from ai_service.capabilities.pc_builder.compatibility import (
             is_registered_ecc_ram,
         )
+        from benchmark.runner.production_runtime import FrozenProductCatalog
 
         cat = FrozenProductCatalog(snapshot)
         st = _state_with_objective("PERFORMANCE", budget=30_000_000)
@@ -680,7 +683,9 @@ def test_pareto_pruning_never_lets_rdimm_dominate_udimm_and_optimizer_passes_ver
 def test_approximate_budget_quotes_normalize_to_lte_without_breaking_exact_or_floor(
     quote: str, expected_op: str
 ):
-    from ai_service.capabilities.assistant.react.control_actions import normalize_control
+    from ai_service.capabilities.assistant.react.control_actions import (
+        normalize_control,
+    )
 
     call = ToolCall(
         call_id="prop-1",
