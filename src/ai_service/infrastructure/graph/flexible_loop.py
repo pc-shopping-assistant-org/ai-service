@@ -42,6 +42,7 @@ from ai_service.capabilities.assistant.react.contracts import (
 )
 from ai_service.capabilities.assistant.react.dialogue import validate_response
 from ai_service.capabilities.assistant.react.outcomes import (
+    AnswerValidationError,
     InvalidTaskAnswer,
     validate_final_answer,
 )
@@ -82,85 +83,6 @@ from ai_service.infrastructure.graph.tool_batches import execute_tool_batch
 
 _CORE_BUILD_SUBJECTS = frozenset({"SETUP", "WORKLOAD"})
 logger = logging.getLogger(__name__)
-
-_FINAL_ANSWER_REPAIR_MAP: dict[str, tuple[str, list[str]]] = {
-    "Web excerpt must match selected source content": (
-        "MISSING_EVIDENCE",
-        ["submit_result.quotes_must_be_verbatim"],
-    ),
-    "Research answer requires selected source excerpts or typed facts": (
-        "MISSING_EVIDENCE",
-        ["submit_result.quotes"],
-    ),
-    "Web answer requires source excerpts": (
-        "MISSING_EVIDENCE",
-        ["submit_result.quotes"],
-    ),
-    "Product review requires source excerpts": (
-        "MISSING_EVIDENCE",
-        ["submit_result.quotes"],
-    ),
-    "Product review requires read web page evidence": (
-        "MISSING_EVIDENCE",
-        ["submit_result.refs", "submit_result.quotes"],
-    ),
-    "Server owns web citation links": (
-        "INVALID_ACTION",
-        ["remove_urls_from_text"],
-    ),
-    "Build explanation references hardware not present in verified build": (
-        "INVALID_ACTION",
-        ["submit_result.explanation_must_match_build_parts"],
-    ),
-    "Unknown or duplicate evidence reference": (
-        "MISSING_EVIDENCE",
-        ["submit_result.refs"],
-    ),
-    "Explanation must cite selected canonical evidence": (
-        "MISSING_EVIDENCE",
-        ["submit_result.refs"],
-    ),
-    "Answer completion requires typed evidence": (
-        "MISSING_EVIDENCE",
-        ["submit_result.refs"],
-    ),
-    "Unknown build evidence reference": (
-        "MISSING_EVIDENCE",
-        ["submit_result.build_ref"],
-    ),
-    "Built answer requires an optimizer build reference": (
-        "MISSING_EVIDENCE",
-        ["submit_result.build_ref"],
-    ),
-    "Build completion requires a verified optimizer outcome": (
-        "MISSING_EVIDENCE",
-        ["submit_result.build_ref"],
-    ),
-    "Comparison completion requires all requested canonical products": (
-        "TASK_INCOMPLETE",
-        ["submit_result.refs"],
-    ),
-    "Answer must cover the selected canonical products": (
-        "TASK_INCOMPLETE",
-        ["submit_result.refs"],
-    ),
-    "Web answer candidate must provide synthesized text": (
-        "TASK_INCOMPLETE",
-        ["submit_result.explanation"],
-    ),
-    "Unknown/conflicting fact requires unresolved insufficient evidence": (
-        "MISSING_EVIDENCE",
-        ["submit_result.calls"],
-    ),
-    "No-solution receipt requires scoped search validation": (
-        "SEARCH_PROOF_REQUIRED",
-        ["supporting_tool_call_ids", "search_evidence"],
-    ),
-}
-
-
-def _final_answer_repair(reason: str) -> tuple[str, list[str]]:
-    return _FINAL_ANSWER_REPAIR_MAP.get(reason, ("TASK_INCOMPLETE", []))
 
 
 @dataclass(frozen=True, slots=True)
@@ -763,6 +685,25 @@ def build_loop_nodes(
                 task_indices=exc.task_indices,
                 next_actions=[a for a in ActionKind if a != ActionKind.RESPOND],
             )
+        except AnswerValidationError as exc:
+            logger.warning(
+                "validate.final_answer_rejected outcome=%s repair_code=%s reason=%s build_ref=%s refs=%s calls=%s",
+                action.outcome,
+                exc.repair_code,
+                str(exc)[:160],
+                action.answer.build_ref,
+                action.answer.evidence_refs[:8],
+                action.supporting_tool_call_ids[:8],
+            )
+            non_respond: list[ActionKind] = [
+                a for a in ActionKind if a != ActionKind.RESPOND
+            ]
+            return runtime.repair(
+                state,
+                exc.repair_code,
+                exc.missing_fields or None,
+                next_actions=non_respond,
+            )
         except ValueError as exc:
             logger.warning(
                 "validate.final_answer_rejected outcome=%s reason=%s build_ref=%s refs=%s calls=%s",
@@ -772,9 +713,7 @@ def build_loop_nodes(
                 action.answer.evidence_refs[:8],
                 action.supporting_tool_call_ids[:8],
             )
-            non_respond: list[ActionKind] = [
-                a for a in ActionKind if a != ActionKind.RESPOND
-            ]
+            non_respond = [a for a in ActionKind if a != ActionKind.RESPOND]
             if action.outcome in {"INFEASIBLE", "SEARCH_INCOMPLETE"}:
                 return runtime.repair(
                     state,
@@ -789,9 +728,8 @@ def build_loop_nodes(
                     ["supporting_tool_call_ids"],
                     next_actions=non_respond,
                 )
-            code, missing = _final_answer_repair(str(exc))
             return runtime.repair(
-                state, code, missing or None, next_actions=non_respond
+                state, "TASK_INCOMPLETE", None, next_actions=non_respond
             )
         return runtime.bounded(
             state,

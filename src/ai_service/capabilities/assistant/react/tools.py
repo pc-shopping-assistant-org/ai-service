@@ -84,6 +84,7 @@ from .contracts import (
     result_web_pages,
     web_evidence_refs,
 )
+from .outcomes import AnswerValidationError
 from .web_research import (
     PageOffsetError,
     ResearchArgumentsError,
@@ -571,16 +572,28 @@ def _format_product_fallback_lines(products: list[ProductEvidence]) -> str:
 
 MIN_ELLIPSIS_QUOTE_SEGMENT_CHARS = 15
 _ELLIPSIS_SPLIT_PATTERN = re.compile(r"(?:\s*(?:\.{3,}|…)\s*)+")
-_BUILD_MODEL_TOKEN_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"\b(?:rtx|gtx|rx)\s*[0-9]{4}(?:\s*(?:ti|super|xt|xtx|gre))?\b", re.IGNORECASE),
-    re.compile(
-        r"\b(?:ryzen\s*[3579]\s*[0-9]{4}[a-z0-9]*|"
-        r"i[3579][-\s]*[0-9]{4,5}[a-z]{0,2}|"
-        r"core\s+ultra\s*[579]\s*[0-9]{3}[a-z]{0,2})\b",
-        re.IGNORECASE,
+_BUILD_SLOT_MODEL_PATTERNS: tuple[tuple[ComponentCategory, re.Pattern[str]], ...] = (
+    (
+        ComponentCategory.GPU,
+        re.compile(
+            r"\b(?:(?:rtx|gtx|rx)\s*[0-9]{4}(?:\s*(?:ti|super|xt|xtx|gre))?|"
+            r"arc\s*[ab][0-9]{3})\b",
+            re.IGNORECASE,
+        ),
     ),
-    re.compile(r"\bddr[45]\b", re.IGNORECASE),
-    re.compile(r"\b[abhxz][4-8][125679]0\b", re.IGNORECASE),
+    (
+        ComponentCategory.CPU,
+        re.compile(
+            r"\b(?:ryzen\s*[3579]\s*[0-9]{4}[a-z0-9]*|"
+            r"i[3579][-\s]*[0-9]{4,5}[a-z]{0,2}|"
+            r"core\s+ultra\s*[579]\s*[0-9]{3}[a-z]{0,2})\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        ComponentCategory.MAINBOARD,
+        re.compile(r"\b([abhxz][4-8][125679]0)(?:[mei])?\b", re.IGNORECASE),
+    ),
 )
 
 
@@ -590,45 +603,83 @@ def _normalize_hardware_text(text: str) -> str:
     return f" {cleaned.strip()} " if cleaned.strip() else " "
 
 
+def _extract_slot_model_tokens(
+    text: str, pattern: re.Pattern[str]
+) -> set[str]:
+    tokens: set[str] = set()
+    for match in pattern.finditer(text):
+        raw = match.group(1) if match.lastindex else match.group(0)
+        token = _normalize_hardware_text(raw).strip()
+        if token:
+            tokens.add(token)
+    return tokens
+
+
+def _part_grounding_text(part: ComponentSpec) -> str:
+    return " ".join(
+        str(v)
+        for v in (
+            part.name,
+            part.brand,
+            part.socket,
+            part.extra_specs.get("chipset") if part.extra_specs else None,
+        )
+        if v
+    )
+
+
 def _verify_build_explanation_grounding(
     explanation_text: str,
     build: BuildResult,
     selected_results: Sequence[object],
     saved: object | None,
 ) -> None:
-    """Reject build explanations that name CPU/GPU/DDR/chipset models absent from verified evidence."""
+    """Reject build explanations that contradict a build slot (CPU/GPU/MAINBOARD).
+
+    Comparative prose (e.g. naming an alternative alongside the actual selected
+    part for that slot, or referencing a part present in verified evidence) is
+    allowed; naming only a foreign model for a slot while omitting the actual
+    selected part is rejected.
+    """
     selected_build = build.receipt.build
     if selected_build is None or not explanation_text:
         return
-    corpus_parts: list[str] = []
-    for part in selected_build.parts.values():
-        corpus_parts.extend(
-            str(v)
-            for v in (
-                part.name,
-                part.brand,
-                part.socket,
-                part.ram_type,
-                part.extra_specs.get("chipset") if part.extra_specs else None,
-                part.extra_specs.get("memory_types") if part.extra_specs else None,
-            )
-            if v
-        )
+    verified_parts: list[str] = [
+        _part_grounding_text(part) for part in selected_build.parts.values()
+    ]
     if saved is not None and hasattr(saved, "snapshot"):
-        corpus_parts.extend(part.name for part in saved.snapshot.parts)
+        verified_parts.extend(part.name for part in saved.snapshot.parts)
     for payload in selected_results:
         if isinstance(payload, DetailsResult):
-            corpus_parts.append(payload.product.name)
+            verified_parts.append(payload.product.name)
         elif isinstance(payload, (CatalogResult, ComparisonResult)):
-            corpus_parts.extend(product.name for product in payload.products)
-    corpus = _normalize_hardware_text(" ".join(corpus_parts))
-    for pattern in _BUILD_MODEL_TOKEN_PATTERNS:
-        for match in pattern.finditer(explanation_text):
-            token = _normalize_hardware_text(match.group(0)).strip()
-            if token and f" {token} " not in corpus and token not in corpus:
-                raise ValueError(
-                    "Build explanation references hardware not present in verified build"
-                )
+            verified_parts.extend(product.name for product in payload.products)
+    verified_text = " ".join(verified_parts)
+    normalized_verified = _normalize_hardware_text(verified_text)
+
+    for slot, pattern in _BUILD_SLOT_MODEL_PATTERNS:
+        mentioned = _extract_slot_model_tokens(explanation_text, pattern)
+        if not mentioned:
+            continue
+        slot_part = selected_build.parts.get(slot)
+        slot_text = _part_grounding_text(slot_part) if slot_part is not None else ""
+        normalized_slot = _normalize_hardware_text(slot_text)
+        slot_tokens = _extract_slot_model_tokens(slot_text, pattern)
+        if any(
+            token in slot_tokens or f" {token} " in normalized_slot
+            for token in mentioned
+        ):
+            continue
+        verified_tokens = _extract_slot_model_tokens(verified_text, pattern)
+        if any(
+            token not in verified_tokens and f" {token} " not in normalized_verified
+            for token in mentioned
+        ):
+            raise AnswerValidationError(
+                "Build explanation references hardware not present in verified build",
+                repair_code="INVALID_ACTION",
+                missing_fields=["submit_result.explanation_must_match_build_parts"],
+            )
 
 
 def _matches_source_content(quote: str, content: str) -> bool:
@@ -695,14 +746,22 @@ def validate_answer(
         else None
     )
     if not selected <= known or len(selected) != len(candidate.evidence_refs):
-        raise ValueError("Unknown or duplicate evidence reference")
+        raise AnswerValidationError(
+            "Unknown or duplicate evidence reference",
+            repair_code="MISSING_EVIDENCE",
+            missing_fields=["submit_result.refs"],
+        )
     selected_results = [
         item.result for item in results if selected.intersection(item.evidence_refs)
     ]
     builds = [p for p in selected_results if isinstance(p, BuildResult)]
     build = next((p for p in builds if p.build_ref == candidate.build_ref), None)
     if candidate.build_ref is not None and build is None:
-        raise ValueError("Unknown build evidence reference")
+        raise AnswerValidationError(
+            "Unknown build evidence reference",
+            repair_code="MISSING_EVIDENCE",
+            missing_fields=["submit_result.build_ref"],
+        )
     for task in required:
         task = CompletionRequirement.model_validate(task.model_dump())
         if task.kind == "BUILD":
@@ -711,8 +770,10 @@ def validate_answer(
                 or task.constraints_revision != context.requirements.revision
                 or build.receipt.outcome not in {"BUILT", "INFEASIBLE"}
             ):
-                raise ValueError(
-                    "Build completion requires a verified optimizer outcome"
+                raise AnswerValidationError(
+                    "Build completion requires a verified optimizer outcome",
+                    repair_code="MISSING_EVIDENCE",
+                    missing_fields=["submit_result.build_ref"],
                 )
             if build.receipt.compilation.state_hash != canonical_hash(
                 context.requirements
@@ -726,8 +787,10 @@ def validate_answer(
                 and all(product.evidence_ref in selected for product in p.products)
                 for p in selected_results
             ):
-                raise ValueError(
-                    "Comparison completion requires all requested canonical products"
+                raise AnswerValidationError(
+                    "Comparison completion requires all requested canonical products",
+                    repair_code="TASK_INCOMPLETE",
+                    missing_fields=["submit_result.refs"],
                 )
         elif task.kind == "EXPLAIN_SAVED_BUILD":
             if saved is None or task.saved_build_ref != saved.evidence_ref:
@@ -753,16 +816,32 @@ def validate_answer(
             if not set(task.product_ids) <= {
                 product.product_id for product in products
             }:
-                raise ValueError("Answer must cover the selected canonical products")
+                raise AnswerValidationError(
+                    "Answer must cover the selected canonical products",
+                    repair_code="TASK_INCOMPLETE",
+                    missing_fields=["submit_result.refs"],
+                )
         elif not selected_results and saved is None:
-            raise ValueError("Answer completion requires typed evidence")
+            raise AnswerValidationError(
+                "Answer completion requires typed evidence",
+                repair_code="MISSING_EVIDENCE",
+                missing_fields=["submit_result.refs"],
+            )
     explanation_text = ""
     if candidate.explanation is not None:
         refs = candidate.explanation.evidence_refs
         if len(set(refs)) != len(refs) or not set(refs) <= selected:
-            raise ValueError("Explanation must cite selected canonical evidence")
+            raise AnswerValidationError(
+                "Explanation must cite selected canonical evidence",
+                repair_code="MISSING_EVIDENCE",
+                missing_fields=["submit_result.refs"],
+            )
         if re.search(r"https?://|www\.", candidate.explanation.text, re.IGNORECASE):
-            raise ValueError("Server owns web citation links")
+            raise AnswerValidationError(
+                "Server owns web citation links",
+                repair_code="INVALID_ACTION",
+                missing_fields=["remove_urls_from_text"],
+            )
         explanation_text = candidate.explanation.text.strip()
 
     canonical_blocks: list[str] = []
@@ -807,7 +886,11 @@ def validate_answer(
         content = (page.content or "") if page is not None else ""
         matched = _matches_source_content(excerpt.quote, content)
         if page is None or excerpt.evidence_ref not in selected or not matched:
-            raise ValueError("Web excerpt must match selected source content")
+            raise AnswerValidationError(
+                "Web excerpt must match selected source content",
+                repair_code="MISSING_EVIDENCE",
+                missing_fields=["submit_result.quotes_must_be_verbatim"],
+            )
 
     excerpt_refs = {excerpt.evidence_ref for excerpt in candidate.web_excerpts}
     for payload in selected_results:
@@ -816,15 +899,25 @@ def validate_answer(
             or any(fact.evidence_ref in selected for fact in page.facts)
             for page in result_web_pages(payload)
         ):
-            raise ValueError(
-                "Research answer requires selected source excerpts or typed facts"
+            raise AnswerValidationError(
+                "Research answer requires selected source excerpts or typed facts",
+                repair_code="MISSING_EVIDENCE",
+                missing_fields=["submit_result.quotes"],
             )
 
     if candidate.review is not None:
         if not web_pages:
-            raise ValueError("Product review requires read web page evidence")
+            raise AnswerValidationError(
+                "Product review requires read web page evidence",
+                repair_code="MISSING_EVIDENCE",
+                missing_fields=["submit_result.refs", "submit_result.quotes"],
+            )
         if not candidate.web_excerpts:
-            raise ValueError("Product review requires source excerpts")
+            raise AnswerValidationError(
+                "Product review requires source excerpts",
+                repair_code="MISSING_EVIDENCE",
+                missing_fields=["submit_result.quotes"],
+            )
         review_fields = [
             candidate.review.product_name,
             candidate.review.summary,
@@ -835,7 +928,11 @@ def validate_answer(
         if any(
             re.search(r"https?://|www\.", text, re.IGNORECASE) for text in review_fields
         ):
-            raise ValueError("Server owns web citation links")
+            raise AnswerValidationError(
+                "Server owns web citation links",
+                repair_code="INVALID_ACTION",
+                missing_fields=["remove_urls_from_text"],
+            )
 
     fact_lines: list[str] = []
     for page in web_pages:
@@ -936,12 +1033,24 @@ def validate_answer(
         # Catalog/build output stays canonical even when web sources are selected.
         candidate_body = ""
         if re.search(r"https?://|www\.", candidate.text, re.IGNORECASE):
-            raise ValueError("Server owns web citation links")
+            raise AnswerValidationError(
+                "Server owns web citation links",
+                repair_code="INVALID_ACTION",
+                missing_fields=["remove_urls_from_text"],
+            )
         if not has_verified_evidence and not canonical_blocks:
             if not candidate.text.strip():
-                raise ValueError("Web answer candidate must provide synthesized text")
+                raise AnswerValidationError(
+                    "Web answer candidate must provide synthesized text",
+                    repair_code="TASK_INCOMPLETE",
+                    missing_fields=["submit_result.explanation"],
+                )
             if not candidate.web_excerpts:
-                raise ValueError("Web answer requires source excerpts")
+                raise AnswerValidationError(
+                    "Web answer requires source excerpts",
+                    repair_code="MISSING_EVIDENCE",
+                    missing_fields=["submit_result.quotes"],
+                )
         if candidate.review is not None:
             review_parts = [
                 f"### Đánh giá: {candidate.review.product_name}",

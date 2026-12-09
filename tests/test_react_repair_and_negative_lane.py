@@ -28,7 +28,10 @@ from ai_service.capabilities.assistant.react.contracts import (
     ToolResult,
     WebExcerpt,
 )
-from ai_service.capabilities.assistant.react.outcomes import validate_final_answer
+from ai_service.capabilities.assistant.react.outcomes import (
+    AnswerValidationError,
+    validate_final_answer,
+)
 from ai_service.capabilities.assistant.react.submissions import (
     ResultSelection,
     SubmitResults,
@@ -396,17 +399,17 @@ async def test_built_explanation_rejects_hallucinated_parts_and_repairs_cleanly(
         __import__("ai_service.application.ports.hardware", fromlist=["ComponentCategory"]).ComponentCategory.CPU
     ].name
 
-    # Hallucinating an unrelated CPU/GPU/RAM generation fails validation
+    # Hallucinating an unrelated CPU/GPU/mainboard fails validation with typed repair metadata
     with pytest.raises(
-        ValueError, match="Build explanation references hardware not present"
-    ):
+        AnswerValidationError, match="Build explanation references hardware not present"
+    ) as exc_info:
         validate_answer(
             AnswerCandidate(
                 text="unused",
                 evidence_refs=build_res.evidence_refs,
                 build_ref=build_ref,
                 explanation={
-                    "text": "Bộ PC dùng Ryzen 5 7500F cùng RTX 4070 SUPER cực mạnh.",
+                    "text": "Bộ PC dùng Ryzen 5 7500F + B650M cùng RTX 4070 SUPER cực mạnh.",
                     "evidence_refs": build_res.evidence_refs,
                 },
             ),
@@ -418,6 +421,40 @@ async def test_built_explanation_rejects_hallucinated_parts_and_repairs_cleanly(
                 )
             ],
         )
+    assert exc_info.value.repair_code == "INVALID_ACTION"
+    assert exc_info.value.missing_fields == [
+        "submit_result.explanation_must_match_build_parts"
+    ]
+
+    actual_gpu = actual_parts[
+        __import__(
+            "ai_service.application.ports.hardware", fromlist=["ComponentCategory"]
+        ).ComponentCategory.GPU
+    ].name
+
+    # Comparative prose naming actual slot part alongside an alternative or DDR4/DDR5 passes
+    comparative = validate_answer(
+        AnswerCandidate(
+            text="unused",
+            evidence_refs=build_res.evidence_refs,
+            build_ref=build_ref,
+            explanation={
+                "text": (
+                    f"Cấu hình sử dụng {actual_cpu} tiết kiệm hơn Ryzen 5 7500F, "
+                    f"đi kèm {actual_gpu} mạnh hơn RTX 4060 và chọn DDR4 thay vì DDR5 để tối ưu ngân sách."
+                ),
+                "evidence_refs": build_res.evidence_refs,
+            },
+        ),
+        [build_res],
+        trusted,
+        [
+            CompletionRequirement(
+                kind="BUILD", constraints_revision=trusted.requirements.revision
+            )
+        ],
+    )
+    assert comparative.status == "COMPLETED"
 
     # Naming actual build part passes cleanly
     valid = validate_answer(
@@ -848,3 +885,116 @@ async def test_plain_respond_after_research_forces_submit_result_with_citations(
     assert seen_repairs[-1].allowed_next_actions == [ActionKind.FINAL_ANSWER]
     assert "Nguồn tham khảo:" in result["answer"]["text"]
     assert "https://" in result["answer"]["text"]
+
+
+@pytest.mark.asyncio
+async def test_answer_validation_error_carries_typed_repair_metadata_without_string_map():
+    from ai_service.infrastructure.graph import flexible_loop
+
+    assert not hasattr(flexible_loop, "_FINAL_ANSWER_REPAIR_MAP")
+    assert not hasattr(flexible_loop, "_final_answer_repair")
+
+    content = "RTX 5070 lists 250 W TGP."
+    reader = MockWebPageReader(content=content)
+    dispatcher = ToolDispatcher(
+        Catalog(), PCBuildApplicationService(), MockSearchClient(), reader
+    )
+    trusted = context()
+    page = await dispatcher.execute(
+        ToolCall(
+            call_id="read-typed-1",
+            name="read_web_page",
+            arguments={"url": "https://example.com/rtx-5070"},
+        ),
+        trusted,
+    )
+    ref = page.evidence_refs[0]
+
+    with pytest.raises(AnswerValidationError) as bad_quote:
+        validate_answer(
+            AnswerCandidate(
+                text="RTX 5070",
+                evidence_refs=[ref],
+                web_excerpts=[WebExcerpt(evidence_ref=ref, quote="not in page")],
+            ),
+            [page],
+            trusted,
+            [CompletionRequirement(kind="ANSWER")],
+        )
+    assert bad_quote.value.repair_code == "MISSING_EVIDENCE"
+    assert bad_quote.value.missing_fields == ["submit_result.quotes_must_be_verbatim"]
+
+    with pytest.raises(AnswerValidationError) as url_in_text:
+        validate_answer(
+            AnswerCandidate(
+                text="Xem thêm tại https://example.com/rtx-5070",
+                evidence_refs=[ref],
+                web_excerpts=[WebExcerpt(evidence_ref=ref, quote=content)],
+            ),
+            [page],
+            trusted,
+            [CompletionRequirement(kind="ANSWER")],
+        )
+    assert url_in_text.value.repair_code == "INVALID_ACTION"
+    assert url_in_text.value.missing_fields == ["remove_urls_from_text"]
+
+
+def test_structured_dimm_type_takes_precedence_over_name_heuristics():
+    from ai_service.application.ports.hardware import ComponentCategory, ComponentSpec
+    from ai_service.capabilities.pc_builder.compatibility import (
+        check_ram_ecc_compatibility,
+        is_registered_ecc_ram,
+    )
+
+    cpu = ComponentSpec(
+        id=UUID("11111111-1111-4111-8111-111111111112"),
+        name="Intel Core i5 14400F",
+        category=ComponentCategory.CPU,
+        price=4_000_000,
+        socket="LGA1700",
+    )
+    mb_udimm = ComponentSpec(
+        id=UUID("22222222-2222-4222-8222-222222222223"),
+        name="ASUS PRIME B760M-F D4",
+        category=ComponentCategory.MAINBOARD,
+        price=2_500_000,
+        socket="LGA1700",
+        ram_type="DDR4",
+        extra_specs={"supported_dimm_types": ["UDIMM"]},
+    )
+    mb_rdimm = ComponentSpec(
+        id=UUID("22222222-2222-4222-8222-222222222224"),
+        name="Workstation Board",
+        category=ComponentCategory.MAINBOARD,
+        price=7_500_000,
+        socket="LGA1700",
+        ram_type="DDR4",
+        extra_specs={"supported_dimm_types": ["RDIMM"]},
+    )
+    # Clean product name, but structured dimm_type=RDIMM -> must reject on UDIMM board, accept on RDIMM board
+    ram_structured_rdimm = ComponentSpec(
+        id=UUID("33333333-3333-4333-8333-333333333334"),
+        name="Samsung 16GB DDR4 3200MHz",
+        category=ComponentCategory.RAM,
+        price=900_000,
+        ram_type="DDR4",
+        extra_specs={"dimm_type": "RDIMM"},
+    )
+    assert ram_structured_rdimm.dimm_type == "RDIMM"
+    assert mb_udimm.supported_dimm_types == ("UDIMM",)
+    assert is_registered_ecc_ram(ram_structured_rdimm)
+    assert check_ram_ecc_compatibility(ram_structured_rdimm, mb_udimm, cpu) is not None
+    assert check_ram_ecc_compatibility(ram_structured_rdimm, mb_rdimm, cpu) is None
+
+    # Noisy product name, but structured dimm_type=UDIMM -> structured metadata wins
+    ram_structured_udimm = ComponentSpec(
+        id=UUID("33333333-3333-4333-8333-333333333335"),
+        name="Kingston Fury Registered Edition 16GB DDR4",
+        category=ComponentCategory.RAM,
+        price=1_000_000,
+        ram_type="DDR4",
+        extra_specs={"dimm_type": "UDIMM"},
+    )
+    assert not is_registered_ecc_ram(ram_structured_udimm)
+    assert check_ram_ecc_compatibility(ram_structured_udimm, mb_udimm, cpu) is None
+    assert check_ram_ecc_compatibility(ram_structured_udimm, mb_rdimm, cpu) is not None
