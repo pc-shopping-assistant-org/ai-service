@@ -27,6 +27,8 @@ EXTRA_HARDWARE_SPEC_FIELDS = frozenset(
         "color",
         "chipset",
         "modular",
+        "dimm_type",
+        "supported_dimm_types",
     }
 )
 
@@ -134,6 +136,22 @@ class ComponentSpec(BaseModel):
     def interface(self) -> str | None:
         val = self.extra_specs.get("interface")
         return str(val) if val is not None else None
+
+    @property
+    def dimm_type(self) -> str | None:
+        val = self.extra_specs.get("dimm_type")
+        if isinstance(val, str) and val.strip():
+            return val.strip().upper()
+        return None
+
+    @property
+    def supported_dimm_types(self) -> list[str]:
+        val = self.extra_specs.get("supported_dimm_types")
+        if isinstance(val, list):
+            return [str(item).strip().upper() for item in val if str(item).strip()]
+        if isinstance(val, str) and val.strip():
+            return [val.strip().upper()]
+        return []
 
 
 class CompatibilityIssue(BaseModel):

@@ -1,5 +1,6 @@
 """V2 result completion. Negative tool outcomes never prove absent PC builds."""
 
+from collections.abc import Sequence
 from typing import Literal
 from uuid import UUID
 
@@ -46,6 +47,29 @@ class InvalidTaskAnswer(ValueError):
     def __init__(self, task_indices: list[int]):
         super().__init__("Invalid registered task answer")
         self.task_indices = task_indices
+
+
+type ValidationRepairCode = Literal[
+    "INVALID_ACTION",
+    "MISSING_EVIDENCE",
+    "TASK_INCOMPLETE",
+    "SEARCH_PROOF_REQUIRED",
+]
+
+
+class AnswerValidationError(ValueError):
+    """Static final-answer validation failure with structured repair metadata."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        repair_code: ValidationRepairCode = "TASK_INCOMPLETE",
+        missing_fields: Sequence[str] = (),
+    ) -> None:
+        super().__init__(message)
+        self.repair_code = repair_code
+        self.missing_fields = list(missing_fields)
 
 
 class TaskOutcome(Contract):
@@ -470,8 +494,10 @@ def validate_final_answer(
         for page in result_web_pages(item.result)
         for fact in page.facts
     ):
-        raise ValueError(
-            "Unknown/conflicting fact requires unresolved insufficient evidence"
+        raise AnswerValidationError(
+            "Unknown/conflicting fact requires unresolved insufficient evidence",
+            repair_code="MISSING_EVIDENCE",
+            missing_fields=["submit_result.calls"],
         )
     if any(
         isinstance(item.result, BuildResult)
@@ -479,9 +505,17 @@ def validate_final_answer(
         and selected.intersection(item.evidence_refs)
         for item in ledger
     ):
-        raise ValueError("No-solution receipt requires scoped search validation")
+        raise AnswerValidationError(
+            "No-solution receipt requires scoped search validation",
+            repair_code="SEARCH_PROOF_REQUIRED",
+            missing_fields=["supporting_tool_call_ids", "search_evidence"],
+        )
     if action.outcome == "BUILT" and action.answer.build_ref is None:
-        raise ValueError("Built answer requires an optimizer build reference")
+        raise AnswerValidationError(
+            "Built answer requires an optimizer build reference",
+            repair_code="MISSING_EVIDENCE",
+            missing_fields=["submit_result.build_ref"],
+        )
     validated = validate_answer(action.answer, ledger, context, required)
     return completed_answer(validated, required)
 
