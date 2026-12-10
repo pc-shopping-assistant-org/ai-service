@@ -70,7 +70,8 @@ def control_input(name: ControlName, records: list[ToolRecord]) -> type[Contract
 
 CONTROL_DESCRIPTIONS = {
     ControlName.PROPOSE_REQUIREMENTS: (
-        "Extract stated requirements once with exact quotes. Numeric value + unit; missing unit stays unresolved. "
+        "Extract only new or changed requirements with exact quotes. Keep unchanged requirements in state. "
+        "Numeric value + unit; missing unit stays unresolved. "
         'Budget: subject="SETUP", predicate="budget", target="GOAL", operator="LTE", numeric value in VND. '
         'Workload: subject="WORKLOAD", predicate="use_case", target="GOAL", operator="EQ", value one of '
         + ", ".join(profile.value for profile in UseCaseProfile)
@@ -142,7 +143,8 @@ def _bind_proposal_draft(
     source_text: str | None,
     context: ToolContext | None,
 ) -> tuple[RequirementDraft, str | None]:
-    if source_text is not None:
+    # Echoing the latest message carries the same authority as omitting source_text.
+    if source_text is not None and source_text != message:
         return quoted_draft.bind(source_text, allow_repeated=True), source_text
     try:
         return quoted_draft.bind(message, allow_repeated=True), None

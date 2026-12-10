@@ -42,6 +42,7 @@ from ai_service.capabilities.assistant.react.contracts import (
     DialogueTurn,
     ProductEvidence,
     ReactLimits,
+    SavedBuildEvidence,
     ToolContext,
 )
 from ai_service.capabilities.assistant.react.snapshot_publication import (
@@ -52,6 +53,7 @@ from ai_service.capabilities.assistant.react.turn_contracts import TurnRequestV2
 from ai_service.capabilities.assistant.requirements.contracts import (
     CanonicalRequirementState,
 )
+from ai_service.capabilities.assistant.stateful_contracts import CheckpointRefV1
 from ai_service.capabilities.pc_builder.application.service import (
     PCBuildApplicationService,
 )
@@ -1031,6 +1033,8 @@ def _observation(record: dict[str, Any]) -> dict[str, Any]:
 def _final_text(
     terminal: dict[str, Any], accepted: AcceptedConversationSnapshot
 ) -> str | None:
+    if accepted.flexible is not None:
+        return accepted.flexible.assistant_message
     for container in (
         terminal.get("answer"),
         terminal.get("response"),
@@ -1040,13 +1044,6 @@ def _final_text(
             for key in ("text", "question", "administrative_message"):
                 if isinstance(container.get(key), str) and container[key].strip():
                     return container[key]
-    if accepted.flexible:
-        if accepted.flexible.answer:
-            return accepted.flexible.answer.text
-        if accepted.flexible.response:
-            return accepted.flexible.response.text
-        if accepted.flexible.administrative_message:
-            return accepted.flexible.administrative_message
     return None
 
 
@@ -1136,6 +1133,7 @@ class ProductionAgentRuntime:
             and pending.pending_task_resolution is None
         ):
             tasks = [row.task.model_copy(deep=True) for row in pending.task_outcomes]
+        saved_build = self.accepted.public_build
         context = ToolContext(
             account_id=self.account_id,
             conversation_id=self.conversation_id,
@@ -1147,6 +1145,16 @@ class ProductionAgentRuntime:
             catalog_ready=True,
             history=self.history[-MAX_DIALOGUE_TURNS:],
             completion_requirements=tasks,
+            saved_build=SavedBuildEvidence(
+                # Benchmark sessions keep the accepted snapshot in memory.
+                source_ref=CheckpointRefV1(
+                    thread_id=self.conversation_id,
+                    checkpoint_id=f"benchmark-revision-{self.revision}",
+                ),
+                snapshot=saved_build,
+            )
+            if saved_build is not None
+            else None,
         )
         started = time.perf_counter()
         stage = "graph_build"

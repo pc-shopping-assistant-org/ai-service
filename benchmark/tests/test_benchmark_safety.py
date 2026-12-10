@@ -1813,10 +1813,14 @@ def test_invalid_tool_batch_is_rejected_without_state_mutation(tmp_path: Path) -
     assert rejected[0]["working_requirements"] == {}
 
 
-def test_real_production_graph_executes_fixture_catalog() -> None:
+@pytest.mark.parametrize("has_saved_build", [False, True])
+def test_real_production_graph_executes_fixture_catalog(has_saved_build: bool) -> None:
+    from uuid import uuid4
+
     pytest.importorskip("ai_service")
     from langchain_core.messages import AIMessage, ToolMessage
 
+    from ai_service.capabilities.assistant.public_contracts import PublicBuildV1
     from benchmark.runner.adapters.gemini_adapter import GeminiAdapter
     from benchmark.runner.production_runtime import ProductionAgentRuntime
 
@@ -1892,6 +1896,20 @@ def test_real_production_graph_executes_fixture_catalog() -> None:
         max_model_calls=5,
         provider=Provider(),
     )
+    if has_saved_build:
+        runtime.accepted.public_build = PublicBuildV1(
+            objective="BALANCED",
+            parts=[
+                {
+                    "slot": "GPU",
+                    "variant_id": uuid4(),
+                    "name": "Saved GPU",
+                    "spending_vnd": 8_000_000,
+                }
+            ],
+            total_spending_vnd=8_000_000,
+            stale=False,
+        )
     response, observation, trace = asyncio.run(
         runtime.run_turn(
             {
@@ -1904,11 +1922,67 @@ def test_real_production_graph_executes_fixture_catalog() -> None:
     )
     assert response.raw_text
     assert observation["tools_executed"][0]["products"]
+    available_tools = {tool["name"] for tool in runtime.provider.model.tools}
+    assert ("research_pc_build" in available_tools) == has_saved_build
     marker = next(item for item in trace if item["event"] == "production_graph")
     assert marker["graph_version"] == "native-flexible-react-v2-managed"
     assert type(runtime.dispatcher).__module__ == (
         "ai_service.capabilities.assistant.react.tools"
     )
+
+
+def test_production_runtime_retains_published_quantity_clarification() -> None:
+    from types import SimpleNamespace
+
+    from langchain_core.messages import AIMessage
+
+    from benchmark.runner.adapters.gemini_adapter import GeminiAdapter
+    from benchmark.runner.production_runtime import ProductionAgentRuntime
+
+    class ScriptedNativeModel:
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+        async def ainvoke(self, messages):
+            return AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "propose",
+                        "type": "tool_call",
+                        "name": "propose_requirements",
+                        "args": {
+                            "items": [
+                                {
+                                    "subject": "RAM",
+                                    "predicate": "capacity",
+                                    "value": 16,
+                                    "quote": "RAM 16",
+                                },
+                            ],
+                        },
+                    },
+                ],
+            )
+
+    model = ScriptedNativeModel()
+    runtime = ProductionAgentRuntime(
+        GeminiAdapter(api_key="unused"),
+        BENCHMARK_ROOT / "fixtures" / "catalog_snapshot.json",
+        max_model_calls=5,
+        provider=SimpleNamespace(name="gemini", create_model=lambda: model),
+    )
+    message = "Build PC dùng RAM 16."
+    response, observation, _ = asyncio.run(
+        runtime.run_turn({"user_input": message, "expected": {"tasks": ["BUILD"]}})
+    )
+    published = runtime.accepted.flexible
+    assert published is not None and published.pending_resolution is not None
+    assert observation["agent_state"]["artifact"] == "RESOLUTION"
+    assert response.raw_text == published.assistant_message
+    assert [(turn.user_text, turn.assistant_text) for turn in runtime.history] == [
+        (message, published.assistant_message),
+    ]
 
 
 def test_production_runtime_postprocessing_failure_is_atomic(monkeypatch) -> None:

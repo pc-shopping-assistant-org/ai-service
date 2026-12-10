@@ -2038,6 +2038,7 @@ async def test_saved_build_partial_edit_via_neq_constraints_and_current_slot_swa
         call_id="tc2_c",
         name="propose_requirements",
         arguments={
+            "source_text": msg_a,
             "items": [
                 {
                     "subject": "GPU",
@@ -2067,7 +2068,10 @@ async def test_saved_build_partial_edit_via_neq_constraints_and_current_slot_swa
 
 
 @pytest.mark.asyncio
-async def test_multi_turn_history_quote_promotes_to_proposal_and_repair_reports_reason():
+@pytest.mark.parametrize("echo_latest_message", [False, True])
+async def test_multi_turn_history_quote_promotes_to_proposal_and_repair_reports_reason(
+    echo_latest_message: bool,
+):
     from langchain_core.messages import AIMessage
     from test_flexible_graph import graph
     from test_react_tools import Catalog
@@ -2099,6 +2103,7 @@ async def test_multi_turn_history_quote_promotes_to_proposal_and_repair_reports_
         call_id="multi_turn_1",
         name="propose_requirements",
         arguments={
+            **({"source_text": msg} if echo_latest_message else {}),
             "items": [
                 {
                     "subject": "SETUP",
