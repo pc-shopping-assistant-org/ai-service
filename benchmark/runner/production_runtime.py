@@ -68,13 +68,20 @@ from ai_service.infrastructure.providers.react_model import (
     GEMINI_SIGNATURES_KEY,
     NativeFlexibleModel,
 )
+from ai_service.infrastructure.providers.requirement_extractor import (
+    NativeRequirementExtractor,
+)
 from langchain_core.messages import (
     AIMessage,
     BaseMessage,
     HumanMessage,
     SystemMessage,
     ToolMessage,
+    convert_to_messages,
 )
+from langchain_core.runnables import RunnableLambda
+from langchain_core.utils.function_calling import convert_to_openai_tool
+from pydantic import BaseModel
 
 from .adapters.base import AdapterResponse, ModelToolCall
 from .adapters.openai_compatible import OpenAICompatibleAdapter
@@ -766,6 +773,68 @@ class BenchmarkNativeChatModel:
         return self
 
     async def ainvoke(self, messages: list[BaseMessage]) -> AIMessage:
+        return await self._invoke(messages, self.tools, self.options)
+
+    def with_structured_output(
+        self, schema: type[BaseModel], *, method: str
+    ) -> RunnableLambda[list[tuple[str, str]], BaseModel]:
+        if method == "function_calling":
+            function = convert_to_openai_tool(schema)["function"]
+            tools = [function]
+            options = {"tool_choice": function["name"]}
+        elif method == "json_schema":
+            tools = []
+            options = {
+                "response_format": {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": schema.__name__,
+                        "schema": schema.model_json_schema(),
+                    },
+                }
+            }
+        else:
+            raise ValueError(f"Unsupported structured output method: {method}")
+
+        async def generate(messages: list[tuple[str, str]]) -> BaseModel:
+            response = await self._invoke(
+                convert_to_messages(messages),
+                tools,
+                options,
+                structured_output=schema.__name__,
+            )
+            try:
+                if method == "function_calling":
+                    if (
+                        response.invalid_tool_calls
+                        or len(response.tool_calls) != 1
+                        or response.tool_calls[0]["name"] != options["tool_choice"]
+                    ):
+                        raise ValueError("Expected one call to the structured output function")
+                    return schema.model_validate(response.tool_calls[0]["args"])
+                if (
+                    response.tool_calls
+                    or response.invalid_tool_calls
+                    or not isinstance(response.content, str)
+                ):
+                    raise ValueError("Expected a structured JSON response")
+                return schema.model_validate_json(response.content)
+            except ValueError:
+                self.events[-1].update(
+                    valid=False, format_error="Invalid structured output"
+                )
+                raise
+
+        return RunnableLambda(generate)
+
+    async def _invoke(
+        self,
+        messages: list[BaseMessage],
+        tools: list[dict[str, Any]],
+        options: dict[str, Any],
+        *,
+        structured_output: str | None = None,
+    ) -> AIMessage:
         payload: dict[str, Any] = {
             "model": self.model_name,
             "messages": [_message_payload(message) for message in messages],
@@ -773,11 +842,11 @@ class BenchmarkNativeChatModel:
             "top_p": self.top_p,
             "max_tokens": self.max_tokens,
         }
-        if self.tools:
-            tool_choice = _openai_tool_choice(
-                self.options.get("tool_choice", "auto")
-            )
-            selected_tools = _tools_for_choice(self.tools, tool_choice)
+        if "response_format" in options:
+            payload["response_format"] = options["response_format"]
+        if tools:
+            tool_choice = _openai_tool_choice(options.get("tool_choice", "auto"))
+            selected_tools = _tools_for_choice(tools, tool_choice)
             if (
                 isinstance(tool_choice, dict)
                 and urlsplit(self.base_url).hostname
@@ -794,8 +863,8 @@ class BenchmarkNativeChatModel:
             # protocol.  Sending the bare function name happens to work with some
             # gateways, but Google Studio rejects it with HTTP 400.
             payload["tool_choice"] = tool_choice
-            if "parallel_tool_calls" in self.options:
-                payload["parallel_tool_calls"] = self.options["parallel_tool_calls"]
+            if "parallel_tool_calls" in options:
+                payload["parallel_tool_calls"] = options["parallel_tool_calls"]
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
@@ -870,8 +939,8 @@ class BenchmarkNativeChatModel:
             "event": "model_response",
             "step": 1
             + sum(event.get("event") == "model_response" for event in self.events),
-            "text": wire.get("content") or None,
-            "tool_calls": trace_calls,
+            "text": None if structured_output else wire.get("content") or None,
+            "tool_calls": [] if structured_output else trace_calls,
             "valid": not invalid_calls,
             "format_error": "Malformed tool arguments" if invalid_calls else None,
             "provider_error": False,
@@ -881,6 +950,8 @@ class BenchmarkNativeChatModel:
             "finish_reason": choice.get("finish_reason"),
             "raw_response": data,
         }
+        if structured_output:
+            event["structured_output"] = structured_output
         self.events.append(event)
         input_tokens = usage.get("prompt_tokens", usage.get("input_tokens", 0))
         output_tokens = usage.get("completion_tokens", usage.get("output_tokens", 0))
@@ -1169,6 +1240,7 @@ class ProductionAgentRuntime:
                 self.accepted, request, owner=self.account_id
             )
             attempts = InMemoryAttemptBoundary()
+            requirement_extractor = NativeRequirementExtractor(self.provider, attempts)
             graph = build_flexible_graph(
                 NativeFlexibleModel(self.provider, limits=self.limits),
                 self.dispatcher,
@@ -1178,6 +1250,9 @@ class ProductionAgentRuntime:
                 conversation_revision=self.revision,
                 limits=self.limits,
                 publication=publication,
+                clarifier=requirement_extractor,
+                unit_clarifier=requirement_extractor,
+                amender=requirement_extractor,
             )
             stage = "graph_invoke"
             terminal = await graph.ainvoke({"message": user_input})

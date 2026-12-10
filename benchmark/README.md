@@ -17,6 +17,10 @@ Core Testcase (60 cases)
 
 The benchmark invokes the production graph and contracts in `src/`, replacing external data ports (live catalog DB and live web search) with immutable fixtures so that all models are evaluated under identical conditions.
 
+Natural-language replies to pending unit or product choices use the same
+requirement interpreter and confirmation rules as production. These structured
+model calls appear in the trace and token usage, separate from business tools.
+
 > **Rule:** Never modify `src/` to make benchmark cases pass. Any provider or endpoint compatibility shim must live inside `benchmark/`.
 
 | Path | Description |

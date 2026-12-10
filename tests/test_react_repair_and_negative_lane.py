@@ -1026,8 +1026,10 @@ def test_structured_dimm_type_takes_precedence_over_name_heuristics():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("reject_proposal", [False, True])
 async def test_canonical_build_fallback_recovers_on_repair_exhaustion_only_with_built_outcome(
     realistic_catalog,
+    reject_proposal,
 ):
     from uuid import uuid4
 
@@ -1036,6 +1038,9 @@ async def test_canonical_build_fallback_recovers_on_repair_exhaustion_only_with_
     from test_requirement_pipeline import rows
 
     from ai_service.capabilities.assistant.react.contracts import ReactLimits
+    from ai_service.capabilities.assistant.react.control_actions import (
+        normalize_control,
+    )
     from ai_service.capabilities.assistant.react.snapshot_publication import (
         FlexiblePublicationInput,
     )
@@ -1066,7 +1071,28 @@ async def test_canonical_build_fallback_recovers_on_repair_exhaustion_only_with_
                     }
                 )
             build_result = transcript[0].result
-            # Always try plain RESPOND (twice) then hallucinated explanation -> exhausts max_repairs=2
+            if reject_proposal:
+                return normalize_control(
+                    ToolCall(
+                        call_id=f"invalid-proposal-{self.steps}",
+                        name="propose_requirements",
+                        arguments={
+                            "items": [
+                                {
+                                    "subject": "WORKLOAD",
+                                    "predicate": "use_case",
+                                    "target": "GOAL",
+                                    "value": "INVALID_PROFILE",
+                                    "quote": "gaming 1440p",
+                                }
+                            ]
+                        },
+                    ),
+                    [],
+                    message,
+                    ctx,
+                )
+            # Two conversational responses and a hallucinated explanation exhaust repair.
             if self.steps <= 3:
                 return FlexibleDecision(
                     action={"kind": "RESPOND", "text": "Cấu hình đã sẵn sàng."}

@@ -1931,48 +1931,77 @@ def test_real_production_graph_executes_fixture_catalog(has_saved_build: bool) -
     )
 
 
-def test_production_runtime_retains_published_quantity_clarification() -> None:
-    from types import SimpleNamespace
+@pytest.mark.parametrize("provider", ["gemini", "qwen"])
+def test_production_runtime_continues_published_quantity_clarification(
+    provider, monkeypatch
+) -> None:
+    import httpx
 
-    from langchain_core.messages import AIMessage
-
+    from benchmark.runner import production_runtime as runtime_module
     from benchmark.runner.adapters.gemini_adapter import GeminiAdapter
+    from benchmark.runner.adapters.qwen_adapter import QwenAdapter
     from benchmark.runner.production_runtime import ProductionAgentRuntime
 
-    class ScriptedNativeModel:
-        def bind_tools(self, tools, **kwargs):
-            return self
+    def tool_response(name, arguments):
+        return {
+            "tool_calls": [
+                {
+                    "id": name,
+                    "type": "function",
+                    "function": {"name": name, "arguments": json.dumps(arguments)},
+                }
+            ]
+        }
 
-        async def ainvoke(self, messages):
-            return AIMessage(
-                content="",
-                tool_calls=[
-                    {
-                        "id": "propose",
-                        "type": "tool_call",
-                        "name": "propose_requirements",
-                        "args": {
-                            "items": [
-                                {
-                                    "subject": "RAM",
-                                    "predicate": "capacity",
-                                    "value": 16,
-                                    "quote": "RAM 16",
-                                },
-                            ],
+    requests = []
+
+    async def fake_post(client, url, *, payload, headers, events):
+        requests.append(payload)
+        if len(requests) == 1:
+            response = tool_response(
+                "propose_requirements",
+                {
+                    "items": [
+                        {
+                            "subject": "SETUP",
+                            "predicate": "budget",
+                            "target": "GOAL",
+                            "value": 20_000_000,
+                            "unit": "VND",
+                            "quote": "20 triệu",
                         },
-                    },
-                ],
+                        {
+                            "subject": "RAM",
+                            "predicate": "capacity",
+                            "value": 16,
+                            "quote": "RAM 16",
+                        },
+                    ]
+                },
             )
+        elif len(requests) == 2:
+            selection = {"selections": [{"item_index": 1, "unit": "GB", "quote": "GB"}]}
+            if provider == "gemini":
+                name = payload["tool_choice"]["function"]["name"]
+                assert name == "QuotedUnitChoice"
+                response = tool_response(name, selection)
+            else:
+                json_schema = payload["response_format"]["json_schema"]
+                assert json_schema["name"] == "QuotedUnitChoice"
+                assert "tools" not in payload
+                response = {"content": json.dumps(selection)}
+        else:
+            pytest.fail("Unit resolution should stop at proposal confirmation")
+        return httpx.Response(200, json={"choices": [{"message": response}]})
 
-    model = ScriptedNativeModel()
+    monkeypatch.setattr(runtime_module, "_post_with_transient_retries", fake_post)
+    adapter = GeminiAdapter(api_key="unused") if provider == "gemini" else QwenAdapter()
     runtime = ProductionAgentRuntime(
-        GeminiAdapter(api_key="unused"),
+        adapter,
         BENCHMARK_ROOT / "fixtures" / "catalog_snapshot.json",
         max_model_calls=5,
-        provider=SimpleNamespace(name="gemini", create_model=lambda: model),
     )
-    message = "Build PC dùng RAM 16."
+    message = "Build PC tầm 20 triệu, RAM 16."
     response, observation, _ = asyncio.run(
         runtime.run_turn({"user_input": message, "expected": {"tasks": ["BUILD"]}})
     )
@@ -1983,6 +2012,21 @@ def test_production_runtime_retains_published_quantity_clarification() -> None:
     assert [(turn.user_text, turn.assistant_text) for turn in runtime.history] == [
         (message, published.assistant_message),
     ]
+    response, observation, trace = asyncio.run(runtime.run_turn({"user_input": "16 GB"}))
+    assert observation["status"] == "SUCCESS"
+    assert observation["agent_state"]["artifact"] == "PROPOSAL"
+    assert all(call.name != "QuotedUnitChoice" for call in response.tool_calls)
+    assert any(item.get("structured_output") == "QuotedUnitChoice" for item in trace)
+    published = runtime.accepted.flexible
+    assert published is not None and published.pending_proposal is not None
+    patch = published.pending_proposal.patch
+    quantities = {
+        item.predicate: (item.value.amount, item.value.unit)
+        for item in (*patch.set_requirements, *patch.set_goals)
+    }
+    assert quantities == {"budget": (20_000_000, "VND"), "capacity": (16, "GB")}
+    canonical = runtime.accepted.requirement_state
+    assert canonical is not None and not canonical.requirements and not canonical.goals
 
 
 def test_production_runtime_postprocessing_failure_is_atomic(monkeypatch) -> None:

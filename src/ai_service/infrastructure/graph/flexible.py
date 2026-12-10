@@ -310,6 +310,7 @@ def build_flexible_graph(
         {
             ReActPhase.REPAIR.code: "agent",
             ReActPhase.WAITING_INPUT.code: terminal,
+            ReActPhase.READY_TO_PUBLISH.code: terminal,
             ReActPhase.REQUIREMENTS_UNCHANGED.code: "prepare_agent",
             ReActPhase.REQUIREMENTS_ACCEPTED.code: "prepare_agent",
         },
