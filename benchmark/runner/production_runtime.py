@@ -55,6 +55,7 @@ from ai_service.capabilities.assistant.requirements.contracts import (
 from ai_service.capabilities.pc_builder.application.service import (
     PCBuildApplicationService,
 )
+from ai_service.capabilities.web_search.source_policy import ResearchSourcePolicy
 from ai_service.infrastructure.execution.supervisor import ExecutionFailed
 from ai_service.infrastructure.graph.flexible import (
     FLEXIBLE_GRAPH_VERSION,
@@ -1103,6 +1104,7 @@ class ProductionAgentRuntime:
             PCBuildApplicationService(),
             web_search,
             web_reader,
+            source_policy=ResearchSourcePolicy(allow_general_fallback=True),
             rule_engine=LocalHardwareRuleEngine(),
         )
         self.limits = ReactLimits(

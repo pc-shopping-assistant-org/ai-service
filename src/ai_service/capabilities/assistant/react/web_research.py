@@ -346,6 +346,8 @@ def source_plan(
             )
         )
     if is_driver:
+        if policy.allow_general_fallback:
+            stages.append((SourceTier.GENERAL_WEB, request.query))
         return status, stages
     if is_requirements:
         if policy.requirement_stores:
@@ -359,6 +361,8 @@ def source_plan(
                     ),
                 )
             )
+        if policy.allow_general_fallback:
+            stages.append((SourceTier.GENERAL_WEB, request.query))
         return status, stages
     review_domains = policy.review_domains(request.review_focus or request.focus)
     if review_domains:

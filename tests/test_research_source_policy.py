@@ -248,3 +248,83 @@ async def test_full_build_uses_canonical_brand_when_model_name_omits_it(
     expected = dispatcher.source_policy.official_domains(cpu.name, cpu.brand)
     assert section.search_steps[0].target_domains == expected
     assert section.search_steps[0].tier == "OFFICIAL"
+
+
+@pytest.mark.asyncio
+async def test_requirements_and_driver_general_fallback_respects_policy_and_prior_tiers():
+    class EmptyScopedSearch(ScopedSearch):
+        async def search(self, query):
+            if not query.target_domains:
+                return await super().search(query)
+            self.queries.append(query)
+            return WebSearchResult(query=query.query, category=query.category)
+
+    # Default policy keeps REQUIREMENTS strictly scoped (no GENERAL_WEB).
+    default_search = EmptyScopedSearch()
+    default_result = await runner(default_search).execute(
+        ToolCall(
+            call_id="req-default",
+            name="research_workload",
+            arguments={"workload": "DaVinci Resolve Studio", "mode": "REQUIREMENTS"},
+        ),
+        context(),
+    )
+    assert [step.tier for step in default_result.result.sections[0].search_steps] == [
+        "STORE_LISTING"
+    ]
+
+    # When allow_general_fallback=True and prior tiers yield 0 readable pages,
+    # both REQUIREMENTS and DRIVER fall back to GENERAL_WEB.
+    req_search = EmptyScopedSearch()
+    req_dispatcher = runner(req_search)
+    req_dispatcher.source_policy = ResearchSourcePolicy(allow_general_fallback=True)
+    req_result = await req_dispatcher.execute(
+        ToolCall(
+            call_id="req-fallback",
+            name="research_workload",
+            arguments={"workload": "DaVinci Resolve Studio", "mode": "REQUIREMENTS"},
+        ),
+        context(),
+    )
+    assert [step.tier for step in req_result.result.sections[0].search_steps] == [
+        "STORE_LISTING",
+        "GENERAL_WEB",
+    ]
+    assert req_search.queries[-1].target_domains == []
+
+    # When STORE_LISTING already returns a readable page, GENERAL_WEB is skipped.
+    store_search = ScopedSearch()
+    store_dispatcher = runner(store_search)
+    store_dispatcher.source_policy = ResearchSourcePolicy(allow_general_fallback=True)
+    store_result = await store_dispatcher.execute(
+        ToolCall(
+            call_id="req-store-hit",
+            name="research_workload",
+            arguments={"workload": "Black Myth: Wukong", "mode": "REQUIREMENTS"},
+        ),
+        context(),
+    )
+    assert [step.tier for step in store_result.result.sections[0].search_steps] == [
+        "STORE_LISTING"
+    ]
+
+    # DRIVER falls back to GENERAL_WEB when OFFICIAL yields 0 readable pages.
+    driver_search = EmptyScopedSearch()
+    driver_dispatcher = runner(driver_search)
+    driver_dispatcher.source_policy = ResearchSourcePolicy(allow_general_fallback=True)
+    driver_result = await driver_dispatcher.execute(
+        ToolCall(
+            call_id="driver-fallback",
+            name="research_driver",
+            arguments={
+                "component_name": "Unregistered Graphics Card",
+                "software_type": "VGA_DRIVER",
+            },
+        ),
+        context(),
+    )
+    assert [step.tier for step in driver_result.result.sections[0].search_steps] == [
+        "GENERAL_WEB"
+    ]
+    assert driver_search.queries[-1].target_domains == []
+

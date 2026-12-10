@@ -2136,4 +2136,400 @@ def test_m5_matches_normalized_ssd_and_air_cooler_terms() -> None:
     assert cooler_eval.assertion_results[0].passed is True
 
 
+def test_expected_tool_calls_normalize_hardware_prefixes_defaults_and_questions() -> None:
+    evaluator = BenchmarkEvaluator()
+
+    # Optional vendor/family prefixes ("NVIDIA GeForce", "AMD Radeon") may be omitted
+    # when the SKU core matches exactly.
+    turn = {
+        "turn_index": 1,
+        "expected": {
+            "tools": ["research_hardware"],
+            "tool_calls": [
+                {
+                    "name": "research_hardware",
+                    "arguments": {
+                        "model": "NVIDIA GeForce RTX 5070",
+                        "focus": "THERMAL_NOISE",
+                    },
+                },
+                {
+                    "name": "research_hardware",
+                    "arguments": {
+                        "model": "AMD Radeon RX 9070 XT",
+                        "focus": "THERMAL_NOISE",
+                    },
+                },
+            ],
+        },
+        "assertions": [],
+    }
+    matched = evaluator.evaluate_turn(
+        turn,
+        AdapterResponse(
+            tool_calls=[
+                ModelToolCall(
+                    "c1",
+                    "research_hardware",
+                    {"model": "RTX 5070", "focus": "THERMAL_NOISE"},
+                ),
+                ModelToolCall(
+                    "c2",
+                    "research_hardware",
+                    {"model": "RX 9070 XT", "focus": "THERMAL_NOISE"},
+                ),
+            ]
+        ),
+        {"tools_executed": []},
+        [],
+    )
+    assert matched.outcome == "PASS"
+
+    # Missing SKU qualifier ("XT"), wrong vendor ("AMD RTX 5070"), or missing AIB
+    # model ("ASUS Dual") must still fail closed.
+    missing_xt = evaluator.evaluate_turn(
+        turn,
+        AdapterResponse(
+            tool_calls=[
+                ModelToolCall(
+                    "c1",
+                    "research_hardware",
+                    {"model": "RTX 5070", "focus": "THERMAL_NOISE"},
+                ),
+                ModelToolCall(
+                    "c2",
+                    "research_hardware",
+                    {"model": "RX 9070", "focus": "THERMAL_NOISE"},
+                ),
+            ]
+        ),
+        {"tools_executed": []},
+        [],
+    )
+    assert missing_xt.outcome == "FAIL"
+
+    wrong_vendor = evaluator.evaluate_turn(
+        turn,
+        AdapterResponse(
+            tool_calls=[
+                ModelToolCall(
+                    "c1",
+                    "research_hardware",
+                    {"model": "AMD RTX 5070", "focus": "THERMAL_NOISE"},
+                ),
+                ModelToolCall(
+                    "c2",
+                    "research_hardware",
+                    {"model": "RX 9070 XT", "focus": "THERMAL_NOISE"},
+                ),
+            ]
+        ),
+        {"tools_executed": []},
+        [],
+    )
+    assert wrong_vendor.outcome == "FAIL"
+
+    aib_turn = {
+        "turn_index": 1,
+        "expected": {
+            "tools": ["research_hardware"],
+            "tool_calls": [
+                {
+                    "name": "research_hardware",
+                    "arguments": {
+                        "model": "ASUS Dual GeForce RTX 4070",
+                        "focus": "THERMAL_NOISE",
+                    },
+                }
+            ],
+        },
+        "assertions": [],
+    }
+    assert (
+        evaluator.evaluate_turn(
+            aib_turn,
+            AdapterResponse(
+                tool_calls=[
+                    ModelToolCall(
+                        "c1",
+                        "research_hardware",
+                        {"model": "ASUS Dual RTX 4070", "focus": "THERMAL_NOISE"},
+                    )
+                ]
+            ),
+            {"tools_executed": []},
+            [],
+        ).outcome
+        == "PASS"
+    )
+    assert (
+        evaluator.evaluate_turn(
+            aib_turn,
+            AdapterResponse(
+                tool_calls=[
+                    ModelToolCall(
+                        "c1",
+                        "research_hardware",
+                        {"model": "RTX 4070", "focus": "THERMAL_NOISE"},
+                    )
+                ]
+            ),
+            {"tools_executed": []},
+            [],
+        ).outcome
+        == "FAIL"
+    )
+
+    # Pydantic schema defaults (mode="BENCHMARK", benchmark_kind="GAMING", hardware=[])
+    # are hydrated before subset matching.
+    workload_turn = {
+        "turn_index": 1,
+        "expected": {
+            "tools": ["research_workload"],
+            "tool_calls": [
+                {
+                    "name": "research_workload",
+                    "arguments": {
+                        "workload": "Cyberpunk 2077",
+                        "mode": "BENCHMARK",
+                        "benchmark_kind": "GAMING",
+                        "hardware": ["GeForce RTX 4060"],
+                    },
+                }
+            ],
+        },
+        "assertions": [],
+    }
+    assert (
+        evaluator.evaluate_turn(
+            workload_turn,
+            AdapterResponse(
+                tool_calls=[
+                    ModelToolCall(
+                        "w1",
+                        "research_workload",
+                        {"workload": "Cyberpunk 2077", "hardware": ["RTX 4060"]},
+                    )
+                ]
+            ),
+            {"tools_executed": []},
+            [],
+        ).outcome
+        == "PASS"
+    )
+
+    # Concise question keyword ("MSRP") matches "official launch MSRP", while generic
+    # filler ("official") still fails.
+    question_turn = {
+        "turn_index": 1,
+        "expected": {
+            "tools": ["research_hardware"],
+            "tool_calls": [
+                {
+                    "name": "research_hardware",
+                    "arguments": {
+                        "model": "NVIDIA GeForce RTX 4060",
+                        "focus": "OFFICIAL_SPECS",
+                        "question": "official launch MSRP",
+                    },
+                }
+            ],
+        },
+        "assertions": [],
+    }
+    assert (
+        evaluator.evaluate_turn(
+            question_turn,
+            AdapterResponse(
+                tool_calls=[
+                    ModelToolCall(
+                        "q1",
+                        "research_hardware",
+                        {
+                            "model": "RTX 4060",
+                            "focus": "OFFICIAL_SPECS",
+                            "question": "MSRP",
+                        },
+                    )
+                ]
+            ),
+            {"tools_executed": []},
+            [],
+        ).outcome
+        == "PASS"
+    )
+    assert (
+        evaluator.evaluate_turn(
+            question_turn,
+            AdapterResponse(
+                tool_calls=[
+                    ModelToolCall(
+                        "q2",
+                        "research_hardware",
+                        {
+                            "model": "RTX 4060",
+                            "focus": "OFFICIAL_SPECS",
+                            "question": "official",
+                        },
+                    )
+                ]
+            ),
+            {"tools_executed": []},
+            [],
+        ).outcome
+        == "FAIL"
+    )
+
+
+def test_m4_web_evidence_supports_ellipsis_quotes_and_mixed_catalog_refs() -> None:
+    evaluator = BenchmarkEvaluator()
+    turn = {
+        "turn_index": 1,
+        "expected": {"tools": []},
+        "assertions": [
+            {
+                "id": "T1_M4_WEB",
+                "metric": "M4",
+                "type": "benchmark_article_summary",
+                "mandatory": True,
+            }
+        ],
+    }
+    observations = {
+        "tools_executed": [
+            {
+                "tool": "search_catalog",
+                "evidence_refs": ["catalog:cat-1"],
+                "products": [
+                    {
+                        "product_id": "p1",
+                        "name": "RTX 5070",
+                        "price": 18_000_000,
+                        "evidence_ref": "catalog:cat-1",
+                    }
+                ],
+            },
+            {
+                "tool": "research_hardware",
+                "evidence_refs": ["web:page-1"],
+                "sections": [
+                    {
+                        "pages": [
+                            {
+                                "evidence_ref": "web:page-1",
+                                "url": "https://www.tomshardware.com/rtx-5070",
+                                "content": (
+                                    "The RTX 5070 runs at 68 degrees under load "
+                                    "with moderate fan noise across long sessions "
+                                    "and draws roughly 250 watts in gaming."
+                                ),
+                            }
+                        ]
+                    }
+                ],
+            },
+        ]
+    }
+
+    # Mixed verified catalog + web refs and ordered ellipsis quote (>= 15 chars each) pass.
+    valid = evaluator.evaluate_turn(
+        turn,
+        AdapterResponse(
+            raw_text="Theo bài benchmark RTX 5070 chạy khoảng 68 độ C và tiêu thụ 250W.",
+            tool_calls=[
+                ModelToolCall(
+                    "submit",
+                    "submit_result",
+                    {
+                        "results": [
+                            {
+                                "refs": ["web:page-1", "catalog:cat-1"],
+                                "excerpts": [
+                                    {
+                                        "evidence_ref": "web:page-1",
+                                        "quote": (
+                                            "The RTX 5070 runs at 68 degrees under load ... "
+                                            "and draws roughly 250 watts in gaming."
+                                        ),
+                                    }
+                                ],
+                            }
+                        ]
+                    },
+                )
+            ],
+        ),
+        observations,
+        [],
+    )
+    assert next(item for item in valid.assertion_results if item.metric == "M4").status == "PASS"
+
+    # Fabricated catalog ref must still fail closed.
+    fabricated = evaluator.evaluate_turn(
+        turn,
+        AdapterResponse(
+            raw_text="Theo bài benchmark RTX 5070.",
+            tool_calls=[
+                ModelToolCall(
+                    "submit",
+                    "submit_result",
+                    {"results": [{"refs": ["web:page-1", "catalog:fake"]}]},
+                )
+            ],
+        ),
+        observations,
+        [],
+    )
+    assert next(item for item in fabricated.assertion_results if item.metric == "M4").status == "FAIL"
+
+    # Catalog-only refs without any web ref must fail closed.
+    catalog_only = evaluator.evaluate_turn(
+        turn,
+        AdapterResponse(
+            raw_text="Theo bài benchmark RTX 5070.",
+            tool_calls=[
+                ModelToolCall(
+                    "submit",
+                    "submit_result",
+                    {"results": [{"refs": ["catalog:cat-1"]}]},
+                )
+            ],
+        ),
+        observations,
+        [],
+    )
+    assert next(item for item in catalog_only.assertion_results if item.metric == "M4").status == "FAIL"
+
+    # Short ellipsis segment (< 15 chars) must fail closed.
+    short_ellipsis = evaluator.evaluate_turn(
+        turn,
+        AdapterResponse(
+            raw_text="Theo bài benchmark RTX 5070.",
+            tool_calls=[
+                ModelToolCall(
+                    "submit",
+                    "submit_result",
+                    {
+                        "results": [
+                            {
+                                "refs": ["web:page-1"],
+                                "excerpts": [
+                                    {
+                                        "evidence_ref": "web:page-1",
+                                        "quote": "RTX 5070 ... 250 watts",
+                                    }
+                                ],
+                            }
+                        ]
+                    },
+                )
+            ],
+        ),
+        observations,
+        [],
+    )
+    assert next(item for item in short_ellipsis.assertion_results if item.metric == "M4").status == "FAIL"
+
+
+
 

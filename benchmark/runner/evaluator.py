@@ -219,19 +219,89 @@ def _task_call_matches(
     return None
 
 
-def _argument_subset_matches(expected: Any, actual: Any) -> bool:
+_TOOL_ARGUMENT_DEFAULTS: dict[str, dict[str, Any]] = {
+    "research_hardware": {"focus": "GENERAL"},
+    "research_workload": {
+        "mode": "BENCHMARK",
+        "benchmark_kind": "GAMING",
+        "hardware": [],
+    },
+    "research_driver": {"software_type": "VGA_DRIVER"},
+}
+_OPTIONAL_HARDWARE_PREFIX_TOKENS = frozenset(
+    {"nvidia", "geforce", "amd", "radeon", "intel"}
+)
+_SKU_QUALIFIER_TOKENS = frozenset({"ti", "xt", "xtx", "super", "pro", "max"})
+_GENERIC_QUESTION_WORDS = frozenset(
+    {
+        "official",
+        "launch",
+        "and",
+        "or",
+        "for",
+        "the",
+        "of",
+        "in",
+        "on",
+        "to",
+        "with",
+        "vs",
+        "versus",
+        "required",
+        "support",
+        "check",
+        "info",
+    }
+)
+_MIN_ELLIPSIS_QUOTE_SEGMENT_CHARS = 15
+_ELLIPSIS_SPLIT_PATTERN = re.compile(r"(?:\s*(?:\.{3,}|…)\s*)+")
+
+
+def _matches_web_quote(quote: str, content: str) -> bool:
+    """Match a verbatim web excerpt, allowing ordered ellipsis splits like production."""
+    stripped = quote.strip()
+    if not stripped or not content:
+        return False
+    folded_content = _fold(content)
+    folded_quote = _fold(stripped)
+    if folded_quote in folded_content:
+        return True
+    if "..." not in stripped and "…" not in stripped:
+        return False
+    segments = [
+        _fold(part)
+        for part in _ELLIPSIS_SPLIT_PATTERN.split(stripped)
+        if part.strip()
+    ]
+    if not segments or any(
+        len(segment) < _MIN_ELLIPSIS_QUOTE_SEGMENT_CHARS for segment in segments
+    ):
+        return False
+    cursor = 0
+    for segment in segments:
+        pos = folded_content.find(segment, cursor)
+        if pos < 0:
+            return False
+        cursor = pos + len(segment)
+    return True
+
+
+def _argument_subset_matches(
+    expected: Any, actual: Any, *, key: str | None = None
+) -> bool:
     """Match a declared argument subset while allowing harmless wording variants."""
     if isinstance(expected, dict):
         return isinstance(actual, dict) and all(
-            key in actual and _argument_subset_matches(value, actual[key])
-            for key, value in expected.items()
+            field in actual
+            and _argument_subset_matches(value, actual[field], key=field)
+            for field, value in expected.items()
         )
     if isinstance(expected, list):
         return (
             isinstance(actual, list)
             and len(expected) == len(actual)
             and all(
-                _argument_subset_matches(left, right)
+                _argument_subset_matches(left, right, key=key)
                 for left, right in zip(expected, actual, strict=True)
             )
         )
@@ -244,9 +314,40 @@ def _argument_subset_matches(expected: Any, actual: Any) -> bool:
             return True
         left_tokens = set(re.findall(r"[a-z0-9]+", left))
         right_tokens = set(re.findall(r"[a-z0-9]+", right))
-        return bool(left_tokens) and (
-            len(left_tokens.intersection(right_tokens)) / len(left_tokens) >= 0.75
-        )
+        if not left_tokens:
+            return False
+        if len(left_tokens.intersection(right_tokens)) / len(left_tokens) >= 0.75:
+            return True
+        left_vendors = left_tokens & _OPTIONAL_HARDWARE_PREFIX_TOKENS
+        right_vendors = right_tokens & _OPTIONAL_HARDWARE_PREFIX_TOKENS
+        left_core = left_tokens - _OPTIONAL_HARDWARE_PREFIX_TOKENS
+        right_core = right_tokens - _OPTIONAL_HARDWARE_PREFIX_TOKENS
+        if (
+            left_core
+            and left_core != left_tokens
+            and any(any(ch.isdigit() for ch in token) for token in left_core)
+            and (not right_vendors or not right_vendors.isdisjoint(left_vendors))
+            and len(left_core.intersection(right_core)) / len(left_core) >= 0.75
+        ):
+            expected_sku_tokens = {
+                token
+                for token in left_core
+                if any(ch.isdigit() for ch in token) or token in _SKU_QUALIFIER_TOKENS
+            }
+            if expected_sku_tokens.issubset(right_core):
+                return True
+        if key in {"question", "concern"}:
+            left_substantive = left_tokens - _GENERIC_QUESTION_WORDS
+            right_substantive = right_tokens - _GENERIC_QUESTION_WORDS
+            if (
+                left_substantive
+                and right_substantive
+                and len(left_substantive.intersection(right_substantive))
+                / len(left_substantive)
+                >= 0.5
+            ):
+                return True
+        return False
     return expected == actual
 
 
@@ -264,6 +365,7 @@ def _expected_tool_calls(
     for expected_call in expected_calls:
         name = canonical_tool_name(str(expected_call.get("name") or ""))
         expected_arguments = expected_call.get("arguments") or {}
+        defaults = _TOOL_ARGUMENT_DEFAULTS.get(name, {})
         matched_index = next(
             (
                 index
@@ -273,7 +375,12 @@ def _expected_tool_calls(
                 if index not in used
                 and (not sequential or index > last_index)
                 and actual_name == name
-                and _argument_subset_matches(expected_arguments, actual_arguments)
+                and _argument_subset_matches(
+                    expected_arguments,
+                    {**defaults, **actual_arguments}
+                    if defaults and isinstance(actual_arguments, dict)
+                    else actual_arguments,
+                )
             ),
             None,
         )
@@ -503,6 +610,7 @@ class BenchmarkEvaluator:
         arguments: list[dict[str, Any]],
     ) -> tuple[bool, str]:
         pages: dict[str, str] = {}
+        known_non_web_refs: set[str] = set()
         approved_urls: set[str] = set()
         for observation in observations:
             for item in _walk_dicts(observation):
@@ -513,8 +621,20 @@ class BenchmarkEvaluator:
                 content = item.get("content")
                 if evidence_ref and isinstance(content, str) and content:
                     pages[str(evidence_ref)] = content
+                elif evidence_ref and not str(evidence_ref).startswith("web:"):
+                    known_non_web_refs.add(str(evidence_ref))
+                refs_list = item.get("evidence_refs")
+                if isinstance(refs_list, list):
+                    for ref in refs_list:
+                        ref_text = str(ref)
+                        if ref_text and not ref_text.startswith("web:"):
+                            known_non_web_refs.add(ref_text)
+        known_non_web_refs -= set(pages)
 
         submitted_refs = self._submitted_refs(arguments)
+        submitted_web_refs = {
+            ref for ref in submitted_refs if ref not in known_non_web_refs
+        }
         submitted_quotes: list[tuple[str, str]] = []
         submitted_urls: set[str] = set()
         for arguments_item in arguments:
@@ -528,16 +648,16 @@ class BenchmarkEvaluator:
 
         if not pages:
             return False, "No readable approved web pages were returned"
-        if not submitted_refs or not submitted_refs.issubset(pages):
+        if not submitted_web_refs or not submitted_web_refs.issubset(pages):
             return False, "Submitted web refs are missing or not present in the fixture"
         if submitted_urls and not submitted_urls.issubset(approved_urls):
             return False, "Submitted response contains a URL outside approved evidence"
         for evidence_ref, quote in submitted_quotes:
             content = pages.get(evidence_ref)
-            if content is None or _fold(quote) not in _fold(content):
+            if content is None or not _matches_web_quote(quote, content):
                 return False, f"Quote is not supported by {evidence_ref}"
         return True, (
-            f"Verified {len(submitted_refs)} web refs and "
+            f"Verified {len(submitted_web_refs)} web refs and "
             f"{len(submitted_quotes)} verbatim quotes"
         )
 
