@@ -135,3 +135,43 @@ async def test_build_submission_drops_unknown_synthetic_call_ids_and_keeps_valid
             ),
             [record],
         )
+
+
+@pytest.mark.asyncio
+async def test_empty_catalog_search_submission_without_refs_or_calls_derives_insufficient_evidence():
+    from ai_service.capabilities.assistant.react.contracts import (
+        CatalogResult,
+        ToolResult,
+    )
+
+    call = ToolCall(
+        call_id="empty-gpu-search",
+        name="search_catalog",
+        arguments={"query": "RTX 4070"},
+    )
+    empty_result = ToolResult(
+        tool_call_id=call.call_id,
+        tool=call.name,
+        status="COMPLETED",
+        input_hash="h" * 64,
+        constraints_revision=0,
+        result=CatalogResult(query="RTX 4070", products=[]),
+        evidence_refs=[],
+    )
+    submission = SubmitResults.model_validate(
+        {
+            "results": [
+                {
+                    "task_index": 0,
+                    "text": "Hiện tại cửa hàng chưa có RTX 4070.",
+                    "evidence_refs": [],
+                }
+            ]
+        }
+    )
+    action = derive_final_action(
+        submission, [ToolRecord(call=call, result=empty_result)]
+    )
+    assert action.outcome == "INSUFFICIENT_EVIDENCE"
+    assert action.supporting_tool_call_ids == ["empty-gpu-search"]
+

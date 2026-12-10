@@ -76,6 +76,10 @@ MEASUREMENT = re.compile(
     r"(?<![\w.-])(\d+(?:[.,]\d+)*)\s*(triệu|trieu|million|vnđ|vnd|chai|củ|gib|tib|gb|tb|fps|w|đ|tr)(?!\w)",
     re.IGNORECASE,
 )
+_NUMBER_WITH_TRAILING_WORD = re.compile(
+    r"(?<![\w.-])\d+(?:[.,]\d+)*\s*[^\W\d_]+",
+    re.UNICODE,
+)
 
 
 def normalize_quantity(value: QuantityValue) -> QuantityValue:
@@ -90,7 +94,9 @@ def verify_quantity(
     expected = normalize_quantity(value)
     measured: set[tuple[int, str]] = set()
     ambiguous = False
+    matched_any_measurement = False
     for match in MEASUREMENT.finditer(quote):
+        matched_any_measurement = True
         number, alias = match.groups()
         alias = alias.casefold()
         money = alias in MONEY_ALIASES
@@ -124,6 +130,16 @@ def verify_quantity(
         measured.add((int(amount), "GB" if unit == "TB" else unit))
     if ambiguous or len(measured) > 1:
         return None, "QUANTITY_EVIDENCE_AMBIGUOUS"
-    if measured != {(expected.amount, expected.unit)}:
-        return None, "QUANTITY_EVIDENCE_MISMATCH"
-    return expected, "QUANTITY_NORMALIZED"
+    if measured == {(expected.amount, expected.unit)}:
+        return expected, "QUANTITY_NORMALIZED"
+    # For natural-language VND phrases not in the fixed alias table (e.g. "600 nghìn đồng",
+    # "500k", "15 củ rưỡi", "20m"), accept LLM normalization as long as the quote is not a
+    # bare unitless number and does not carry a conflicting hardware unit.
+    if (
+        expected.unit == "VND"
+        and expected.amount > 0
+        and not matched_any_measurement
+        and _NUMBER_WITH_TRAILING_WORD.search(quote)
+    ):
+        return expected, "QUANTITY_NORMALIZED"
+    return None, "QUANTITY_EVIDENCE_MISMATCH"

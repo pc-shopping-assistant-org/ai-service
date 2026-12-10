@@ -580,3 +580,31 @@ def test_binary_alternative_is_not_filtered_out_before_capacity_ambiguity_check(
         "32 GB hoặc 64 GiB", QuantityValue(amount=32, unit="GB")
     )
     assert normalized is None and reason == "QUANTITY_EVIDENCE_AMBIGUOUS"
+
+
+def test_natural_language_vnd_phrases_pass_without_hardcoded_slang_while_rejecting_unitless_or_wrong_units():
+    from ai_service.capabilities.assistant.requirements.units import verify_quantity
+
+    for quote, amount in (
+        ("dưới 600 nghìn đồng", 600_000),
+        ("tầm 500k", 500_000),
+        ("khoảng 6 xị", 600_000),
+        ("tối đa 20m", 20_000_000),
+    ):
+        normalized, reason = verify_quantity(
+            quote, QuantityValue(amount=amount, unit="VND")
+        )
+        assert normalized == QuantityValue(amount=amount, unit="VND")
+        assert reason == "QUANTITY_NORMALIZED"
+
+    # Bare unitless number, digitless phrase, or hardware unit must still fail closed.
+    for bad_quote, amount in (
+        ("ngân sách 25", 25_000_000),
+        ("tản nhiệt tốt", 600_000),
+        ("nguồn 650W", 650_000),
+    ):
+        normalized, reason = verify_quantity(
+            bad_quote, QuantityValue(amount=amount, unit="VND")
+        )
+        assert normalized is None and reason == "QUANTITY_EVIDENCE_MISMATCH"
+

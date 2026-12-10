@@ -107,14 +107,20 @@ def _numbers(text: str) -> set[int]:
 
 
 def _claim_numbers(text: str) -> set[int]:
-    """Extract numeric claims while ignoring ordinals, percentages, and version tags."""
+    """Extract numeric claims while ignoring ordinals, percentages, version tags, counts, and model codes."""
     without_ordinals = re.sub(
         r"(?m)^\s*(?:#{1,6}\s+|[-*]\s*)?(?:\*\*)?\d{1,3}[.)](?:\*\*)?\s+",
         "",
         text,
     )
     without_non_spec = re.sub(
-        r"\b\d+(?:[.,]\d+)?%|(?<![.,\d])\d+\.\d{1,2}(?:/\d+\.\d{1,2})*(?![.,\d])|\b\d+[\s-]+series\b|\b(?:series|gen|dòng|dong|thế\s+hệ|the\s+he)[\s-]+\d+\b",
+        r"\b\d+(?:[.,]\d+)?%"
+        r"|(?<![.,\d])\d+\.\d{1,2}(?:/\d+\.\d{1,2})*(?![.,\d])"
+        r"|\b\d+[\s-]+series\b"
+        r"|\b(?:series|gen|dòng|dong|thế\s+hệ|the\s+he)[\s-]+\d+\b"
+        r"|\b0\s*rpm\b"
+        r"|\b(?:rtx|gtx|rx|arc|ryzen\s+\d|core\s+i\d|ultra\s+\d)[\s-]+\d{3,4}[a-z0-9]*\b"
+        r"|\b[1-9]\s+(?:mẫu|mau|phân\s+khúc|phan\s+khuc|lựa\s+chọn|lua\s+chon|sản\s+phẩm|san\s+pham|dòng|dong|nhóm|nhom|tiêu\s+chí|tieu\s+chi|điểm|diem|bước|buoc|kết\s+nối|ket\s+noi|chế\s+độ|che\s+do)\b",
         " ",
         without_ordinals,
         flags=re.IGNORECASE,
@@ -181,12 +187,63 @@ def _argument_index(arguments: list[dict[str, Any]]) -> dict[str, list[Any]]:
     return indexed
 
 
+_GENERIC_PRODUCT_WORDS = frozenset(
+    {
+        "chuot",
+        "gaming",
+        "khong",
+        "day",
+        "wireless",
+        "ban",
+        "phim",
+        "man",
+        "hinh",
+        "nguon",
+        "may",
+        "tinh",
+        "mainboard",
+        "card",
+        "do",
+        "hoa",
+        "vga",
+        "cpu",
+        "ram",
+        "ssd",
+        "hdd",
+        "case",
+        "tan",
+        "nhiet",
+        "khi",
+        "nuoc",
+        "cung",
+        "chinh",
+        "hang",
+        "black",
+        "white",
+        "trang",
+        "wifi",
+        "ddr4",
+        "ddr5",
+        "pcie",
+        "nvme",
+    }
+)
+
+
 def _model_tokens(product: dict[str, Any]) -> set[str]:
     text = _fold(f"{product.get('sku', '')} {product.get('name', '')}")
+    tokens = re.findall(r"[a-z0-9]+", text)
+    numeric = {
+        token
+        for token in tokens
+        if len(token) >= 3 and any(character.isdigit() for character in token)
+    }
+    if numeric:
+        return numeric
     return {
         token
-        for token in re.findall(r"[a-z0-9]+", text)
-        if len(token) >= 3 and any(character.isdigit() for character in token)
+        for token in tokens
+        if len(token) >= 5 and token not in _GENERIC_PRODUCT_WORDS
     }
 
 

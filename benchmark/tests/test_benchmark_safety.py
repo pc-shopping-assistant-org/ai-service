@@ -2723,6 +2723,90 @@ def test_separate_shop_vs_msrp_and_accurate_tech_summary_respect_fixture_scope()
     assert next(a for a in missing_fsr_fail.assertion_results if a.metric == "M4").status == "FAIL"
 
 
+def test_entity_grounding_ignores_counts_model_codes_zero_rpm_and_links_non_numeric_model_names() -> None:
+    evaluator = BenchmarkEvaluator()
+    turn = {
+        "turn_index": 1,
+        "expected": {"tools": ["search_catalog"]},
+        "assertions": [
+            {
+                "id": "T1_M4_CATALOG",
+                "metric": "M4",
+                "type": "grounding_to_catalog",
+                "mandatory": True,
+            }
+        ],
+    }
+    obs = {
+        "tools_executed": [
+            {
+                "tool": "search_catalog",
+                "evidence_refs": ["catalog:razer", "catalog:logi", "catalog:psu"],
+                "products": [
+                    {
+                        "product_id": "p1",
+                        "name": "Chuột Gaming không dây Razer Basilisk V3 X HyperSpeed",
+                        "price": 1_599_000,
+                        "evidence_ref": "catalog:razer",
+                    },
+                    {
+                        "product_id": "p2",
+                        "name": "Chuột Logitech G703 HERO Wireless",
+                        "price": 1_899_000,
+                        "evidence_ref": "catalog:logi",
+                    },
+                    {
+                        "product_id": "p3",
+                        "name": "Nguồn Corsair RM750e 750W",
+                        "price": 2_890_000,
+                        "evidence_ref": "catalog:psu",
+                    },
+                ],
+            }
+        ]
+    }
+    good = evaluator.evaluate_turn(
+        turn,
+        AdapterResponse(
+            raw_text=(
+                "Cửa hàng hiện chưa có RTX 4060 hay RTX 4070.\n"
+                "Trong tầm giá có 2 mẫu chuột không dây: Chuột Gaming không dây Razer Basilisk V3 X HyperSpeed (1.599.000 đ) "
+                "và Chuột Logitech G703 HERO Wireless (1.899.000 đ).\n"
+                "Nguồn Corsair RM750e chia theo 2 phân khúc và hỗ trợ tắt quạt 0 RPM ở tải nhẹ."
+            ),
+            tool_calls=[
+                ModelToolCall("s1", "search_catalog", {"query": "chuột"}),
+                ModelToolCall(
+                    "sub",
+                    "submit_result",
+                    {"results": [{"refs": ["catalog:razer", "catalog:logi", "catalog:psu"]}]},
+                ),
+            ],
+        ),
+        obs,
+        [],
+    )
+    assert next(a for a in good.assertion_results if a.metric == "M4").status == "PASS"
+
+    # Fabricated price on a linked product must still fail closed.
+    bad = evaluator.evaluate_turn(
+        turn,
+        AdapterResponse(
+            raw_text="Chuột Gaming không dây Razer Basilisk V3 X HyperSpeed có giá 999.000 đ.",
+            tool_calls=[
+                ModelToolCall("s1", "search_catalog", {"query": "chuột"}),
+                ModelToolCall(
+                    "sub", "submit_result", {"results": [{"refs": ["catalog:razer"]}]}
+                ),
+            ],
+        ),
+        obs,
+        [],
+    )
+    assert next(a for a in bad.assertion_results if a.metric == "M4").status == "FAIL"
+
+
+
 
 
 
