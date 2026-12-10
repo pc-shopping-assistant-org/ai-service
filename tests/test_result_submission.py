@@ -175,3 +175,23 @@ async def test_empty_catalog_search_submission_without_refs_or_calls_derives_ins
     assert action.outcome == "INSUFFICIENT_EVIDENCE"
     assert action.supporting_tool_call_ids == ["empty-gpu-search"]
 
+    # Also works when a broader fallback search returned unrelated products alongside
+    # the empty targeted lookup and the model submits refs=[] to report out-of-stock.
+    broad_call = ToolCall(
+        call_id="broad-gpu-search",
+        name="search_catalog",
+        arguments={"query": "GPU"},
+    )
+    broad_result = await ToolDispatcher(Catalog(), PCBuildApplicationService()).execute(
+        broad_call, context()
+    )
+    mixed_action = derive_final_action(
+        submission,
+        [
+            ToolRecord(call=call, result=empty_result),
+            ToolRecord(call=broad_call, result=broad_result),
+        ],
+    )
+    assert mixed_action.outcome == "INSUFFICIENT_EVIDENCE"
+    assert mixed_action.supporting_tool_call_ids == ["empty-gpu-search"]
+

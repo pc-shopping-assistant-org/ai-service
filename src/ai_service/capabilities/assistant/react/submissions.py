@@ -404,25 +404,21 @@ def _derive_part(
         ):
             outcome = "INSUFFICIENT_EVIDENCE"
             supporting.append(record.call.call_id)
-    if not selected and outcome == "ANSWERED" and not refs and not supporting:
-        known_positive_refs = any(
-            record.result
-            and record.result.status == "COMPLETED"
-            and record.result.evidence_refs
-            for record in records
-        )
-        negative_records = [
+    if not selected and outcome == "ANSWERED" and not refs and not supporting and build_ref is None:
+        completed_negative = [
             record
             for record in records
-            if record.result
-            and (
-                is_negative_completed_result(record.result)
-                or is_unavailable_tool_result(record.result)
-            )
+            if record.result and is_negative_completed_result(record.result)
         ]
-        if not known_positive_refs and negative_records:
-            selected = negative_records
-            supporting = [record.call.call_id for record in negative_records]
+        unavailable_negative = [
+            record
+            for record in records
+            if record.result and is_unavailable_tool_result(record.result)
+        ]
+        fallback_negative = completed_negative or unavailable_negative
+        if fallback_negative:
+            selected = fallback_negative
+            supporting = [record.call.call_id for record in fallback_negative]
     if selected and outcome == "ANSWERED" and supporting and not refs:
         outcome = (
             "DEPENDENCY_UNAVAILABLE"
