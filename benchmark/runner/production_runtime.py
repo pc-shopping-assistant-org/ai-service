@@ -1118,7 +1118,9 @@ def _final_text(
     return None
 
 
-def _agent_state(accepted: AcceptedConversationSnapshot) -> dict[str, Any]:
+def _agent_state(
+    accepted: AcceptedConversationSnapshot, previous: AcceptedConversationSnapshot
+) -> dict[str, Any]:
     """Project only deterministic public state needed by benchmark assertions."""
     pending = accepted.flexible
     if pending is None:
@@ -1137,11 +1139,36 @@ def _agent_state(accepted: AcceptedConversationSnapshot) -> dict[str, Any]:
         if pending.clarification is not None
         else []
     )
+    requirements = accepted.requirement_state
+    proposal = pending.pending_proposal
+    build = accepted.public_build
+    previous_build = previous.public_build
     return {
         "status": pending.status,
         "waiting_message": pending.waiting_message,
         "missing_fields": missing_fields,
         "artifact": artifact,
+        "published_build": build is not None and not build.stale and any(
+            task.status == "COMPLETED" and task.outcome == "BUILT"
+            for task in pending.task_outcomes
+        ),
+        "build_parts": {
+            part.slot.value: str(part.variant_id) for part in build.parts if part.variant_id
+        } if build is not None else {},
+        "previous_build_parts": {
+            part.slot.value: str(part.variant_id)
+            for part in previous_build.parts if part.variant_id
+        } if previous_build is not None else {},
+        "requirements": {
+            "accepted": [
+                item.model_dump(mode="json", include={"subject", "predicate", "value"})
+                for item in (*requirements.goals.values(), *requirements.requirements.values())
+            ] if requirements is not None else [],
+            "pending_proposal": [
+                item.model_dump(mode="json", include={"subject", "predicate", "value"})
+                for item in (*proposal.patch.set_goals, *proposal.patch.set_requirements)
+            ] if proposal is not None else [],
+        },
     }
 
 
@@ -1316,7 +1343,7 @@ class ProductionAgentRuntime:
                 )
             stage = "final_text"
             text = _final_text(terminal, accepted)
-            agent_state = _agent_state(accepted)
+            agent_state = _agent_state(accepted, self.accepted)
             trace.append({"event": "agent_state", **agent_state})
             usage: Counter[str] = Counter()
             for event in events:

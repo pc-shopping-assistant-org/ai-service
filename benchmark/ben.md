@@ -110,56 +110,58 @@ Trong đó, $N_{\text{critical}}$ là số kịch bản ghi nhận lỗi nghiêm
 
 ### a) Thiết lập thực nghiệm
 
-Thực nghiệm được tiến hành trên ba mô hình gồm **Qwen3-8B Base** (`Qwen/Qwen3-8B`, mô hình nền), **Qwen3-8B LoRA v2** (`final_adapter_v2`, mô hình sau Fine-tuning theo miền bài toán) và **Gemini 3.5 Flash-Lite** (`gemini-3.5-flash-lite`, mô hình thương mại tham chiếu). Toàn bộ ba mô hình đều được đánh giá trên **60 kịch bản** với cùng system prompt (`SHA-256: 2090d99d...`), cùng lược đồ 10 công cụ (`SHA-256: aa792905...`) và cùng bộ tham số giải mã.
+Thực nghiệm được tiến hành trên ba mô hình gồm **Qwen3-8B Base** (`Qwen/Qwen3-8B`, mô hình nền), **Qwen3-8B LoRA v2** (`final_adapter_v2`, mô hình sau Fine-tuning theo miền bài toán) và **Gemini 3.5 Flash-Lite** (`gemini-3.5-flash-lite`, mô hình thương mại tham chiếu). Toàn bộ ba mô hình đều sử dụng cùng system prompt (`SHA-256: 2090d99d...`), cùng lược đồ 10 công cụ (`SHA-256: aa792905...`), cùng tham số giải mã và được **chấm lại trên cùng một phiên bản `Deterministic Evaluator` mới nhất** nhằm đảm bảo chuẩn đánh giá đồng nhất.
 
 **Bảng 5.x: Thiết lập tham số và điều kiện thực nghiệm**
 
 | Thông số | Qwen3-8B Base | Qwen3-8B LoRA v2 | Gemini 3.5 Flash-Lite |
 |---|---|---|---|
-| Mã lần chạy (`run_id`) | `04122026-010424` | `07122026-152321` | `10122026-221556` (`rescore-60c-gemini-3.5-final2`) |
-| Số kịch bản / Số lần lặp | 60 / 1 | 60 / 1 | 60 / 1 |
+| Mã lần chạy (`run_id`) | `04122026-010424` *(rescore)* | `07122026-152321` *(rescore)* | `10122026-221556` (`rescore-60c-gemini-3.5-final2`) |
+| Số kịch bản chấm đồng nhất / Lần lặp | 56* / 1 | 56* / 1 | 60 / 1 |
 | Temperature / Top-p | 0 / 0,95 | 0 / 0,95 | 0 / 0,95 |
 | Max output tokens | 2.048 | 2.048 | 2.048 |
 | Giới hạn vòng ReAct / sửa lỗi | 12 / 2 | 12 / 2 | 12 / 3 |
 | Môi trường suy luận | Self-hosted (vLLM, OpenAI API) | Self-hosted (vLLM + LoRA động) | Google Gemini API (commit `5efe522`) |
 
-*Ghi chú: Mã kiểm tra toàn vẹn đầy đủ (SHA-256) của Catalog Snapshot, Web Evidence và tệp `run-metadata.json` chi tiết của từng lần chạy được lưu tại Phụ lục.*
+*Ghi chú (\*): Hai đợt chạy Qwen (`04/12` và `07/12`) thực thi đủ 60 kịch bản theo phiên bản bộ đề tại thời điểm chạy, trong đó có **56 kịch bản trùng khớp mã kịch bản** với phiên bản bộ đề 60 ca hiện tại (4 mã cũ `CORE-S6-06`, `CORE-S8-06`, `CORE-S8-07`, `CORE-S8-08` đã được thay thế bằng `CORE-S6-07`, `CORE-S6-08`, `CORE-S8-11`, `CORE-S8-12`). Khi chấm lại bằng Evaluator mới nhất, hệ thống chỉ chấm trên đúng 56 kịch bản trùng khớp để tránh lệch tiêu chí. Mã kiểm tra toàn vẹn (SHA-256) của Catalog Snapshot, Web Evidence và tệp `run-metadata.json` chi tiết được lưu tại Phụ lục.*
 
 Trong khảo sát bổ sung về ảnh hưởng của cửa sổ ngữ cảnh trên Qwen3-8B chạy cục bộ qua Ollama (lượng tử hóa `Q4_K_M`), độ dài đầu vào của một bước xử lý trong kịch bản `CORE-S1-01` đạt tới **10.835 token**, vượt giới hạn mặc định **4.096 token** và khiến mô hình thất bại do mất thông tin đầu prompt. Sau khi mở rộng cửa sổ ngữ cảnh lên **16.384 token**, mô hình hoàn thành kịch bản này. Kết quả này khẳng định yêu cầu tối thiểu về cửa sổ ngữ cảnh (`≥ 16K`) khi triển khai mô hình cục bộ cho kiến trúc ReAct có lược đồ công cụ lớn.
 
 ### b) Kết quả tổng hợp
 
-**Bảng 5.x: Kết quả đánh giá tổng hợp chất lượng và hiệu suất AI Agent trên 60 kịch bản**
+**Bảng 5.x: Kết quả đánh giá tổng hợp chất lượng và hiệu suất AI Agent (cùng phiên bản Evaluator mới nhất)**
 
-| Nhóm / Chỉ số | Qwen3-8B Base | Qwen3-8B LoRA v2 | Gemini 3.5 Flash-Lite |
+| Nhóm / Chỉ số | Qwen3-8B Base *(56 ca)* | Qwen3-8B LoRA v2 *(56 ca)* | Gemini 3.5 Flash-Lite *(60 ca)* |
 |---|---:|---:|---:|
 | **Phân loại kết quả** | | | |
-| Tổng số kịch bản | 60 | 60 | 60 |
-| PASS | 16 | 24 | **40** |
-| FAIL | 44 | 36 | 19 |
+| Tổng số kịch bản chấm đồng nhất | 56 | 56 | 60 |
+| PASS | 17 | 26 | **40** |
+| FAIL | 39 | 29 | 19 |
 | SYSTEM_FAILURE | 0 | 0 | 0 |
 | DATASET_INVALID | 0 | 0 | 0 |
-| REVIEW_REQUIRED | 0 | 0 | 1 |
+| REVIEW_REQUIRED | 0 | 1 | 1 |
 | **Chỉ số chất lượng** | | | |
-| Q1 – TSR (%) | 26,67% (16/60) | 40,00% (24/60) | **67,80%** (40/59) |
-| Q2 – Tool and Argument (%) | 66,60% (n=47) | 72,43% (n=48) | **87,76%** (n=49) |
-| Q3 – Grounding (%) | 8,00% (n=25) | 36,00% (n=25) | **87,50%** (n=24) |
-| Q4 – First-pass Schema (%) | 52,08% (n=60) | 78,33% (n=60) | **89,58%** (n=60) |
-| Q5 – CFR (%) | 50,00% (2/4) | 50,00% (2/4) | **0,00%** (0/4) |
+| Q1 – TSR (%) | 30,36% (17/56) | 47,27% (26/55) | **67,80%** (40/59)* |
+| Q2 – Tool and Argument (%) | 75,00% (n=46) | 81,84% (n=47) | **87,76%** (n=49) |
+| Q3 – Grounding (%) | 19,05% (n=21) | 47,62% (n=21) | **87,50%** (n=24) |
+| Q4 – First-pass Schema (%) | 54,02% (n=56) | 83,93% (n=56) | **89,58%** (n=60) |
+| Q5 – CFR (%) | 25,00% (1/4) | 50,00% (2/4) | **0,00%** (0/4) |
 | **Chỉ số hiệu suất** | | | |
-| Latency p50 (giây) | 117,33 | 37,09 | **15,87** |
-| Latency p95 (giây) | 282,40 | 237,96 | **91,95** |
-| Số lượt gọi LLM trung bình | 1,78 | 1,98 | 3,83 |
-| Số token trung bình | 18.886 | **15.581** | 33.512 |
+| Latency p50 (giây) | 111,60 | 36,25 | **15,87** |
+| Latency p95 (giây) | 285,23 | 250,50 | **91,95** |
+| Số lượt gọi LLM trung bình | 1,71 | 2,13 | 3,83 |
+| Số token trung bình | 18.380 | **15.216** | 33.512 |
 | Timeout Rate (%) | 0,00% | 0,00% | 1,67% |
+
+*Ghi chú (\*): Ở cột Qwen3-8B LoRA v2 có 1 kịch bản `REVIEW_REQUIRED` (`CORE-S2-06`, mẫu số TSR = 55); ở cột Gemini 3.5 Flash-Lite có 1 kịch bản `REVIEW_REQUIRED` (`CORE-S4-04`, mẫu số TSR = 59). Nếu chỉ xét trên đúng **56 kịch bản trùng khớp** với hai đợt Qwen, Gemini 3.5 Flash-Lite đạt kết quả tương đương: `Q1 = 67,27% (37/55)`, `Q2 = 87,23% (n=47)`, `Q3 = 86,36% (n=22)`, `Q4 = 90,63% (n=56)`, `Q5 = 0,00% (0/4)`.*
 
 ```mermaid
 xychart-beta
-    title "So sánh chỉ số chất lượng AI Agent (Q1–Q4, %)"
+    title "So sánh chỉ số chất lượng AI Agent (Q1–Q4, %, cùng Evaluator)"
     x-axis ["Q1 TSR", "Q2 Tool & Args", "Q3 Grounding", "Q4 Schema"]
     y-axis "Tỷ lệ (%)" 0 --> 100
-    bar [26.67, 66.60, 8.00, 52.08]
-    bar [40.00, 72.43, 36.00, 78.33]
+    bar [30.36, 75.00, 19.05, 54.02]
+    bar [47.27, 81.84, 47.62, 83.93]
     bar [67.80, 87.76, 87.50, 89.58]
 ```
 
@@ -167,37 +169,37 @@ xychart-beta
 
 **Nhận xét tổng hợp:**
 
-Quá trình Fine-tuning mang lại bước nhảy rõ rệt trên toàn bộ bốn chỉ số chất lượng tích cực của mô hình 8B cục bộ. So với **Qwen3-8B Base**, **Qwen3-8B LoRA v2** cải thiện **Q1 – TSR thêm +13,33 điểm phần trăm** (`26,67% → 40,00%`), nâng **Q2 – Tool & Argument thêm +5,83 điểm phần trăm** (`66,60% → 72,43%`), tăng **Q3 – Grounding gấp 4,5 lần (+28,00 điểm phần trăm**, `8,00% → 36,00%`) và tăng **Q4 – First-pass Schema thêm +26,25 điểm phần trăm** (`52,08% → 78,33%`). Điều này chứng minh adapter tinh chỉnh đã khắc phục mạnh điểm yếu lớn nhất của mô hình nền 8B là tuân thủ giao thức hành động và căn cứ bằng chứng.
+Khi loại bỏ nhiễu chấm điểm bằng cùng một phiên bản Evaluator mới nhất, tác động của Fine-tuning trên mô hình cục bộ 8B thể hiện rõ nét hơn cả bản chấm cũ. So với **Qwen3-8B Base**, **Qwen3-8B LoRA v2** cải thiện **Q1 – TSR thêm +16,91 điểm phần trăm** (`30,36% → 47,27%`), nâng **Q2 – Tool & Argument thêm +6,84 điểm phần trăm** (`75,00% → 81,84%`), tăng **Q3 – Grounding gấp 2,5 lần (+28,57 điểm phần trăm**, `19,05% → 47,62%`) và tăng **Q4 – First-pass Schema thêm +29,91 điểm phần trăm** (`54,02% → 83,93%`). Riêng ở tiêu chí an toàn **Q5 – CFR**, bản LoRA v2 ghi nhận tỷ lệ lỗi nghiêm trọng cao hơn bản Base (`50,00%`, 2/4 so với `25,00%`, 1/4) do còn lặp lỗi thiếu `refs` ở kịch bản cảnh báo CPU dòng F (`CORE-S7-02`), là điểm cần ưu tiên bổ sung dữ liệu huấn luyện ở vòng tiếp theo.
 
-Trên phiên bản Agent và Evaluator đã hiệu chỉnh, mô hình tham chiếu **Gemini 3.5 Flash-Lite** thiết lập trần hiệu năng rất ấn tượng với **`Q1 – TSR = 67,80%` (40/59)**, **`Q2 = 87,76%`**, **`Q3 = 87,50%`**, **`Q4 = 89,58%`**, và đạt **`Q5 – CFR = 0,00%` (0/4 — không ghi nhận bất kỳ lỗi an toàn nghiêm trọng nào)** với `0` lỗi hệ thống (`SYSTEM_FAILURE = 0`). So với Gemini 3.5 Flash-Lite, Qwen3-8B LoRA v2 vẫn còn khoảng cách về năng lực suy luận tổng hợp (`Q1` thấp hơn `27,80` điểm phần trăm, `Q3` thấp hơn `51,50` điểm phần trăm), song lại tiêu thụ ít token trung bình nhất (`15.581` so với `33.512` token) và không phát sinh timeout (`0,00%` so với `1,67%`).
+Trên phiên bản Agent và Evaluator đã hiệu chỉnh, mô hình tham chiếu **Gemini 3.5 Flash-Lite** thiết lập trần hiệu năng với **`Q1 – TSR = 67,80%` (40/59)**, **`Q2 = 87,76%`**, **`Q3 = 87,50%`**, **`Q4 = 89,58%`** và **`Q5 – CFR = 0,00%` (0/4 — không phát sinh lỗi an toàn nghiêm trọng)** cùng `0` lỗi hệ thống (`SYSTEM_FAILURE = 0`). Đáng chú ý, sau khi tinh chỉnh, **Qwen3-8B LoRA v2 đã thu hẹp khoảng cách rất sát với Gemini 3.5 Flash-Lite về chọn công cụ (`Q2` chỉ cách `5,92` điểm phần trăm) và tuân thủ schema ngay lượt đầu (`Q4` chỉ cách `5,65` điểm phần trăm)**, đồng thời tiêu thụ ít token trung bình nhất (`15.216` so với `33.512` token) và không phát sinh timeout (`0,00%` so với `1,67%`). Khoảng cách còn lại tập trung chủ yếu ở khả năng tổng hợp bằng chứng phức tạp (`Q3` thấp hơn `39,88` điểm phần trăm) và `Q1` (thấp hơn `20,53` điểm phần trăm trên toàn bộ 60 ca, hoặc `20,00` điểm phần trăm trên cùng 56 ca chung).
 
-Về độ trễ, Qwen3-8B LoRA v2 giảm mạnh thời gian xử lý trung vị xuống còn **37,09 giây** (nhanh hơn **3,16 lần** so với bản Base `117,33 giây`) nhờ hạn chế các chuỗi suy luận lan man và vòng lặp sửa lỗi. Gemini 3.5 Flash-Lite đạt độ trễ thấp nhất (`p50 = 15,87s`, `p95 = 91,95s`) nhờ hạ tầng phục vụ đám mây chuyên dụng, dù trung bình thực hiện nhiều vòng gọi công cụ hơn (`3,83` lượt/kịch bản).
+Về độ trễ, Qwen3-8B LoRA v2 rút ngắn thời gian xử lý trung vị xuống còn **36,25 giây** (nhanh hơn **3,08 lần** so với bản Base `111,60 giây`) nhờ giảm mạnh các chuỗi suy luận thừa và số lần sửa lỗi. Gemini 3.5 Flash-Lite đạt độ trễ thấp nhất (`p50 = 15,87s`, `p95 = 91,95s`) nhờ hạ tầng phục vụ đám mây chuyên dụng, dù trung bình thực hiện nhiều vòng gọi công cụ hơn (`3,83` lượt/kịch bản).
 
 ### c) Kết quả theo nhóm chức năng
 
-**Bảng 5.x: Tỷ lệ hoàn thành nhiệm vụ (TSR) theo 8 nhóm chức năng**
+**Bảng 5.x: Tỷ lệ hoàn thành nhiệm vụ (TSR) theo 8 nhóm chức năng (cùng phiên bản Evaluator)**
 
-| Nhóm | Nội dung | Qwen3-8B Base | Qwen3-8B LoRA v2 | Gemini 3.5 Flash-Lite |
+| Nhóm | Nội dung | Qwen3-8B Base *(56 ca)* | Qwen3-8B LoRA v2 *(56 ca)* | Gemini 3.5 Flash-Lite *(60 ca)* |
 |---|---|---:|---:|---:|
 | S1 | Tìm kiếm sản phẩm | **87,50%** (7/8) | 62,50% (5/8) | **87,50%** (7/8) |
-| S2 | Chi tiết sản phẩm | 33,33% (2/6) | 50,00% (3/6) | **100,00%** (6/6) |
-| S3 | So sánh sản phẩm | 0,00% (0/6) | 50,00% (3/6) | **66,67%** (4/6) |
+| S2 | Chi tiết sản phẩm | 33,33% (2/6) | 60,00% (3/5)* | **100,00%** (6/6) |
+| S3 | So sánh sản phẩm | 16,67% (1/6) | **66,67%** (4/6) | **66,67%** (4/6) |
 | S4 | Nghiên cứu kỹ thuật | 0,00% (0/8) | 12,50% (1/8) | **42,86%** (3/7)* |
 | S5 | Xây dựng cấu hình PC | 37,50% (3/8) | 75,00% (6/8) | **100,00%** (8/8) |
-| S6* | Làm rõ yêu cầu & trạng thái | 33,33% (2/6) | **50,00%** (3/6) | 42,86% (3/7) |
-| S7 | Độ tin cậy & tình huống đặc biệt | 25,00% (2/8) | 25,00% (2/8) | **75,00%** (6/8) |
-| S8* | Hội thoại nhiều lượt | 0,00% (0/10) | 10,00% (1/10) | **33,33%** (3/9) |
-| **Tổng cộng** | **60 kịch bản** | **26,67%** (16/60) | **40,00%** (24/60) | **67,80%** (40/59)* |
+| S6 | Làm rõ yêu cầu & trạng thái | 40,00% (2/5) | **60,00%** (3/5) | 42,86% (3/7) |
+| S7 | Độ tin cậy & tình huống đặc biệt | 25,00% (2/8) | 37,50% (3/8) | **75,00%** (6/8) |
+| S8 | Hội thoại nhiều lượt | 0,00% (0/7) | 14,29% (1/7) | **33,33%** (3/9) |
+| **Tổng cộng** | | **30,36%** (17/56) | **47,27%** (26/55)* | **67,80%** (40/59)* |
 
-*Ghi chú (\*): Ở cột Gemini 3.5 Flash-Lite có 1 kịch bản được phân loại `REVIEW_REQUIRED` (`CORE-S4-04`) nên mẫu số TSR của S4 và tổng cộng lần lượt là 7 và 59. Giữa đợt chạy Qwen (`S6=6, S8=10`) và bản bộ đề mới (`S6=7, S8=9`), 1 kịch bản được phân lại nhóm từ S8 sang S6 (tổng số vẫn giữ nguyên 60 kịch bản). Kết quả chi tiết từng kịch bản được trình bày tại Phụ lục.*
+*Ghi chú (\*): Ở cột Qwen3-8B LoRA v2 có 1 kịch bản `REVIEW_REQUIRED` thuộc S2 (`CORE-S2-06`, mẫu số S2 = 5); ở cột Gemini 3.5 Flash-Lite có 1 kịch bản `REVIEW_REQUIRED` thuộc S4 (`CORE-S4-04`, mẫu số S4 = 7). Hai nhóm S6 và S8 ở cột Qwen có số ca trùng khớp lần lượt là 5 và 7 do 4 mã kịch bản cũ đã được thay mới trong bộ đề 60 ca hiện hành. Kết quả chi tiết từng kịch bản được trình bày tại Phụ lục.*
 
 ```mermaid
 xychart-beta
-    title "Tỷ lệ hoàn thành nhiệm vụ (TSR, %) theo nhóm S1–S8"
+    title "Tỷ lệ hoàn thành nhiệm vụ (TSR, %) theo nhóm S1–S8 (cùng Evaluator)"
     x-axis ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8"]
     y-axis "TSR (%)" 0 --> 100
-    bar [87.5, 33.33, 0, 0, 37.5, 33.33, 25, 0]
-    bar [62.5, 50, 50, 12.5, 75, 50, 25, 10]
+    bar [87.5, 33.33, 16.67, 0, 37.5, 40, 25, 0]
+    bar [62.5, 60, 66.67, 12.5, 75, 60, 37.5, 14.29]
     bar [87.5, 100, 66.67, 42.86, 100, 42.86, 75, 33.33]
 ```
 
@@ -205,31 +207,31 @@ xychart-beta
 
 **Nhận xét theo nhóm chức năng:**
 
-Trọng tâm cốt lõi của hệ thống là **nhóm S5 (Xây dựng cấu hình PC)** đạt kết quả nổi bật nhất trên toàn bộ thực nghiệm: **Qwen3-8B LoRA v2 tăng gấp đôi TSR từ `37,50%` (3/8) lên `75,00%` (6/8)**, trong khi **Gemini 3.5 Flash-Lite trên phiên bản runtime mới đạt tuyệt đối `100,00%` (8/8)**. Kết quả này chứng minh kiến trúc biên dịch yêu cầu có cấu trúc (`propose_requirements`) kết hợp bộ giải xác định PC Builder vận hành rất ổn định cho bài toán dựng cấu hình từ ngân sách, nhu cầu và linh kiện đã sở hữu. Cần lưu ý rằng tỷ lệ đạt ở S5 phản ánh năng lực trích xuất đúng yêu cầu của LLM; tính tương thích phần cứng và tính tối ưu cấu hình do tầng PC Builder xác định đảm nhiệm.
+Trọng tâm cốt lõi của hệ thống là **nhóm S5 (Xây dựng cấu hình PC)** tiếp tục đạt kết quả nổi bật nhất trên toàn bộ thực nghiệm: **Qwen3-8B LoRA v2 tăng gấp đôi TSR từ `37,50%` (3/8) lên `75,00%` (6/8)**, trong khi **Gemini 3.5 Flash-Lite trên phiên bản runtime mới đạt tuyệt đối `100,00%` (8/8)**. Kết quả này chứng minh kiến trúc biên dịch yêu cầu có cấu trúc (`propose_requirements`) kết hợp bộ giải xác định PC Builder vận hành rất ổn định cho bài toán dựng cấu hình từ ngân sách, nhu cầu và linh kiện đã sở hữu. Cần lưu ý rằng tỷ lệ đạt ở S5 phản ánh năng lực trích xuất đúng yêu cầu của LLM; tính tương thích phần cứng và tính tối ưu cấu hình do tầng PC Builder xác định đảm nhiệm.
 
-Các nhóm tra cứu, so sánh và an toàn dữ liệu đều đạt kết quả rất cao trên Gemini 3.5 Flash-Lite gồm **S2 (`100,00%`, 6/6)**, **S1 (`87,50%`, 7/8)**, **S7 (`75,00%`, 6/8)** và **S3 (`66,67%`, 4/6)**; riêng **nhóm S4 (Nghiên cứu kỹ thuật)** sau khi bổ sung cơ chế fallback `GENERAL_WEB` và hiệu chỉnh Evaluator đã tăng hơn 3 lần lên **`42,86%` (3/7)** so với mốc `12,50%` trước đó (và đạt `62,50%` ở lượt chạy độc lập nhóm S4). Ngược lại, **S8 (Hội thoại nhiều lượt: `0%–33,33%`)** vẫn là điểm nghẽn chung khó nhất trên cả ba mô hình do yêu cầu giữ nguyên trích dẫn, cập nhật ràng buộc xuyên suốt 2–5 lượt và sự thiếu hụt một số dòng GPU cũ (RTX 4060/4070) trong bản chụp danh mục cố định khiến các câu hỏi nối tiếp ở lượt 2 không có sản phẩm gốc để tham chiếu.
+Bên cạnh S5, sau khi chấm trên cùng Evaluator mới, **Qwen3-8B LoRA v2** cải thiện vượt trội ở nhóm **S3 (So sánh sản phẩm: tăng gấp 4 lần từ `16,67%` lên `66,67%`, ngang bằng Gemini 3.5 Flash-Lite)**, **S2 (`60,00%`)**, **S6 (`60,00%`)** và **S7 (`37,50%`)**. Trên **Gemini 3.5 Flash-Lite**, các nhóm tra cứu và an toàn đạt kết quả rất cao gồm **S2 (`100,00%`, 6/6)**, **S1 (`87,50%`, 7/8)** và **S7 (`75,00%`, 6/8)**; riêng **nhóm S4 (Nghiên cứu kỹ thuật)** sau khi bổ sung cơ chế fallback `GENERAL_WEB` ở runtime mới đạt **`42,86%` (3/7)** (còn hai đợt chạy Qwen ngày 04–07/12 vẫn ở mức `0%–12,50%` một phần vì chưa được chạy lại trên runtime đã mở fallback `GENERAL_WEB`). Ngược lại, **S8 (Hội thoại nhiều lượt: `0%–33,33%`)** vẫn là điểm nghẽn chung khó nhất trên cả ba mô hình do yêu cầu giữ nguyên trích dẫn, cập nhật ràng buộc xuyên suốt 2–5 lượt và sự thiếu hụt một số dòng GPU cũ (RTX 4060/4070) trong bản chụp danh mục cố định khiến các câu hỏi nối tiếp ở lượt 2 không có sản phẩm gốc để tham chiếu.
 
 ### d) Đối chiếu kết quả trước và sau Fine-tuning
 
-Để đánh giá trực tiếp tác động của Fine-tuning trên từng kịch bản cụ thể, nhóm đối chiếu toàn bộ 60 cặp kịch bản trùng khớp giữa **Qwen3-8B Base** và **Qwen3-8B LoRA v2** (0 cặp loại trừ).
+Để đánh giá trực tiếp tác động của Fine-tuning trên từng kịch bản cụ thể trong cùng điều kiện runtime và Evaluator, nhóm đối chiếu **56 kịch bản trùng khớp** giữa **Qwen3-8B Base** và **Qwen3-8B LoRA v2** (loại trừ 1 cặp `CORE-S2-06` do LoRA v2 ở trạng thái `REVIEW_REQUIRED`, còn **55 cặp đủ điều kiện đối chiếu PASS/FAIL**).
 
-**Bảng 5.x: Ma trận đối chiếu theo cặp kịch bản giữa Qwen3-8B Base và Qwen3-8B LoRA v2**
+**Bảng 5.x: Ma trận đối chiếu theo cặp kịch bản giữa Qwen3-8B Base và Qwen3-8B LoRA v2 (cùng Evaluator)**
 
 | Trạng thái đối chiếu | Số kịch bản | Kịch bản tiêu biểu |
 |---|---:|---|
-| Cả hai mô hình đều đạt (`PASS / PASS`) | 12 | `S1-02/05/07/08`, `S2-03/05`, `S5-03/04`, `S6-01/02`, `S7-05/06` |
-| Base không đạt, LoRA đạt (`FAIL → PASS`) | **12** | `S1-06`, `S2-04`, `S3-04/05/06`, `S4-03`, `S5-01/02/07/08`, `S6-05`, `S8-05` |
+| Cả hai mô hình đều đạt (`PASS / PASS`) | 13 | `S1-02/05/07/08`, `S2-03/05`, `S3-06`, `S5-03/04`, `S6-01/02`, `S7-05/06` |
+| Base không đạt, LoRA đạt (`FAIL → PASS`) | **13** | `S1-06`, `S2-04`, `S3-03/04/05`, `S4-07`, `S5-01/02/07/08`, `S6-05`, `S7-03`, `S8-05` |
 | Base đạt, LoRA không đạt (`PASS → FAIL`) | 4 | `CORE-S1-01`, `CORE-S1-03`, `CORE-S1-04`, `CORE-S5-06` |
-| Cả hai mô hình không đạt (`FAIL / FAIL`) | 32 | Chủ yếu thuộc `S4`, `S7`, `S8` |
-| **Tổng số cặp đủ điều kiện đối chiếu** | **60** | *(0 cặp loại trừ)* |
+| Cả hai mô hình không đạt (`FAIL / FAIL`) | 25 | Chủ yếu thuộc `S4`, `S7`, `S8` |
+| **Tổng số cặp đủ điều kiện đối chiếu** | **55** | *(Loại trừ 1 cặp `CORE-S2-06`: `FAIL / REVIEW_REQUIRED`)* |
 
-Phép đối chiếu theo cặp xác nhận lợi ích ròng rõ rệt của Fine-tuning với **tỷ lệ cải thiện/suy giảm là 3:1** (`12` kịch bản chuyển `FAIL → PASS` so với chỉ `4` kịch bản suy giảm `PASS → FAIL`, tăng ròng `+8` kịch bản). Đáng chú ý, **4/5 kịch bản S5 bị lỗi ở Base** (`CORE-S5-01`, `S5-02`, `S5-07`, `S5-08`) cùng **3 kịch bản so sánh S3** (`S3-04`, `S3-05`, `S3-06`) đã chuyển sang `PASS` sau khi nạp `final_adapter_v2`. Ở chiều ngược lại, 3/4 ca suy giảm nằm ở nhóm tìm kiếm đơn giản `S1` (`S1-01`, `S1-03`, `S1-04`) và 1 ca đảo ngược toán tử phủ định ở `CORE-S5-06`, là cơ sở quan trọng để cân bằng lại dữ liệu huấn luyện ở các vòng tinh chỉnh tiếp theo.
+Phép đối chiếu theo cặp xác nhận lợi ích ròng rõ rệt của Fine-tuning với **tỷ lệ cải thiện/suy giảm là 3,25:1** (`13` kịch bản chuyển `FAIL → PASS` so với chỉ `4` kịch bản suy giảm `PASS → FAIL`, tăng ròng **`+9` kịch bản**). Đáng chú ý, **4/5 kịch bản S5 bị lỗi ở Base** (`CORE-S5-01`, `S5-02`, `S5-07`, `S5-08`), **3 kịch bản so sánh S3** (`S3-03`, `S3-04`, `S3-05`), cùng các kịch bản nghiên cứu/tương thích (`S4-07`, `S7-03`) đã chuyển sang `PASS` sau khi nạp `final_adapter_v2`. Ở chiều ngược lại, 3/4 ca suy giảm nằm ở nhóm tìm kiếm đơn giản `S1` (`S1-01`, `S1-03`, `S1-04`) và 1 ca đảo ngược toán tử phủ định ở `CORE-S5-06`, là cơ sở quan trọng để cân bằng lại dữ liệu huấn luyện ở các vòng tinh chỉnh tiếp theo.
 
 ---
 
 ## 5.6.4. Phân tích tình huống lỗi điển hình và cơ chế fail-closed
 
-Phân tích nhật ký thực thi (`scenario-results.jsonl`) của các kịch bản không đạt giúp nhận diện bốn nhóm sai lệch cốt lõi ở cấp độ Agent và làm rõ vai trò kiểm soát của tầng ứng dụng:
+Phân tích nhật ký thực thi (`scenario-results.jsonl`) của các kịch bản không đạt giúp nhận diện năm nhóm sai lệch cốt lõi ở cấp độ Agent và làm rõ vai trò kiểm soát của tầng ứng dụng:
 
 ### a) Bỏ sót linh kiện đã sở hữu và suy diễn nhu cầu không căn cứ (`CORE-S5-07`, Qwen3-8B Base)
 
@@ -265,7 +267,7 @@ Bên cạnh các sai lệch về giao thức và dữ liệu có thể khắc ph
 
 ### Vai trò của cơ chế kiểm tra theo nguyên tắc fail-closed
 
-Các tình huống trên khẳng định thiết kế phân tầng trách nhiệm trong hệ thống GearPC: mô hình ngôn ngữ đảm nhiệm diễn giải yêu cầu tự nhiên và đề xuất hành động, còn tầng ứng dụng thực thi kiểm chứng xác định về cú pháp, căn cứ dữ liệu và ràng buộc nghiệp vụ theo nguyên tắc **fail-closed**. Khi phát hiện đầu ra vi phạm, hệ thống gửi phản hồi sửa lỗi (`react.repair`), yêu cầu làm rõ (`WAITING_INPUT`) hoặc dừng an toàn nhằm chặn dữ liệu sai lệch đi vào bộ tối ưu PC Builder hay hiển thị thông số ảo giác cho khách hàng. **Fine-tuning (`LoRA v2`)** giúp giảm mạnh tần suất vi phạm ngay lượt đầu (`Q4: 78,33%`), trong khi **cơ chế fail-closed** đóng vai trò lớp bảo vệ cuối cùng cho độ tin cậy hệ thống.
+Các tình huống trên khẳng định thiết kế phân tầng trách nhiệm trong hệ thống GearPC: mô hình ngôn ngữ đảm nhiệm diễn giải yêu cầu tự nhiên và đề xuất hành động, còn tầng ứng dụng thực thi kiểm chứng xác định về cú pháp, căn cứ dữ liệu và ràng buộc nghiệp vụ theo nguyên tắc **fail-closed**. Khi phát hiện đầu ra vi phạm, hệ thống gửi phản hồi sửa lỗi (`react.repair`), yêu cầu làm rõ (`WAITING_INPUT`) hoặc dừng an toàn nhằm chặn dữ liệu sai lệch đi vào bộ tối ưu PC Builder hay hiển thị thông số ảo giác cho khách hàng. **Fine-tuning (`LoRA v2`)** giúp giảm mạnh tần suất vi phạm ngay lượt đầu (`Q4: 83,93%`), trong khi **cơ chế fail-closed** đóng vai trò lớp bảo vệ cuối cùng cho độ tin cậy hệ thống.
 
 ---
 
@@ -275,14 +277,14 @@ Các tình huống trên khẳng định thiết kế phân tầng trách nhiệ
 
 Thực nghiệm khẳng định rằng độ chính xác chọn công cụ trên từng mẫu độc lập (mục 5.5) chưa đủ bảo đảm AI Agent hoàn thành trọn vẹn nhiệm vụ đa bước trong vận hành thực tế. Hiệu quả tổng thể của hệ thống phụ thuộc đồng thời vào năng lực suy luận của LLM, chất lượng dữ liệu truy xuất và các lớp kiểm chứng xác định ở tầng ứng dụng.
 
-Kết quả trên 60 kịch bản chứng minh hai hướng giá trị rõ rệt: (1) **Fine-tuning `LoRA v2`** nâng tỷ lệ hoàn thành nhiệm vụ của mô hình cục bộ 8B từ `26,67%` lên `40,00%` (tỷ lệ cải thiện/suy giảm theo cặp `3:1`), tăng Grounding gấp 4,5 lần, đạt `75,00%` ở tác vụ trọng tâm `S5` và rút ngắn độ trễ trung vị hơn 3 lần xuống `37,09s`; (2) trên phiên bản Agent và Evaluator đã hoàn thiện, mô hình thương mại **Gemini 3.5 Flash-Lite** đạt **`67,80%` TSR (40/59)**, **`87,76%` độ chính xác công cụ**, **`87,50%` Grounding**, **`89,58%` tuân thủ schema ngay lượt đầu**, đạt tuyệt đối **`100,00%` ở cả `S2` (6/6) lẫn tác vụ trọng tâm `S5` (8/8)** và **không phát sinh lỗi an toàn nghiêm trọng (`Q5 CFR = 0,00%`)**. Những kết quả này đồng thời định hình rõ trọng tâm phát triển tiếp theo (Chương 6): dùng trực tiếp các vết lỗi chọn công cụ/tham số thuộc các nhóm khó (`S4`, `S6`, `S7`, `S8`) làm dữ liệu bổ sung cho vòng Fine-tuning **LoRA v3**, kết hợp đồng bộ dữ liệu danh mục cho các kịch bản hội thoại tham chiếu nhiều lượt thay vì viết các quy tắc chữa cháy cục bộ tại tầng ứng dụng.
+Kết quả chấm đồng nhất trên cùng phiên bản Evaluator chứng minh hai hướng giá trị rõ rệt: (1) **Fine-tuning `LoRA v2`** nâng tỷ lệ hoàn thành nhiệm vụ của mô hình cục bộ 8B từ `30,36%` lên **`47,27%`** (`+16,91` điểm phần trăm; tỷ lệ cải thiện/suy giảm theo cặp **`3,25:1`**), nâng độ chính xác công cụ lên **`81,84%`**, tuân thủ schema ngay lượt đầu đạt **`83,93%`**, đạt **`66,67%`** ở `S3` (ngang bằng Gemini), **`75,00%`** ở tác vụ trọng tâm `S5` và rút ngắn độ trễ trung vị hơn 3 lần xuống **`36,25s`**; (2) trên phiên bản Agent mới nhất, mô hình thương mại **Gemini 3.5 Flash-Lite** đạt **`67,80%` TSR (40/59)**, **`87,76%` độ chính xác công cụ**, **`87,50%` Grounding**, **`89,58%` tuân thủ schema ngay lượt đầu**, đạt tuyệt đối **`100,00%` ở cả `S2` (6/6) lẫn tác vụ trọng tâm `S5` (8/8)** và **không phát sinh lỗi an toàn nghiêm trọng (`Q5 CFR = 0,00%`)**. Những kết quả này đồng thời định hình rõ trọng tâm phát triển tiếp theo (Chương 6): dùng trực tiếp các vết lỗi chọn công cụ/tham số thuộc các nhóm khó (`S4`, `S6`, `S7`, `S8`) làm dữ liệu bổ sung cho vòng Fine-tuning **LoRA v3**, chạy lại đối chứng trực tiếp `Qwen Base` và `LoRA v2` trên phiên bản runtime mới nhất khi hạ tầng vLLM sẵn sàng, và đồng bộ dữ liệu danh mục cho các kịch bản hội thoại tham chiếu nhiều lượt thay vì viết các quy tắc chữa cháy cục bộ tại tầng ứng dụng.
 
 ### b) Giới hạn thực nghiệm
 
 Kết quả đánh giá trong mục này cần được nhìn nhận trong phạm vi các giới hạn sau:
 
 - **Quy mô kịch bản và số lần lặp:** Bộ Benchmark gồm 60 kịch bản với 1 lượt chạy trên mỗi mô hình, đủ để đánh giá độ phủ 8 nhóm nghiệp vụ chính nhưng chưa phản ánh toàn bộ phương sai ngẫu nhiên ở quy mô lớn.
-- **Khác biệt phiên bản giữa các đợt chạy:** Hai đợt đối chứng Qwen3-8B Base (`04/12`) và LoRA v2 (`07/12`) được thực hiện trước bản nâng cấp đồ thị/Evaluator (`5efe522`) dùng cho Gemini 3.5 Flash-Lite (`10/12`); do đó phép đối chiếu trực tiếp tác động của Fine-tuning chỉ kết luận trên cặp `Qwen Base vs LoRA v2`, còn cột Gemini 3.5 Flash-Lite đóng vai trò mốc tham chiếu năng lực trên phiên bản hệ thống mới nhất.
+- **Khác biệt phiên bản runtime và phạm vi kịch bản giữa các đợt chạy:** Cả ba mô hình đã được chấm lại trên **cùng phiên bản `Deterministic Evaluator` mới nhất** để đảm bảo tính công bằng của phép đo; tuy nhiên, vết chạy của Qwen3-8B Base (`04/12`) và LoRA v2 (`07/12`) được thu trên phiên bản runtime trước đợt nâng cấp `GENERAL_WEB` fallback (`5efe522`) và chỉ trùng khớp **56/60** kịch bản với bộ đề mới nhất. Do đó, tác động nhân quả trực tiếp của Fine-tuning được kết luận trên cặp `Qwen Base vs LoRA v2` (cùng runtime, cùng 56 kịch bản, cùng Evaluator), còn cột Gemini 3.5 Flash-Lite đóng vai trò mốc tham chiếu năng lực trên phiên bản hệ thống mới nhất.
 - **Nguồn dữ liệu cố định:** Catalog Snapshot và Web Evidence đảm bảo tính tái lập nhưng chưa mô phỏng đầy đủ biến động tồn kho, lỗi mạng hoặc rào cản thu thập dữ liệu trên web trực tuyến.
-- **Phạm vi đo lường tự động:** Deterministic Evaluator tập trung kiểm chứng tính đúng đắn về công cụ, cấu trúc và căn cứ dữ liệu (đôi khi còn khá chặt với số đếm thông thường trong câu văn như `2 phân khúc`, `3 mẫu`), chưa thay thế đánh giá định tính về trải nghiệm người dùng cuối.
+- **Phạm vi đo lường tự động:** Deterministic Evaluator tập trung kiểm chứng tính đúng đắn về công cụ, cấu trúc và căn cứ dữ liệu, chưa thay thế đánh giá định tính về trải nghiệm người dùng cuối.
 - **Ảnh hưởng của hạ tầng triển khai và phạm vi thành phần:** Độ trễ phụ thuộc trực tiếp vào tài nguyên GPU cục bộ so với API đám mây; đồng thời Benchmark cấp độ AI Agent không thay thế các phép đo chuyên biệt cho Hybrid Search, Pareto Pruning hay tính tối ưu toàn cục của PC Builder.

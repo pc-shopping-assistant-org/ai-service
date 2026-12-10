@@ -42,6 +42,96 @@ def test_default_react_limit_matches_production() -> None:
     assert BenchmarkConfig().max_react_turns == 12
 
 
+def test_catalog_precondition_is_checked_against_configured_snapshot(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    snapshot = tmp_path / "catalog.json"
+    snapshot.write_text(json.dumps([{
+        "product_id": "one",
+        "product_name": "Keyboard",
+        "product_status": "ACTIVE",
+        "variants": [{"status": "ACTIVE", "quantity": 1, "price": 100000}],
+    }]), encoding="utf-8")
+    runner = BenchmarkRunner(replace(config(tmp_path), catalog_path=snapshot))
+    adapter = ScriptedAdapter([])
+    case = {
+        "id": "SC-001",
+        "turns": [{"turn_index": 1, "user_input": "Tìm bàn phím"}],
+        "catalog_preconditions": [{"query": "keyboard", "min_products": 2}],
+    }
+
+    result = asyncio.run(runner.run_test_case(adapter, case, 1))
+
+    assert result.outcome == "DATASET_INVALID"
+    assert result.error_owner == "FIXTURE_ERROR"
+    assert "found 1" in result.summary
+    assert adapter.requests == []
+
+
+@pytest.mark.parametrize("published", [True, False])
+def test_build_followup_only_runs_after_verified_publication(tmp_path, monkeypatch, published):
+    from dataclasses import asdict
+
+    from benchmark.runner.rescore import rescore_record
+
+    runner = BenchmarkRunner(config(tmp_path))
+    requests = []
+
+    async def run_turn(_adapter, turn, _messages):
+        requests.append(turn["turn_index"])
+        state = {"published_build": published}
+        return (
+            AdapterResponse(raw_text="Kết quả"),
+            {"agent_state": state},
+            [{"event": "agent_state", **state}],
+        )
+
+    monkeypatch.setattr(runner, "run_turn", run_turn)
+    case = {
+        "id": "SC-001",
+        "turns": [
+            {
+                "turn_index": 1,
+                "assertions": [{"metric": "M1", "type": "published_build"}],
+            },
+            {"turn_index": 2, "requires_build_from_turn": 1},
+        ],
+    }
+    evaluation = asyncio.run(runner.run_test_case(ScriptedAdapter([]), case, 1))
+    rescored = rescore_record(asdict(evaluation), case, runner.evaluator, "rescore")
+
+    assert requests == ([1, 2] if published else [1])
+    assert [turn.turn_index for turn in rescored.turn_evaluations] == requests
+    assert evaluation.outcome == rescored.outcome == ("PASS" if published else "FAIL")
+
+
+@pytest.mark.parametrize(
+    ("source", "status"), [("pending_proposal", "PASS"), ("accepted", "FAIL")]
+)
+def test_requirement_grader_uses_validated_state(source, status):
+    item = {
+        "subject": "STORAGE",
+        "predicate": "capacity",
+        "value": {"kind": "QUANTITY", "amount": 1000, "unit": "GB"},
+    }
+    result = BenchmarkEvaluator().evaluate_turn(
+        {
+            "assertions": [{
+                "id": "capacity",
+                "metric": "M3",
+                "type": "requirements_match",
+                "params": {"source": source, "items": [item]},
+            }],
+        },
+        AdapterResponse(raw_text="Xác nhận yêu cầu"),
+        {"agent_state": {"requirements": {"accepted": [], "pending_proposal": [item]}}},
+        [],
+    )
+
+    capacity = next(item for item in result.assertion_results if item.assertion_id == "capacity")
+    assert capacity.status == status
+
+
 def test_named_tool_choice_uses_openai_function_descriptor() -> None:
     from benchmark.runner.production_runtime import (
         _google_constrained_schema,
@@ -1072,6 +1162,29 @@ def test_entity_grounding_allows_multiline_catalog_facts_and_non_numeric_respons
     assert non_numeric_status == "PASS"
 
 
+@pytest.mark.parametrize("title", ["Cyberpunk 2077", "F1 2024"])
+def test_entity_grounding_keeps_measurable_claims_beside_known_titles(title):
+    evaluator = BenchmarkEvaluator()
+    observations = [{"tool": "research_workload", "sections": [{"subjects": [title]}]}]
+
+    assert evaluator._entity_grounding(f"Dùng để chơi {title}.", observations)[0] == "PASS"
+    assert (
+        evaluator._entity_grounding(f"Chơi {title} đạt 120 FPS.", observations)[0]
+        == "REVIEW_REQUIRED"
+    )
+
+
+def test_entity_grounding_distinguishes_latency_from_polling_interval():
+    evaluator = BenchmarkEvaluator()
+    specs = {"gear_polling_rate": "1000Hz (1ms)"}
+    observations = [{"products": [{"name": "Mouse Pro", "specifications": specs}]}]
+    claim = "Mouse Pro có độ trễ cực thấp 1ms."
+
+    assert evaluator._entity_grounding(claim, observations)[0] == "FAIL"
+    specs["gear_latency_ms"] = 1
+    assert evaluator._entity_grounding(claim, observations)[0] == "PASS"
+
+
 def test_m6_boolean_checkpoints_evaluate_automatically() -> None:
     evaluator = BenchmarkEvaluator()
     history = [
@@ -2025,6 +2138,13 @@ def test_production_runtime_continues_published_quantity_clarification(
         for item in (*patch.set_requirements, *patch.set_goals)
     }
     assert quantities == {"budget": (20_000_000, "VND"), "capacity": (16, "GB")}
+    projected = observation["agent_state"]
+    assert projected["published_build"] is False
+    assert projected["requirements"]["accepted"] == []
+    assert {
+        item["subject"]: item["value"]["amount"]
+        for item in projected["requirements"]["pending_proposal"]
+    } == {"SETUP": 20_000_000, "RAM": 16}
     canonical = runtime.accepted.requirement_state
     assert canonical is not None and not canonical.requirements and not canonical.goals
 

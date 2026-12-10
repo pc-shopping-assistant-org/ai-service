@@ -264,7 +264,18 @@ Get-Content $checkpoint.FullName | Where-Object { $_ } | ForEach-Object { $_ | C
 | `DATASET_INVALID` | Broken fixture, schema, or assertion definition. | No | Fix dataset / evaluator |
 | `REVIEW_REQUIRED` | Assertion could not be auto-graded (disallowed in core). | No | Fix evaluator |
 
-The core suite enforces **fail-closed** grading: missing evidence or ungrounded claims result in `FAIL`, never `DATASET_INVALID`.
+Declare required available products in `catalog_preconditions`. If the configured
+snapshot lacks them, the runner records `DATASET_INVALID` before calling the model.
+
+Use `requirements_match` to check either accepted requirements or a proposal that
+is waiting for confirmation. Match the exact subject, predicate, and typed value.
+Use `published_build` on a producing turn and `requires_build_from_turn` on later
+turns that refer to it. A missing publication fails the producing turn and stops
+its dependent turns. Older traces without these snapshots require a fresh run.
+
+For catalog grounding, numbers inside recorded product names and research subjects
+are treated as part of the name. A latency claim needs latency evidence, distinct
+from a polling-interval specification.
 
 ### Quality Metrics (Q1–Q5)
 

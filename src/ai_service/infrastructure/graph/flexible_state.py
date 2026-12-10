@@ -88,6 +88,7 @@ class FlexibleState(TypedDict, total=False):
     catalog_context: dict[str, Any] | None
     message: str
     working_requirements: dict[str, Any]
+    requirement_admission_pending: bool
     pending_proposal: dict[str, Any] | None
     pending_draft: dict[str, Any] | None
     confirmation: dict[str, Any] | None
@@ -459,6 +460,7 @@ class FlexibleRuntime:
             if self.registering
             else None,
             "working_requirements": ctx.requirements.model_dump(mode="json"),
+            "requirement_admission_pending": False,
             "model_calls": 0,
             "tool_calls": 0,
             "repairs": 0,

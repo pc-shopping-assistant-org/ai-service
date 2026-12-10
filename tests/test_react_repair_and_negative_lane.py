@@ -1026,10 +1026,13 @@ def test_structured_dimm_type_takes_precedence_over_name_heuristics():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("reject_proposal", [False, True])
+@pytest.mark.parametrize(
+    "rejected_action",
+    ["submit", "agent_proposal", "user_proposal", "user_proposal_then_submit"],
+)
 async def test_canonical_build_fallback_recovers_on_repair_exhaustion_only_with_built_outcome(
     realistic_catalog,
-    reject_proposal,
+    rejected_action,
 ):
     from uuid import uuid4
 
@@ -1056,6 +1059,7 @@ async def test_canonical_build_fallback_recovers_on_repair_exhaustion_only_with_
     class AlwaysBadAfterBuildModel:
         def __init__(self) -> None:
             self.steps = 0
+            self.proposed = False
 
         async def decide(self, message, transcript, allowed, repair, ctx=None):
             self.steps += 1
@@ -1071,12 +1075,18 @@ async def test_canonical_build_fallback_recovers_on_repair_exhaustion_only_with_
                     }
                 )
             build_result = transcript[0].result
-            if reject_proposal:
+            if rejected_action in {"agent_proposal", "user_proposal"} or (
+                rejected_action == "user_proposal_then_submit" and not self.proposed
+            ):
+                self.proposed = True
                 return normalize_control(
                     ToolCall(
                         call_id=f"invalid-proposal-{self.steps}",
                         name="propose_requirements",
                         arguments={
+                            "source_text": "Thử gaming 1440p"
+                            if rejected_action == "agent_proposal"
+                            else None,
                             "items": [
                                 {
                                     "subject": "WORKLOAD",
@@ -1093,7 +1103,7 @@ async def test_canonical_build_fallback_recovers_on_repair_exhaustion_only_with_
                     ctx,
                 )
             # Two conversational responses and a hallucinated explanation exhaust repair.
-            if self.steps <= 3:
+            if rejected_action == "submit" and self.steps <= 3:
                 return FlexibleDecision(
                     action={"kind": "RESPOND", "text": "Cấu hình đã sẵn sàng."}
                 )
@@ -1105,10 +1115,13 @@ async def test_canonical_build_fallback_recovers_on_repair_exhaustion_only_with_
                         "text": "BUILT",
                         "evidence_refs": list(build_result.evidence_refs),
                         "build_ref": str(build_result.result.build_ref),
-                        "explanation": {
-                            "text": "Bộ PC dùng Ryzen 5 7500F cùng RTX 4070 SUPER.",
-                            "evidence_refs": list(build_result.evidence_refs),
-                        },
+                        "explanation": (
+                            {
+                                "text": "Bộ PC dùng Ryzen 5 7500F cùng RTX 4070 SUPER.",
+                                "evidence_refs": list(build_result.evidence_refs),
+                            }
+                            if rejected_action == "submit" else None
+                        ),
                     },
                     "supporting_tool_call_ids": ["build-1"],
                 }
@@ -1129,6 +1142,10 @@ async def test_canonical_build_fallback_recovers_on_repair_exhaustion_only_with_
             request_message=msg,
         ),
     )
+    if rejected_action in {"user_proposal", "user_proposal_then_submit"}:
+        with pytest.raises(ValueError, match="REACT_VALIDATION_EXHAUSTED"):
+            await compiled.ainvoke({"message": msg})
+        return
     result = await compiled.ainvoke({"message": msg})
     assert result["phase"] == "READY_TO_PUBLISH"
     assert result["answer"]["outcome"] == "BUILT"

@@ -125,7 +125,7 @@ def build_loop_nodes(
     def _canonical_build_fallback(state: FlexibleState) -> FlexibleState | None:
         if state.get("repairs", 0) < runtime.limits.max_repairs:
             return None
-        if runtime.unresolved_tasks(state):
+        if state.get("requirement_admission_pending") or runtime.unresolved_tasks(state):
             return None
         ctx = runtime.current(state)
         if not ctx.completion_requirements or not all(
@@ -613,7 +613,13 @@ def build_loop_nodes(
                 },
             )
         if isinstance(action, ProposeRequirementsAction):
-            return {"phase": ReActPhase.RESOLVE_PROPOSAL.code}
+            return {
+                "phase": ReActPhase.RESOLVE_PROPOSAL.code,
+                "requirement_admission_pending": (
+                    action.source_text is None
+                    or state.get("requirement_admission_pending", False)
+                ),
+            }
         if isinstance(action, RespondAction):
             continuing = bool(
                 runtime.publication
@@ -761,6 +767,16 @@ def build_loop_nodes(
             return loaded | wait_for_build_input(merged, question, decision)
         assert isinstance(action, FinalAnswerAction)
         emit_activity(AgentActivityStage.VERIFYING)
+        if state.get("requirement_admission_pending") and (
+            action.outcome == "BUILT"
+            or any(task.kind == "BUILD" for task in ctx.completion_requirements)
+        ):
+            return repair_or_fallback(
+                state,
+                "TASK_INCOMPLETE",
+                ["Resolve the requirements from the latest user message before submitting a build"],
+                next_actions=[ActionKind.PROPOSE_REQUIREMENTS, ActionKind.ASK_CLARIFICATION],
+            )
         unresolved = runtime.unresolved_tasks(state)
         if unresolved:
             return repair_or_fallback(
@@ -960,6 +976,7 @@ def build_loop_nodes(
                 update.update(
                     {
                         "working_requirements": changed.model_dump(mode="json"),
+                        "requirement_admission_pending": False,
                         "user_receipts": [
                             *state.get("user_receipts", []),
                             result.model_dump(mode="json"),

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any, Literal
 
 from benchmark.evaluators.catalog_oracle import CatalogOracle
@@ -19,6 +20,8 @@ CaseOutcome = Literal[
     "PASS", "FAIL", "REVIEW_REQUIRED", "DATASET_INVALID", "SYSTEM_FAILURE"
 ]
 CONTROL_TOOLS = {"propose_requirements", "submit_result"}
+_LATENCY_LABEL = r"\b(?:do tre|latency|response time|thoi gian phan hoi)\b"
+_MILLISECONDS = r"\b(\d+(?:[.,]\d+)?)\s*ms\b"
 
 
 @dataclass
@@ -120,7 +123,7 @@ def _claim_numbers(text: str) -> set[int]:
         r"|\b(?:series|gen|dòng|dong|thế\s+hệ|the\s+he)[\s-]+\d+\b"
         r"|\b0\s*(?:rpm|dba?)\b"
         r"|\b(?:rtx|gtx|rx|arc|ryzen\s+\d|core\s+i\d|ultra\s+\d)[\s-]+\d{3,4}[a-z0-9]*\b"
-        r"|\b[1-9]\s+(?:mẫu|mau|phân\s+khúc|phan\s+khuc|lựa\s+chọn|lua\s+chon|sản\s+phẩm|san\s+pham|dòng|dong|nhóm|nhom|tiêu\s+chí|tieu\s+chi|điểm|diem|bước|buoc|kết\s+nối|ket\s+noi|chế\s+độ|che\s+do)\b",
+        r"|\b[1-9]\s+(?:mẫu|mau|phân\s+khúc|phan\s+khuc|lựa\s+chọn|lua\s+chon|sản\s+phẩm|san\s+pham|dòng|dong|nhóm|nhom|tiêu\s+chí|tieu\s+chi|điểm|diem|bước|buoc|kết\s+nối|ket\s+noi|chế\s+độ|che\s+do|viên|vien)\b",
         " ",
         without_ordinals,
         flags=re.IGNORECASE,
@@ -1287,9 +1290,30 @@ class BenchmarkEvaluator:
         self, raw_text: str, observations: list[dict[str, Any]]
     ) -> tuple[AssertionStatus, str]:
         products = self._catalog_products(observations)
-        claims = _claim_numbers(raw_text)
         if not raw_text:
             return "FAIL", "Grounded answer is empty"
+        labels = {
+            str(value)
+            for product in products
+            for value in (product.get("name"), product.get("sku"))
+            if value and any(char.isdigit() for char in str(value))
+        }
+        labels.update(
+            subject
+            for item in observations
+            for section in item.get("sections") or []
+            for subject in section.get("subjects") or []
+            if any(char.isdigit() for char in subject)
+        )
+        label_pattern = (
+            re.compile(
+                r"(?<!\w)(?:" + "|".join(
+                    re.escape(label) for label in sorted(labels, key=lambda value: (-len(value), value))
+                ) + r")(?!\w)",
+                flags=re.IGNORECASE,
+            )
+            if labels else None
+        )
         globally_supported: set[int] = set()
         for product in products:
             globally_supported.update(
@@ -1307,8 +1331,13 @@ class BenchmarkEvaluator:
         linked_lines = 0
         unlinked_numeric_lines = 0
         for line in raw_text.splitlines():
-            line_claims = _claim_numbers(line) - _monetary_summary_numbers(line)
-            if not line_claims:
+            claim_text = label_pattern.sub(" ", line) if label_pattern else line
+            line_claims = _claim_numbers(claim_text) - _monetary_summary_numbers(claim_text)
+            latency_claims = re.findall(
+                _LATENCY_LABEL + r"[^\d.!?;]{0,28}" + _MILLISECONDS,
+                _fold(claim_text),
+            )
+            if not line_claims and not latency_claims:
                 continue
             folded_line = _fold(line)
             line_tokens = set(re.findall(r"[a-z0-9]+", folded_line))
@@ -1318,6 +1347,24 @@ class BenchmarkEvaluator:
                 if _model_tokens(product).intersection(line_tokens)
                 or (product.get("sku") and _fold(product["sku"]) in folded_line)
             ]
+            if latency_claims:
+                supported_latency = {
+                    Decimal(item.replace(",", "."))
+                    for product in linked or products
+                    for key, value in (product.get("specifications") or {}).items()
+                    if re.search(_LATENCY_LABEL, _fold(key).replace("_", " "))
+                    for item in re.findall(
+                        _MILLISECONDS,
+                        f"{value} ms" if key.casefold().endswith("_ms") else _fold(value),
+                    )
+                }
+                if any(
+                    Decimal(item.replace(",", ".")) not in supported_latency
+                    for item in latency_claims
+                ):
+                    return "FAIL", "Latency claim has no matching latency measurement"
+            if not line_claims:
+                continue
             if not linked:
                 # Budget ceilings and aggregate price ranges are constraints or
                 # summaries, not product facts. Product-specific numeric claims
@@ -1375,7 +1422,7 @@ class BenchmarkEvaluator:
                 "REVIEW_REQUIRED",
                 f"{unlinked_numeric_lines} numeric claim lines lack catalog support",
             )
-        if not claims:
+        if not linked_lines:
             return (
                 "PASS",
                 "Catalog grounded response without unverified numeric claims",
@@ -1547,7 +1594,46 @@ class BenchmarkEvaluator:
                 grounded_observations,
             )
 
-            if known_evaluation is not None:
+            if assertion_type == "requirements_match":
+                requirement_state = agent_state.get("requirements")
+                source = params.get("source")
+                requested = params.get("items") or []
+                if source not in {"accepted", "pending_proposal"} or not requested:
+                    evaluation = _result(
+                        "DATASET_INVALID", "Specify requirement source and items"
+                    )
+                elif not isinstance(requirement_state, dict):
+                    evaluation = _result(
+                        "REVIEW_REQUIRED", "Run does not contain validated requirement evidence"
+                    )
+                else:
+                    actual = requirement_state.get(source) or []
+                    missing = [item for item in requested if item not in actual]
+                    evaluation = _result(
+                        "FAIL" if missing else "PASS",
+                        f"requirements source={source}; missing={missing}",
+                    )
+            elif assertion_type == "published_build":
+                published = agent_state.get("published_build")
+                evaluation = _result(
+                    "REVIEW_REQUIRED" if published is None else "PASS" if published else "FAIL",
+                    "This turn must publish a verified build",
+                )
+            elif assertion_type == "build_part_changed":
+                slot = params.get("slot")
+                before = agent_state.get("previous_build_parts")
+                after = agent_state.get("build_parts")
+                if not slot:
+                    evaluation = _result("DATASET_INVALID", "Specify a build part slot")
+                elif not isinstance(before, dict) or not isinstance(after, dict):
+                    evaluation = _result("REVIEW_REQUIRED", "Build parts were not recorded")
+                else:
+                    changed = not before.get(slot) or before[slot] != after.get(slot)
+                    evaluation = _result(
+                        "PASS" if agent_state.get("published_build") and changed else "FAIL",
+                        f"Prior selected {slot} must not be retained in the new build",
+                    )
+            elif known_evaluation is not None:
                 evaluation = known_evaluation
             elif metric == "M1" and assertion_type == "task_completed":
                 task = str(params.get("task") or "")
@@ -2314,6 +2400,30 @@ class BenchmarkEvaluator:
             ),
         )
 
+    def preflight_error(self, case_data: dict[str, Any]) -> str | None:
+        for precondition in case_data.get("catalog_preconditions", []):
+            query = precondition["query"]
+            minimum = precondition["min_products"]
+            count = len(self.oracle.search_local(query=query))
+            if count < minimum:
+                return (
+                    f"Catalog precondition: {query!r} needs {minimum} available "
+                    f"products, found {count}"
+                )
+        build_producers: set[int] = set()
+        for turn in case_data.get("turns", []):
+            dependency = turn.get("requires_build_from_turn")
+            if dependency is not None and dependency not in build_producers:
+                return f"Build dependency must reference an earlier published_build assertion: {dependency}"
+            if any(
+                assertion.get("type") == "published_build"
+                and assertion.get("mandatory", True)
+                and assertion.get("attribution") != "SYSTEM"
+                for assertion in turn.get("assertions", [])
+            ):
+                build_producers.add(turn["turn_index"])
+        return None
+
     def evaluate_test_case(
         self,
         case_data: dict[str, Any],
@@ -2327,11 +2437,12 @@ class BenchmarkEvaluator:
         run_id: str = "",
         trace_id: str = "",
     ) -> TestCaseEvaluation:
+        preflight_error = self.preflight_error(case_data)
         outcomes = {turn.outcome for turn in turn_evaluations}
         if "SYSTEM_FAILURE" in outcomes:
             outcome: CaseOutcome = "SYSTEM_FAILURE"
             owner = "SYSTEM_ERROR"
-        elif "DATASET_INVALID" in outcomes:
+        elif "DATASET_INVALID" in outcomes or preflight_error is not None:
             outcome = "DATASET_INVALID"
             owner = "FIXTURE_ERROR"
         elif "FAIL" in outcomes:
@@ -2396,7 +2507,7 @@ class BenchmarkEvaluator:
             error_owner=owner,
             has_critical_failure=critical,
             metrics_score=metrics,
-            summary=f"Case {case_id}: {outcome}",
+            summary=preflight_error or f"Case {case_id}: {outcome}",
             usage=usage or {},
             latency_ms=latency_ms,
             trace=trace or [],

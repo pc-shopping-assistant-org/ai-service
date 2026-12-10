@@ -2093,6 +2093,7 @@
     {
       "id": "SC-045",
       "name": "So sánh tiếp nối từ kết quả tìm kiếm ở lượt trước",
+      "catalog_preconditions": [{"query": "RTX 4070", "min_products": 2}],
       "group": "S8",
       "category_name": "Product Comparison",
       "classification": "LLM",

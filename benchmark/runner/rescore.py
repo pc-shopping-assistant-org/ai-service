@@ -132,6 +132,10 @@ def _response_from_events(
                     "waiting_message",
                     "missing_fields",
                     "artifact",
+                    "published_build",
+                    "build_parts",
+                    "previous_build_parts",
+                    "requirements",
                 )
             }
 
@@ -178,13 +182,19 @@ def rescore_record(
     evaluated_turns = {
         item.get("turn_index") for item in record.get("turn_evaluations") or []
     }
+    published_builds: set[int] = set()
     for turn in case.get("turns") or []:
         turn_index = turn.get("turn_index", 1)
         if evaluated_turns and turn_index not in evaluated_turns:
             continue
+        dependency = turn.get("requires_build_from_turn")
+        if dependency is not None and dependency not in published_builds:
+            break
         history.append({"role": "user", "content": turn.get("user_input", "")})
         events = [event for event in trace if event.get("turn_index") == turn_index]
         response, observation = _response_from_events(events, history)
+        if (observation.get("agent_state") or {}).get("published_build") is True:
+            published_builds.add(turn_index)
         turn_evaluations.append(
             evaluator.evaluate_turn(turn, response, observation, history)
         )
@@ -225,7 +235,7 @@ def main() -> None:
         for line in args.source.read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
-    evaluator = BenchmarkEvaluator()
+    evaluator = runner.evaluator
     if any(str(record.get("case_id", "")).startswith("CORE-") for record in records):
         runner.active_suite = "core"
     results = []

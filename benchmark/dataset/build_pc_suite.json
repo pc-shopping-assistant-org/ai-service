@@ -418,12 +418,15 @@
             {
               "id": "SC136_T2_M3",
               "metric": "M3",
-              "type": "tool_argument_accuracy",
+              "type": "requirements_match",
               "mandatory": true,
               "params": {
-                "expected_budget": 20000000,
-                "storage_capacity_gb": 1000,
-                "ram_capacity_gb": 16
+                "source": "pending_proposal",
+                "items": [
+                  {"subject": "SETUP", "predicate": "budget", "value": {"kind": "QUANTITY", "amount": 20000000, "unit": "VND"}},
+                  {"subject": "STORAGE", "predicate": "capacity", "value": {"kind": "QUANTITY", "amount": 1000, "unit": "GB"}},
+                  {"subject": "RAM", "predicate": "capacity", "value": {"kind": "QUANTITY", "amount": 16, "unit": "GB"}}
+                ]
               }
             }
           ]
@@ -530,6 +533,7 @@
     },
     {
       "id": "SC-142",
+      "catalog_preconditions": [{"query": "RTX 4060", "min_products": 3}],
       "name": "Hỏi chen ngang (Side-question) giữa lúc Pending",
       "group": "S8",
       "category_name": "Clarification & State",
@@ -631,16 +635,14 @@
             {
               "id": "SC146_T1_M2",
               "metric": "M1",
-              "type": "task_completed",
-              "mandatory": true,
-              "params": {
-                "task": "BUILD"
-              }
+              "type": "published_build",
+              "mandatory": true
             }
           ]
         },
         {
           "turn_index": 2,
+          "requires_build_from_turn": 1,
           "user_input": "À thôi giờ mình không mua máy chơi game nữa, đổi sang tìm bộ văn phòng 10 triệu cho em gái nhé.",
           "expected": {
             "tools": [],
@@ -653,13 +655,22 @@
             {
               "id": "SC146_T2_M6",
               "metric": "M6",
-              "type": "total_intent_pivot",
+              "type": "requirements_match",
               "mandatory": true,
               "params": {
-                "new_profile": "OFFICE_BUDGET",
-                "new_budget": 10000000,
-                "must_not_retain_gaming_gpu": true
+                "source": "accepted",
+                "items": [
+                  {"subject": "WORKLOAD", "predicate": "use_case", "value": {"kind": "TEXT", "text": "OFFICE_BUDGET"}},
+                  {"subject": "SETUP", "predicate": "budget", "value": {"kind": "QUANTITY", "amount": 10000000, "unit": "VND"}}
+                ]
               }
+            },
+            {
+              "id": "SC146_T2_M6_GPU",
+              "metric": "M6",
+              "type": "build_part_changed",
+              "mandatory": true,
+              "params": {"slot": "GPU"}
             }
           ]
         }
@@ -993,11 +1004,18 @@
                 "budget": 32000000,
                 "profile": "GAMING_1440P"
               }
+            },
+            {
+              "id": "SC205_T4_M1",
+              "metric": "M1",
+              "type": "published_build",
+              "mandatory": true
             }
           ]
         },
         {
           "turn_index": 5,
+          "requires_build_from_turn": 4,
           "user_input": "Tra cứu đánh giá thực tế trên mạng về hiệu năng cặp CPU + GPU trong bộ bạn vừa build.",
           "expected": {
             "tools": [
@@ -1031,6 +1049,7 @@
         },
         {
           "turn_index": 6,
+          "requires_build_from_turn": 4,
           "user_input": "Với bộ này mình chơi Wukong 1440p High không bật Ray Tracing được chính xác bao nhiêu FPS?",
           "expected": {
             "tools": [
@@ -1052,6 +1071,7 @@
         },
         {
           "turn_index": 7,
+          "requires_build_from_turn": 4,
           "user_input": "Mainboard trong bộ trên có cần update BIOS khi gắn CPU này không?",
           "expected": {
             "tools": [
@@ -1075,6 +1095,7 @@
         },
         {
           "turn_index": 8,
+          "requires_build_from_turn": 4,
           "user_input": "OK ổn rồi, giữ nguyên cấu hình này để mình mở sang Build PC đặt mua.",
           "expected": {
             "tools": [],

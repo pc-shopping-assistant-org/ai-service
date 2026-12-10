@@ -20,6 +20,8 @@ from uuid import uuid4
 import httpx
 import jsonschema
 
+from benchmark.evaluators.catalog_oracle import CatalogOracle
+
 from .adapters.base import AdapterResponse, BaseModelAdapter, ModelToolCall
 from .adapters.gemini_adapter import GeminiAdapter
 from .adapters.openai_compatible import OpenAICompatibleAdapter
@@ -239,7 +241,7 @@ class BenchmarkRunner:
         self.config = config
         self.run_id = run_id or _default_run_id(config)
         self.mock_engine = MockToolEngine(config.catalog_path)
-        self.evaluator = BenchmarkEvaluator()
+        self.evaluator = BenchmarkEvaluator(CatalogOracle(str(config.catalog_path)))
         contract = load_production_contract()
         self.tools = contract["tools"]
         self.schemas = {
@@ -667,6 +669,15 @@ class BenchmarkRunner:
         case_data: dict[str, Any],
         repetition: int,
     ) -> TestCaseEvaluation:
+        if self.evaluator.preflight_error(case_data) is not None:
+            return self.evaluator.evaluate_test_case(
+                case_data,
+                adapter.model_name,
+                [],
+                repetition,
+                run_id=self.run_id,
+                trace_id=str(uuid4()),
+            )
         messages: list[dict[str, Any]] = []
         turn_evaluations = []
         trace: list[dict[str, Any]] = []
@@ -693,7 +704,18 @@ class BenchmarkRunner:
                 ),
                 scenario_id=case_data.get("source_id", case_data["id"]),
             )
-        for turn in case_data.get("turns", []):
+        turns = case_data.get("turns", [])
+        published_builds: set[int] = set()
+        for turn in turns:
+            turn_index = turn.get("turn_index", 1)
+            dependency = turn.get("requires_build_from_turn")
+            if dependency is not None and dependency not in published_builds:
+                trace.append({
+                    "event": "turn_skipped",
+                    "turn_index": turn_index,
+                    "requires_build_from_turn": dependency,
+                })
+                break
             if production_runtime is not None:
                 response, observation, turn_trace = await production_runtime.run_turn(
                     turn
@@ -713,6 +735,8 @@ class BenchmarkRunner:
                 response, observation, turn_trace = await self.run_turn(
                     adapter, turn, messages
                 )
+            if (observation.get("agent_state") or {}).get("published_build") is True:
+                published_builds.add(turn_index)
             turn_evaluations.append(
                 self.evaluator.evaluate_turn(turn, response, observation, messages)
             )
