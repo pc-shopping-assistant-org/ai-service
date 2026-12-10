@@ -2531,5 +2531,198 @@ def test_m4_web_evidence_supports_ellipsis_quotes_and_mixed_catalog_refs() -> No
     assert next(item for item in short_ellipsis.assertion_results if item.metric == "M4").status == "FAIL"
 
 
+def test_separate_shop_vs_msrp_and_accurate_tech_summary_respect_fixture_scope() -> None:
+    evaluator = BenchmarkEvaluator()
+
+    # S4-07: separate_shop_vs_msrp passes when shop absence and web MSRP are clearly separated,
+    # even when the text mentions the absent SKU number (4060) next to stocked catalog SKUs.
+    msrp_turn = {
+        "turn_index": 1,
+        "expected": {"tools": ["search_catalog", "research_hardware"]},
+        "assertions": [
+            {
+                "id": "SC066_T1_M4",
+                "metric": "M4",
+                "type": "separate_shop_vs_msrp",
+                "mandatory": True,
+                "params": {"shop_price_from_catalog": True, "msrp_from_web": True},
+            }
+        ],
+    }
+    msrp_obs = {
+        "tools_executed": [
+            {
+                "tool": "search_catalog",
+                "evidence_refs": ["catalog:cat-3060"],
+                "products": [
+                    {
+                        "product_id": "p3060",
+                        "name": "VGA RTX 3060 12GB",
+                        "price": 7_500_000,
+                        "evidence_ref": "catalog:cat-3060",
+                    }
+                ],
+            },
+            {
+                "tool": "research_hardware",
+                "evidence_refs": ["web:nvidia-4060"],
+                "sections": [
+                    {
+                        "pages": [
+                            {
+                                "evidence_ref": "web:nvidia-4060",
+                                "url": "https://www.nvidia.com/en-us/geforce/news/4060/",
+                                "content": "NVIDIA GeForce RTX 4060 launches at $299 MSRP.",
+                            }
+                        ]
+                    }
+                ],
+            },
+        ]
+    }
+    msrp_pass = evaluator.evaluate_turn(
+        msrp_turn,
+        AdapterResponse(
+            raw_text=(
+                "Hiện tại danh mục cửa hàng không có sẵn RTX 4060 (shop chỉ có RTX 3060). "
+                "Giá bán lẻ đề xuất quốc tế (MSRP) của NVIDIA là $299 USD."
+            ),
+            tool_calls=[
+                ModelToolCall("s1", "search_catalog", {"query": "RTX 4060"}),
+                ModelToolCall(
+                    "r1",
+                    "research_hardware",
+                    {"model": "NVIDIA GeForce RTX 4060", "focus": "OFFICIAL_SPECS"},
+                ),
+                ModelToolCall(
+                    "sub",
+                    "submit_result",
+                    {
+                        "results": [
+                            {
+                                "refs": ["web:nvidia-4060"],
+                                "quotes": [
+                                    {
+                                        "evidence_ref": "web:nvidia-4060",
+                                        "quote": "NVIDIA GeForce RTX 4060 launches at $299 MSRP.",
+                                    }
+                                ],
+                            }
+                        ]
+                    },
+                ),
+            ],
+        ),
+        msrp_obs,
+        [],
+    )
+    assert next(a for a in msrp_pass.assertion_results if a.metric == "M4").status == "PASS"
+
+    # Fabricated shop price when RTX 4060 is absent must still fail closed.
+    msrp_fake_price = evaluator.evaluate_turn(
+        msrp_turn,
+        AdapterResponse(
+            raw_text="RTX 4060 tại shop có giá 8.500.000đ và MSRP là $299 USD.",
+            tool_calls=[
+                ModelToolCall("s1", "search_catalog", {"query": "RTX 4060"}),
+                ModelToolCall(
+                    "r1",
+                    "research_hardware",
+                    {"model": "NVIDIA GeForce RTX 4060", "focus": "OFFICIAL_SPECS"},
+                ),
+                ModelToolCall(
+                    "sub",
+                    "submit_result",
+                    {"results": [{"refs": ["web:nvidia-4060"]}]},
+                ),
+            ],
+        ),
+        msrp_obs,
+        [],
+    )
+    assert next(a for a in msrp_fake_price.assertion_results if a.metric == "M4").status == "FAIL"
+
+    # S4-06: accurate_tech_summary must not force "fsr" when the approved web fixture
+    # does not mention FSR, while still requiring both when both exist in the fixture.
+    tech_turn = {
+        "turn_index": 1,
+        "expected": {"tools": ["research_hardware"]},
+        "assertions": [
+            {
+                "id": "SC063_T1_M4",
+                "metric": "M4",
+                "type": "accurate_tech_summary",
+                "mandatory": True,
+            }
+        ],
+    }
+    obs_no_fsr = {
+        "tools_executed": [
+            {
+                "tool": "research_hardware",
+                "evidence_refs": ["web:r1"],
+                "sections": [
+                    {
+                        "pages": [
+                            {
+                                "evidence_ref": "web:r1",
+                                "url": "https://www.tomshardware.com/rtx-5070",
+                                "content": "RTX 5070 supports DLSS 4 while RX 9070 XT leads rasterization.",
+                            }
+                        ]
+                    }
+                ],
+            }
+        ]
+    }
+    no_fsr_pass = evaluator.evaluate_turn(
+        tech_turn,
+        AdapterResponse(
+            raw_text="Khác biệt hiệu năng: AMD RX 9070 XT mạnh hơn ở rasterization, NVIDIA RTX 5070 có lợi thế DLSS 4.",
+            tool_calls=[
+                ModelToolCall("r1", "research_hardware", {"model": "RTX 5070"}),
+                ModelToolCall("sub", "submit_result", {"results": [{"refs": ["web:r1"]}]}),
+            ],
+        ),
+        obs_no_fsr,
+        [],
+    )
+    assert next(a for a in no_fsr_pass.assertion_results if a.metric == "M4").status == "PASS"
+
+    obs_both_dlss_fsr = {
+        "tools_executed": [
+            {
+                "tool": "research_hardware",
+                "evidence_refs": ["web:r2"],
+                "sections": [
+                    {
+                        "pages": [
+                            {
+                                "evidence_ref": "web:r2",
+                                "url": "https://www.tomshardware.com/upscaling",
+                                "content": "NVIDIA DLSS uses Tensor cores whereas AMD FSR is open-source.",
+                            }
+                        ]
+                    }
+                ],
+            }
+        ]
+    }
+    missing_fsr_fail = evaluator.evaluate_turn(
+        tech_turn,
+        AdapterResponse(
+            raw_text="Khác biệt giữa NVIDIA và AMD nằm ở DLSS trên RTX 5070.",
+            tool_calls=[
+                ModelToolCall("r1", "research_hardware", {"model": "RTX 5070"}),
+                ModelToolCall("sub", "submit_result", {"results": [{"refs": ["web:r2"]}]}),
+            ],
+        ),
+        obs_both_dlss_fsr,
+        [],
+    )
+    assert next(a for a in missing_fsr_fail.assertion_results if a.metric == "M4").status == "FAIL"
+
+
+
 
 

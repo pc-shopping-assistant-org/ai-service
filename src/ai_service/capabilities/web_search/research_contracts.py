@@ -155,6 +155,15 @@ class ResearchWorkloadArgs(Contract):
         description="Maximum pages per source tier.",
     )
 
+    @model_validator(mode="after")
+    def require_hardware_for_benchmark(self) -> "ResearchWorkloadArgs":
+        if self.mode == ResearchMode.BENCHMARK and not self.hardware:
+            raise ValueError(
+                "BENCHMARK mode requires at least one hardware model; "
+                "use mode='REQUIREMENTS' for minimum or recommended system requirements"
+            )
+        return self
+
 
 class ResearchPCBuildArgs(Contract):
     """Research each selected PC part. Select a current build_ref, or omit for the saved build."""

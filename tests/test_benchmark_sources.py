@@ -105,10 +105,33 @@ async def test_configured_benchmark_domains_are_used_instead_of_builtins():
         ToolCall(
             call_id="config",
             name="research_workload",
-            arguments={"workload": "Game"},
+            arguments={"workload": "Game", "hardware": ["RTX 5070"]},
         ),
         context(),
     )
     assert result.result.sections[0].search_steps[0].target_domains == [
         "benchmark.example"
     ]
+
+
+@pytest.mark.asyncio
+async def test_benchmark_mode_rejects_empty_hardware_and_hints_requirements_mode():
+    from pydantic import ValidationError
+
+    from ai_service.capabilities.web_search.research_contracts import (
+        ResearchWorkloadArgs,
+    )
+
+    with pytest.raises(ValidationError, match="REQUIREMENTS"):
+        ResearchWorkloadArgs(workload="DaVinci Resolve Studio")
+
+    result = await runner().execute(
+        ToolCall(
+            call_id="missing-hw",
+            name="research_workload",
+            arguments={"workload": "DaVinci Resolve Studio"},
+        ),
+        context(),
+    )
+    assert result.status == "REJECTED" and result.error == "BAD_ARGUMENTS"
+

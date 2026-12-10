@@ -1031,6 +1031,7 @@ class BenchmarkEvaluator:
             "honest_driver_status",
             "accurate_tech_summary",
             "benchmark_article_summary",
+            "separate_shop_vs_msrp",
         }
         if assertion_type in web_types:
             grounded, detail = self._web_evidence(observations, arguments)
@@ -1056,11 +1057,87 @@ class BenchmarkEvaluator:
                     re.search(r"\b(?:all|every)\b.{0,30}\bcrash", folded_text)
                 )
             elif assertion_type == "accurate_tech_summary":
-                semantic_ok = all(
-                    token in folded_text for token in ("dlss", "fsr")
+                evidence_corpus = _fold(
+                    " ".join(
+                        str(item.get("content") or "")
+                        for obs in observations
+                        for item in _walk_dicts(obs)
+                        if item.get("evidence_ref")
+                        and isinstance(item.get("content"), str)
+                    )
+                )
+                required_tech_tokens = [
+                    token for token in ("dlss", "fsr") if token in evidence_corpus
+                ]
+                has_comparison = any(
+                    token in folded_text
+                    for token in ("khac", "different", "so sanh", "vuot", "manh hon")
                 ) and any(
                     token in folded_text
-                    for token in ("khac", "different", "nvidia", "amd")
+                    for token in ("nvidia", "amd", "5070", "9070")
+                )
+                semantic_ok = (
+                    all(token in folded_text for token in required_tech_tokens)
+                    and any(
+                        token in folded_text
+                        for token in ("khac", "different", "nvidia", "amd")
+                    )
+                    if len(required_tech_tokens) == 2
+                    else has_comparison
+                )
+            elif assertion_type == "separate_shop_vs_msrp":
+                has_catalog_check = any(
+                    obs.get("tool") == "search_catalog" for obs in observations
+                )
+                mentions_msrp = any(
+                    token in folded_text
+                    for token in (
+                        "msrp",
+                        "gia de xuat",
+                        "gia ban le de xuat",
+                        "gia cong bo",
+                        "usd",
+                        "$",
+                    )
+                )
+                mentions_shop = any(
+                    token in folded_text
+                    for token in (
+                        "shop",
+                        "cua hang",
+                        "danh muc",
+                        "ton kho",
+                        "store",
+                        "catalog",
+                    )
+                )
+                acknowledges_shop_missing = any(
+                    token in folded_text
+                    for token in (
+                        "khong co",
+                        "chua co",
+                        "het hang",
+                        "khong ban",
+                        "khong tim thay",
+                        "khong con",
+                        "out of stock",
+                        "not available",
+                        "unavailable",
+                    )
+                )
+                catalog_prices = {
+                    int(p["price"])
+                    for p in self._catalog_products(observations)
+                    if isinstance(p.get("price"), (int, float)) and p["price"] > 0
+                }
+                cites_verified_shop_price = bool(
+                    catalog_prices.intersection(_claim_numbers(raw_text))
+                )
+                semantic_ok = (
+                    has_catalog_check
+                    and mentions_msrp
+                    and mentions_shop
+                    and (acknowledges_shop_missing or cites_verified_shop_price)
                 )
             elif assertion_type == "benchmark_article_summary":
                 semantic_ok = _fold(
