@@ -1,0 +1,22 @@
+{
+  "run_id": "rescore-gemini-3.5-flash-lite-goi1",
+  "created_at": "2026-12-10T14:49:48.548778+00:00",
+  "models": [
+    "gemini-3.5-flash-lite"
+  ],
+  "repetitions": 1,
+  "temperature": 0.0,
+  "top_p": 0.95,
+  "max_tokens": 2048,
+  "max_react_turns": 12,
+  "catalog_fixture": "/home/lamdx4/Projects/pc-shopping-assistant-org/ai-service/benchmark/fixtures/catalog_snapshot.json",
+  "catalog_fixture_sha256": "c22abe0ab0f56a48cf5507ebee6bb1f87f613d8942182bf48aa31eafd9ad7c1b",
+  "web_evidence_fixture": "/home/lamdx4/Projects/pc-shopping-assistant-org/ai-service/benchmark/fixtures/web_evidence.json",
+  "preflight_excluded_cases": 0,
+  "system_prompt_sha256": "2090d99d9e3ce381e01857b3c9a9e409fd3856fe549d6f62dd72fee2d8e930d9",
+  "tool_schema_sha256": "aa79290561c2175e5d5811d470586f1ad459613a5d42188130355a4813a25d78",
+  "protocol": "production-native-flexible-react-v2-managed",
+  "suite": "core",
+  "agent_runtime": "ai_service.infrastructure.graph.flexible.build_flexible_graph",
+  "cost": "N/A (local proxy account-pool billing metadata unavailable)"
+}

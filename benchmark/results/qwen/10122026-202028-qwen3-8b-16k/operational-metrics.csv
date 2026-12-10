@@ -1,0 +1,2 @@
+model,latency_p50_ms,latency_p95_ms,avg_llm_calls,avg_total_tokens,timeout_rate,system_failure_rate,cost
+qwen3:8b-16k,198904.87,309853.37,2.2500,12562.75,0.000000,0.000000,N/A

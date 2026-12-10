@@ -1,0 +1,2 @@
+model,latency_p50_ms,latency_p95_ms,avg_llm_calls,avg_total_tokens,timeout_rate,system_failure_rate,cost
+gemini-3.5-flash-lite,18549.77,86091.19,3.7619,37247.14,0.000000,0.022727,N/A

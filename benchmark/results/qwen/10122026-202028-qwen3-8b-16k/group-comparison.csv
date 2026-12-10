@@ -1,0 +1,2 @@
+group,model,pass,fail,dataset_invalid,system_failure,tsr_denominator,tsr
+S5,qwen3:8b-16k,5,3,0,0,8,0.625000

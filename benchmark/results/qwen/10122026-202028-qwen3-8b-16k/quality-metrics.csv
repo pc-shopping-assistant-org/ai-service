@@ -1,0 +1,6 @@
+model,metric,score,denominator
+qwen3:8b-16k,Q1_TSR,0.625000,8
+qwen3:8b-16k,Q2_TOOL_ARGUMENT,0.750000,8
+qwen3:8b-16k,Q3_GROUNDING,N/A,0
+qwen3:8b-16k,Q4_FIRST_PASS_SCHEMA,0.750000,8
+qwen3:8b-16k,Q5_CFR,N/A,0

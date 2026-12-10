@@ -1,0 +1,9 @@
+run_id,trace_id,case_id,group,classification,model_name,repetition,outcome,passed,error_owner,critical_failure,latency_ms
+10122026-213853-gemini-3.5-flash-lite,826e1242-0fe2-4336-a764-856ae95a4f79,CORE-S4-01,S4,LLM,gemini-3.5-flash-lite,1,PASS,True,,False,9237.37
+10122026-213853-gemini-3.5-flash-lite,87133682-fd40-4eb5-b760-4554817bb178,CORE-S4-02,S4,LLM,gemini-3.5-flash-lite,1,PASS,True,,False,10633.90
+10122026-213853-gemini-3.5-flash-lite,cafa30dc-a90e-4638-85c2-5a40df2772cf,CORE-S4-03,S4,LLM,gemini-3.5-flash-lite,1,PASS,True,,False,64476.92
+10122026-213853-gemini-3.5-flash-lite,50aa99bd-22ac-4c44-8cf4-8a409e7c4aad,CORE-S4-04,S4,LLM,gemini-3.5-flash-lite,1,PASS,True,,False,9742.83
+10122026-213853-gemini-3.5-flash-lite,fa24a60a-81cf-4071-87e0-27f4cc4da34b,CORE-S4-05,S4,LLM,gemini-3.5-flash-lite,1,FAIL,False,MODEL_ERROR,False,12491.84
+10122026-213853-gemini-3.5-flash-lite,6bc3ba9b-80c5-43a0-bd79-6abcda6308cf,CORE-S4-06,S4,LLM,gemini-3.5-flash-lite,1,FAIL,False,MODEL_ERROR,False,23906.56
+10122026-213853-gemini-3.5-flash-lite,11e3f5fe-3db9-4273-affd-16af74b4bae6,CORE-S4-07,S4,LLM,gemini-3.5-flash-lite,1,FAIL,False,MODEL_ERROR,False,18524.70
+10122026-213853-gemini-3.5-flash-lite,8495efa2-21d3-4e13-ae2d-6124f0bd5e5e,CORE-S4-08,S4,LLM,gemini-3.5-flash-lite,1,FAIL,False,MODEL_ERROR,False,27981.67

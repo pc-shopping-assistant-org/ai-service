@@ -1,0 +1,6 @@
+model,metric,score,denominator
+gemini-3.5-flash-lite,Q1_TSR,0.625000,8
+gemini-3.5-flash-lite,Q2_TOOL_ARGUMENT,0.687500,8
+gemini-3.5-flash-lite,Q3_GROUNDING,1.000000,8
+gemini-3.5-flash-lite,Q4_FIRST_PASS_SCHEMA,1.000000,8
+gemini-3.5-flash-lite,Q5_CFR,N/A,0
