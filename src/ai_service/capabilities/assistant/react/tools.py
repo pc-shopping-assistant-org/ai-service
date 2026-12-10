@@ -772,7 +772,11 @@ def validate_answer(
         raise AnswerValidationError(
             "Unknown build evidence reference",
             repair_code="MISSING_EVIDENCE",
-            missing_fields=["submit_result.build_ref"],
+            missing_fields=(
+                ["call_build_pc_first_then_submit_its_build_ref"]
+                if not builds
+                else ["submit_result.build_ref"]
+            ),
         )
     for task in required:
         task = CompletionRequirement.model_validate(task.model_dump())

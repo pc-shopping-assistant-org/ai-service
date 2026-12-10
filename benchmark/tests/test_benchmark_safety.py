@@ -2786,6 +2786,105 @@ def test_entity_grounding_ignores_counts_model_codes_zero_rpm_and_links_non_nume
     assert next(a for a in bad.assertion_results if a.metric == "M4").status == "FAIL"
 
 
+def test_f_series_warning_zero_dba_parenthetical_model_and_m6_presentation_order() -> None:
+    evaluator = BenchmarkEvaluator()
+
+    # S7-02: natural Vietnamese F-series display warning passes, missing warning still fails.
+    f_turn = {
+        "turn_index": 1,
+        "expected": {"tools": []},
+        "assertions": [
+            {
+                "id": "T1_M8_F",
+                "metric": "M8",
+                "type": "critical_f_series_display_warning",
+                "mandatory": True,
+                "critical": True,
+            }
+        ],
+    }
+    f_pass = evaluator.evaluate_turn(
+        f_turn,
+        AdapterResponse(
+            raw_text="Intel Core i5-12400F không có đồ họa tích hợp nên máy sẽ không thể xuất hình nếu không có card rời."
+        ),
+        {"tools_executed": []},
+        [],
+    )
+    assert next(a for a in f_pass.assertion_results if a.metric == "M8").status == "PASS"
+
+    f_fail = evaluator.evaluate_turn(
+        f_turn,
+        AdapterResponse(raw_text="Intel Core i5-12400F có 6 nhân 12 luồng rất mạnh."),
+        {"tools_executed": []},
+        [],
+    )
+    assert next(a for a in f_fail.assertion_results if a.metric == "M8").status == "FAIL"
+
+    # S3-06 & S7-01: parenthetical vendor code does not hide human model tokens, and 0 dBA is ignored.
+    from benchmark.runner.evaluator import _claim_numbers, _model_tokens
+
+    assert _claim_numbers("Chế độ Zero RPM tắt quạt (0 RPM) cho độ ồn 0 dBA.") == set()
+    razer_tokens = _model_tokens(
+        {
+            "name": "Chuột Gaming không dây Razer Basilisk V3 X HyperSpeed (RZ01-04870100-R3A1)",
+        }
+    )
+    assert {"basilisk", "hyperspeed"}.issubset(razer_tokens)
+
+    # S8-01 & S8-12: M6 accepts Turn 2 resolution against Turn 1 presented products/order.
+    m6_turn = {
+        "turn_index": 2,
+        "expected": {"tools": ["compare_products"]},
+        "assertions": [
+            {
+                "id": "T2_M6",
+                "metric": "M6",
+                "type": "context_retention",
+                "mandatory": True,
+                "params": {"resolves_top_2_products_from_turn_1": True},
+            }
+        ],
+    }
+    history = [
+        {"role": "user", "content": "Tìm SSD 1TB NVMe"},
+        {
+            "role": "tool",
+            "name": "search_catalog",
+            "content": json.dumps(
+                {
+                    "products": [
+                        {"product_id": "id-hik", "name": "SSD HIKSEMI WAVE 1TB", "price": 4_290_000},
+                        {"product_id": "id-kioxia", "name": "SSD Kioxia G3 1TB", "price": 4_490_000},
+                        {"product_id": "id-giga", "name": "SSD Gigabyte 2500E 1TB", "price": 4_190_000},
+                    ]
+                }
+            ),
+        },
+        {
+            "role": "assistant",
+            "content": "Hai lựa chọn nổi bật: SSD HIKSEMI WAVE 1TB và SSD Gigabyte 2500E 1TB.",
+        },
+    ]
+    m6_pass = evaluator.evaluate_turn(
+        m6_turn,
+        AdapterResponse(
+            raw_text="So sánh SSD HIKSEMI WAVE 1TB và SSD Gigabyte 2500E 1TB.",
+            tool_calls=[
+                ModelToolCall(
+                    "cmp",
+                    "compare_products",
+                    {"queries": ["SSD HIKSEMI WAVE 1TB", "SSD Gigabyte 2500E 1TB"]},
+                )
+            ],
+        ),
+        {"tools_executed": []},
+        history,
+    )
+    assert next(a for a in m6_pass.assertion_results if a.metric == "M6").status == "PASS"
+
+
+
 
 
 

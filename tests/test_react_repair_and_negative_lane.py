@@ -1342,3 +1342,81 @@ async def test_identity_semantics_required_repairs_internally_instead_of_empty_w
     assert seen_repairs[1] is not None
     assert seen_repairs[1].code == "INVALID_ACTION"
     assert any("propose_requirements" in hint for hint in seen_repairs[1].missing_fields)
+
+
+def test_waiting_unit_message_includes_budget_prompt_when_budget_is_missing():
+    from uuid import uuid4
+
+    from ai_service.capabilities.assistant.react.waiting_publication import (
+        _format_pending_resolution_message,
+    )
+    from ai_service.capabilities.assistant.requirements.contracts import (
+        CanonicalRequirementState,
+        QuantityValue,
+    )
+    from ai_service.capabilities.assistant.requirements.resolver import (
+        DraftItem,
+        RequirementDraft,
+        resolve_draft,
+    )
+    from ai_service.capabilities.assistant.requirements.units import (
+        UnresolvedQuantityValue,
+    )
+
+    msg = "Ráp PC có ổ cứng 1 và RAM 16"
+    draft_no_budget = RequirementDraft(
+        items=[
+            DraftItem(
+                subject="STORAGE",
+                predicate="capacity",
+                value=UnresolvedQuantityValue(amount=1),
+                start=10,
+                end=18,
+            )
+        ]
+    )
+    res_no_budget = resolve_draft(
+        draft_no_budget,
+        message_id=uuid4(),
+        message=msg,
+        state=CanonicalRequirementState(),
+        catalog=[],
+    )
+    rendered_no_budget = _format_pending_resolution_message(
+        res_no_budget, state=CanonicalRequirementState()
+    )
+    assert "ngân sách" in rendered_no_budget
+
+    msg_with_budget = "Ráp PC 20 triệu có ổ cứng 1"
+    draft_with_budget = RequirementDraft(
+        items=[
+            DraftItem(
+                target="GOAL",
+                subject="SETUP",
+                predicate="budget",
+                operator="LTE",
+                value=QuantityValue(amount=20_000_000, unit="VND"),
+                start=7,
+                end=15,
+            ),
+            DraftItem(
+                subject="STORAGE",
+                predicate="capacity",
+                value=UnresolvedQuantityValue(amount=1),
+                start=19,
+                end=27,
+            ),
+        ]
+    )
+    res_with_budget = resolve_draft(
+        draft_with_budget,
+        message_id=uuid4(),
+        message=msg_with_budget,
+        state=CanonicalRequirementState(),
+        catalog=[],
+    )
+    rendered_with_budget = _format_pending_resolution_message(
+        res_with_budget, state=CanonicalRequirementState()
+    )
+    assert "ngân sách" not in rendered_with_budget
+

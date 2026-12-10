@@ -157,6 +157,8 @@ def _format_unit_required_message(resolution: Resolution) -> str:
 
 def _format_pending_resolution_message(
     resolution_or_reasons: Resolution | list[str],
+    *,
+    state: CanonicalRequirementState | None = None,
 ) -> str:
     if isinstance(resolution_or_reasons, Resolution):
         resolution: Resolution | None = resolution_or_reasons
@@ -174,6 +176,22 @@ def _format_pending_resolution_message(
             messages.append(
                 _PENDING_REASON_MESSAGES.get(reason, _DEFAULT_PENDING_MESSAGE)
             )
+    if (
+        resolution is not None
+        and "QUANTITY_UNIT_REQUIRED" in reasons
+        and state is not None
+        and not any(
+            req.subject == "SETUP" and req.predicate == "budget"
+            for req in (*state.goals.values(), *state.requirements.values())
+        )
+        and not any(
+            item.subject == "SETUP" and item.predicate == "budget"
+            for item in resolution.draft.items
+        )
+    ):
+        messages.append(
+            "Ngoài ra, bạn dự kiến ngân sách khoảng bao nhiêu cho bộ PC này nhé?"
+        )
     deduped = list(dict.fromkeys(messages))
     return " ".join(deduped) if deduped else _DEFAULT_PENDING_MESSAGE
 
@@ -337,7 +355,7 @@ def prepare_waiting_publication(
                 task_outcomes=task_outcomes,
                 pending_resolution=actual_resolution,
                 assistant_message=_format_pending_resolution_message(
-                    actual_resolution.draft.resolution
+                    actual_resolution.draft.resolution, state=state
                 ),
             )
         expected_proposal = continued.admission.pending if continued.admission else None
@@ -414,7 +432,9 @@ def prepare_waiting_publication(
             snapshot=snapshot,
             task_outcomes=task_outcomes,
             pending_resolution=actual,
-            assistant_message=_format_pending_resolution_message(resolution),
+            assistant_message=_format_pending_resolution_message(
+                resolution, state=state
+            ),
         )
     proposal = PendingRequirementProposal.model_validate(values.get("pending_proposal"))
     if (

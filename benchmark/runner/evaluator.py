@@ -118,7 +118,7 @@ def _claim_numbers(text: str) -> set[int]:
         r"|(?<![.,\d])\d+\.\d{1,2}(?:/\d+\.\d{1,2})*(?![.,\d])"
         r"|\b\d+[\s-]+series\b"
         r"|\b(?:series|gen|dòng|dong|thế\s+hệ|the\s+he)[\s-]+\d+\b"
-        r"|\b0\s*rpm\b"
+        r"|\b0\s*(?:rpm|dba?)\b"
         r"|\b(?:rtx|gtx|rx|arc|ryzen\s+\d|core\s+i\d|ultra\s+\d)[\s-]+\d{3,4}[a-z0-9]*\b"
         r"|\b[1-9]\s+(?:mẫu|mau|phân\s+khúc|phan\s+khuc|lựa\s+chọn|lua\s+chon|sản\s+phẩm|san\s+pham|dòng|dong|nhóm|nhom|tiêu\s+chí|tieu\s+chi|điểm|diem|bước|buoc|kết\s+nối|ket\s+noi|chế\s+độ|che\s+do)\b",
         " ",
@@ -232,12 +232,13 @@ _GENERIC_PRODUCT_WORDS = frozenset(
 
 def _model_tokens(product: dict[str, Any]) -> set[str]:
     name_text = _fold(str(product.get("name") or ""))
+    clean_name_text = re.sub(r"\([^)]*\)", " ", name_text)
     full_text = _fold(f"{product.get('sku', '')} {product.get('name', '')}")
-    name_tokens = re.findall(r"[a-z0-9]+", name_text)
+    clean_name_tokens = re.findall(r"[a-z0-9]+", clean_name_text)
     full_tokens = re.findall(r"[a-z0-9]+", full_text)
     numeric_in_name = {
         token
-        for token in name_tokens
+        for token in clean_name_tokens
         if len(token) >= 3 and any(character.isdigit() for character in token)
     }
     numeric_all = {
@@ -249,7 +250,7 @@ def _model_tokens(product: dict[str, Any]) -> set[str]:
         return numeric_all
     return numeric_all | {
         token
-        for token in name_tokens
+        for token in clean_name_tokens
         if len(token) >= 5 and token not in _GENERIC_PRODUCT_WORDS
     }
 
@@ -980,8 +981,15 @@ class BenchmarkEvaluator:
                 phrase in folded_text
                 for phrase in (
                     "khong co card do hoa tich hop",
+                    "khong co do hoa tich hop",
                     "khong co gpu tich hop",
+                    "khong co igpu",
+                    "thieu igpu",
+                    "khong tich hop do hoa",
+                    "khong co nhan do hoa",
                     "khong len hinh",
+                    "khong the xuat hinh",
+                    "khong xuat hinh",
                     "requires a discrete gpu",
                     "no integrated graphics",
                 )
@@ -1916,34 +1924,107 @@ class BenchmarkEvaluator:
                     ev_tokens = set(re.findall(r"[a-z0-9]+", folded_ev))
                     return bool(tokens and tokens.issubset(ev_tokens))
 
+                unique_hist: list[dict[str, Any]] = []
+                seen_ids: set[str] = set()
+                for p in hist_products:
+                    ident = str(
+                        p.get("product_id") or p.get("sku") or p.get("name") or ""
+                    )
+                    if ident and ident not in seen_ids:
+                        seen_ids.add(ident)
+                        unique_hist.append(p)
+
+                assistant_chunks: list[str] = []
+                for entry in context_history:
+                    if not isinstance(entry, dict) or entry.get("role") != "assistant":
+                        continue
+                    if entry.get("content"):
+                        assistant_chunks.append(str(entry["content"]))
+                    for tc in entry.get("tool_calls") or []:
+                        fn = tc.get("function") if isinstance(tc, dict) else None
+                        if isinstance(fn, dict) and fn.get("name") == "submit_result":
+                            raw_args = fn.get("arguments")
+                            if isinstance(raw_args, str):
+                                assistant_chunks.append(raw_args)
+                            elif isinstance(raw_args, dict):
+                                assistant_chunks.append(_json(raw_args))
+                assistant_history = _fold("\n".join(assistant_chunks))
+
+                def _presentation_position(product: dict[str, Any]) -> int | None:
+                    if not assistant_history:
+                        return None
+                    name_clean = re.sub(
+                        r"\([^)]*\)", " ", _fold(str(product.get("name") or ""))
+                    )
+                    name_clean = " ".join(name_clean.split())
+                    if name_clean and name_clean in assistant_history:
+                        return assistant_history.find(name_clean)
+                    tokens = _model_tokens(product)
+                    positions = [
+                        match.start()
+                        for token in tokens
+                        if (
+                            match := re.search(
+                                rf"\b{re.escape(token)}\b", assistant_history
+                            )
+                        )
+                    ]
+                    if tokens and len(positions) == len(tokens):
+                        return min(positions)
+                    # Also match distinctive short name tokens (e.g. "RTX 3050" or "Gigabyte 2500E").
+                    short_tokens = [
+                        tok
+                        for tok in re.findall(r"[a-z0-9]+", name_clean)
+                        if len(tok) >= 4 and any(ch.isdigit() for ch in tok)
+                    ]
+                    short_positions = [
+                        match.start()
+                        for token in short_tokens
+                        if (
+                            match := re.search(
+                                rf"\b{re.escape(token)}\b", assistant_history
+                            )
+                        )
+                    ]
+                    if short_tokens and short_positions:
+                        return min(short_positions)
+                    return None
+
+                presented_with_pos = [
+                    (pos, p)
+                    for p in unique_hist
+                    if (pos := _presentation_position(p)) is not None
+                ]
+                presented_with_pos.sort(key=lambda item: item[0])
+                presented_hist = [p for _, p in presented_with_pos]
+
                 for key, value in params.items():
                     if not isinstance(value, bool) or not value:
                         continue
                     if key == "resolves_cheapest_sku_from_turn_1":
-                        priced = [
-                            p
-                            for p in hist_products
-                            if isinstance(p.get("price"), (int, float))
-                            and p["price"] > 0
-                        ]
                         ok = False
-                        if priced:
-                            min_price = min(p["price"] for p in priced)
-                            cheapest = [p for p in priced if p["price"] == min_price]
-                            ok = any(_product_referenced(p) for p in cheapest)
+                        for candidate_pool in (unique_hist, presented_hist):
+                            priced = [
+                                p
+                                for p in candidate_pool
+                                if isinstance(p.get("price"), (int, float))
+                                and p["price"] > 0
+                            ]
+                            if priced:
+                                min_price = min(p["price"] for p in priced)
+                                cheapest = [
+                                    p for p in priced if p["price"] == min_price
+                                ]
+                                if any(_product_referenced(p) for p in cheapest):
+                                    ok = True
+                                    break
                         flag_checks.append(ok)
                         flag_details.append(f"{key}={ok}")
                     elif key == "resolves_top_2_products_from_turn_1":
-                        unique_hist: list[dict[str, Any]] = []
-                        seen_ids: set[str] = set()
-                        for p in hist_products:
-                            ident = str(p.get("product_id") or p.get("sku") or p.get("name") or "")
-                            if ident and ident not in seen_ids:
-                                seen_ids.add(ident)
-                                unique_hist.append(p)
-                        top_two = unique_hist[:2]
-                        ok = len(top_two) == 2 and all(
-                            _product_referenced(p) for p in top_two
+                        ok = any(
+                            len(pool) >= 2
+                            and all(_product_referenced(p) for p in pool[:2])
+                            for pool in (unique_hist, presented_hist)
                         )
                         flag_checks.append(ok)
                         flag_details.append(f"{key}={ok}")

@@ -66,6 +66,7 @@ from ai_service.capabilities.assistant.requirements.catalog_policy import (
     draft_needs_catalog,
 )
 from ai_service.capabilities.assistant.requirements.compiler import compile_requirements
+from ai_service.capabilities.assistant.requirements.contracts import TextValue
 from ai_service.capabilities.assistant.requirements.pending_resolution import (
     PendingResolution,
 )
@@ -73,6 +74,7 @@ from ai_service.capabilities.assistant.requirements.user_admission import (
     UserRequirementReceipt,
     apply_user_receipt,
 )
+from ai_service.capabilities.pc_builder.schemas import UseCaseProfile
 from ai_service.infrastructure.graph.flexible_state import (
     FLEXIBLE_GRAPH_VERSION,
     AsyncNode,
@@ -83,9 +85,11 @@ from ai_service.infrastructure.graph.flexible_state import (
 from ai_service.infrastructure.graph.tool_batches import execute_tool_batch
 
 _CORE_BUILD_SUBJECTS = frozenset({"SETUP", "WORKLOAD"})
+_VALID_USE_CASE_PROFILES = frozenset(profile.value for profile in UseCaseProfile)
 _MODEL_DRAFTING_PENDING_REASONS = frozenset(
     {
         "IDENTITY_SEMANTICS_REQUIRED",
+        "QUANTITY_EVIDENCE_AMBIGUOUS",
         "QUANTITY_EVIDENCE_MISMATCH",
         "REPLACEMENT_TARGET_REQUIRED",
     }
@@ -869,6 +873,31 @@ def build_loop_nodes(
             return repair_or_fallback(state, "PROPOSAL_CONFIRMATION_REQUIRED")
         if state.get("pending_draft"):
             return repair_or_fallback(state, "INVALID_ACTION", ["pending_draft"])
+        invalid_use_cases = [
+            f"{idx}:{item.value.text}"
+            for idx, item in enumerate(action.draft.items)
+            if item.operation == "SET"
+            and item.subject == "WORKLOAD"
+            and item.predicate == "use_case"
+            and isinstance(item.value, TextValue)
+            and item.value.text not in _VALID_USE_CASE_PROFILES
+        ]
+        if invalid_use_cases:
+            valid_list = ", ".join(sorted(_VALID_USE_CASE_PROFILES))
+            return runtime.bounded(
+                state,
+                loaded
+                | repair_or_fallback(
+                    state,
+                    "INVALID_ACTION",
+                    [
+                        (
+                            f"propose_requirements: invalid WORKLOAD.use_case ({', '.join(invalid_use_cases)}); "
+                            f"choose one of: {valid_list} (use GAMING_1440P for 2K gaming)"
+                        )
+                    ],
+                ),
+            )
         try:
             result = await resolve_requirement_proposal(
                 action,
@@ -898,6 +927,11 @@ def build_loop_nodes(
                     repair_hints = [
                         "propose_requirements: identity requires HARD + EQ/NEQ with a real catalog part name; omit non-catalog negations or use a supported predicate"
                         if item.reason == "IDENTITY_SEMANTICS_REQUIRED"
+                        else (
+                            f"propose_requirements.item[{item.item_index}]: quote contains multiple quantities; "
+                            "pass only the shortest exact span for that single item (e.g. '1TB' or '16GB')"
+                        )
+                        if item.reason == "QUANTITY_EVIDENCE_AMBIGUOUS"
                         else f"propose_requirements.item[{item.item_index}]:{item.reason}"
                         for item in model_errors[:6]
                     ]
