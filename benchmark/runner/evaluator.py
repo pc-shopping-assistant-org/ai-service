@@ -1935,6 +1935,7 @@ class BenchmarkEvaluator:
                         unique_hist.append(p)
 
                 assistant_chunks: list[str] = []
+                submitted_hist_refs: set[str] = set()
                 for entry in context_history:
                     if not isinstance(entry, dict) or entry.get("role") != "assistant":
                         continue
@@ -1944,10 +1945,26 @@ class BenchmarkEvaluator:
                         fn = tc.get("function") if isinstance(tc, dict) else None
                         if isinstance(fn, dict) and fn.get("name") == "submit_result":
                             raw_args = fn.get("arguments")
+                            parsed_args: Any = None
                             if isinstance(raw_args, str):
-                                assistant_chunks.append(raw_args)
+                                try:
+                                    parsed_args = json.loads(raw_args)
+                                except json.JSONDecodeError:
+                                    parsed_args = None
                             elif isinstance(raw_args, dict):
-                                assistant_chunks.append(_json(raw_args))
+                                parsed_args = raw_args
+                            if isinstance(parsed_args, dict):
+                                for res_item in parsed_args.get("results") or []:
+                                    if not isinstance(res_item, dict):
+                                        continue
+                                    for field in ("explanation", "text"):
+                                        if res_item.get(field):
+                                            assistant_chunks.append(
+                                                str(res_item[field])
+                                            )
+                                    for ref_val in res_item.get("refs") or []:
+                                        if ref_val:
+                                            submitted_hist_refs.add(str(ref_val))
                 assistant_history = _fold("\n".join(assistant_chunks))
 
                 def _presentation_position(product: dict[str, Any]) -> int | None:
@@ -1959,35 +1976,28 @@ class BenchmarkEvaluator:
                     name_clean = " ".join(name_clean.split())
                     if name_clean and name_clean in assistant_history:
                         return assistant_history.find(name_clean)
-                    tokens = _model_tokens(product)
-                    positions = [
-                        match.start()
-                        for token in tokens
-                        if (
-                            match := re.search(
-                                rf"\b{re.escape(token)}\b", assistant_history
-                            )
-                        )
-                    ]
-                    if tokens and len(positions) == len(tokens):
-                        return min(positions)
-                    # Also match distinctive short name tokens (e.g. "RTX 3050" or "Gigabyte 2500E").
                     short_tokens = [
                         tok
                         for tok in re.findall(r"[a-z0-9]+", name_clean)
-                        if len(tok) >= 4 and any(ch.isdigit() for ch in tok)
-                    ]
-                    short_positions = [
-                        match.start()
-                        for token in short_tokens
-                        if (
-                            match := re.search(
-                                rf"\b{re.escape(token)}\b", assistant_history
-                            )
+                        if len(tok) >= 4
+                        and any(ch.isdigit() for ch in tok)
+                        and not re.fullmatch(
+                            r"\d+(?:gb|tb|mb|mhz|hz|w|mm)|2280|gen\d(?:x\d)?|pcie\d?",
+                            tok,
                         )
                     ]
-                    if short_tokens and short_positions:
-                        return min(short_positions)
+                    if short_tokens:
+                        positions = [
+                            match.start()
+                            for token in short_tokens
+                            if (
+                                match := re.search(
+                                    rf"\b{re.escape(token)}\b", assistant_history
+                                )
+                            )
+                        ]
+                        if positions:
+                            return min(positions)
                     return None
 
                 presented_with_pos = [
@@ -1997,13 +2007,18 @@ class BenchmarkEvaluator:
                 ]
                 presented_with_pos.sort(key=lambda item: item[0])
                 presented_hist = [p for _, p in presented_with_pos]
+                cited_hist = [
+                    p
+                    for p in unique_hist
+                    if str(p.get("evidence_ref") or "") in submitted_hist_refs
+                ]
 
                 for key, value in params.items():
                     if not isinstance(value, bool) or not value:
                         continue
                     if key == "resolves_cheapest_sku_from_turn_1":
                         ok = False
-                        for candidate_pool in (unique_hist, presented_hist):
+                        for candidate_pool in (unique_hist, cited_hist, presented_hist):
                             priced = [
                                 p
                                 for p in candidate_pool
