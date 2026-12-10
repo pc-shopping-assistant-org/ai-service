@@ -153,9 +153,9 @@ async def test_empty_catalog_search_submission_without_refs_or_calls_derives_ins
         tool_call_id=call.call_id,
         tool=call.name,
         status="COMPLETED",
-        input_hash="h" * 64,
+        input_hash="a" * 64,
         constraints_revision=0,
-        result=CatalogResult(query="RTX 4070", products=[]),
+        result=CatalogResult(products=[]),
         evidence_refs=[],
     )
     submission = SubmitResults.model_validate(

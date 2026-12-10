@@ -231,18 +231,25 @@ _GENERIC_PRODUCT_WORDS = frozenset(
 
 
 def _model_tokens(product: dict[str, Any]) -> set[str]:
-    text = _fold(f"{product.get('sku', '')} {product.get('name', '')}")
-    tokens = re.findall(r"[a-z0-9]+", text)
-    numeric = {
+    name_text = _fold(str(product.get("name") or ""))
+    full_text = _fold(f"{product.get('sku', '')} {product.get('name', '')}")
+    name_tokens = re.findall(r"[a-z0-9]+", name_text)
+    full_tokens = re.findall(r"[a-z0-9]+", full_text)
+    numeric_in_name = {
         token
-        for token in tokens
+        for token in name_tokens
         if len(token) >= 3 and any(character.isdigit() for character in token)
     }
-    if numeric:
-        return numeric
-    return {
+    numeric_all = {
         token
-        for token in tokens
+        for token in full_tokens
+        if len(token) >= 3 and any(character.isdigit() for character in token)
+    }
+    if numeric_in_name:
+        return numeric_all
+    return numeric_all | {
+        token
+        for token in name_tokens
         if len(token) >= 5 and token not in _GENERIC_PRODUCT_WORDS
     }
 
