@@ -60,6 +60,7 @@ from ai_service.capabilities.assistant.react.submissions import (
 from ai_service.capabilities.assistant.source_quotes import (
     project_requirement_draft,
 )
+from ai_service.infrastructure.action_observability import observe_action
 from ai_service.infrastructure.llm_observability import (
     LLMCallContext,
     LLMOperation,
@@ -662,6 +663,15 @@ class NativeFlexibleModel:
             else:
                 options["tool_choice"] = "required"
         bound = self._model.bind_tools(schemas, **options) if schemas else self._model
+        offered_names = [schema["name"] for schema in schemas]
+        observe_action(
+            "action_schema",
+            tools=[name for name in offered_names if name not in CONTROL_SCHEMAS],
+            controls=[name for name in offered_names if name in CONTROL_SCHEMAS],
+            schema_bytes=len(json.dumps(schemas, ensure_ascii=False).encode("utf-8")),
+            schema_tokens=breakdown.tool_schema if breakdown else None,
+            token_estimator=breakdown.estimator if breakdown else None,
+        )
         emitted_public_text = False
         sink = self.text_sink
 

@@ -53,6 +53,7 @@ SERVICE_NAME = "ai-service"
 EXPORT_TIMEOUT_SECONDS = 5
 EXPORT_INTERVAL_MS = 1000
 LOG_FIELDS = (
+    "action_policy",
     "event",
     "step",
     "duration_ms",
