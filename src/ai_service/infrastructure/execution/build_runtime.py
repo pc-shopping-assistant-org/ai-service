@@ -278,7 +278,11 @@ async def open_build_runtime(
                     client, settings.backend_api_url, attempts, mapping
                 ),
                 activity_sink=activity_broker.sink(claim.conversation_id, claim.run_id),
-                action_policy=ActionPolicyConfig(soft_routing=settings.action_soft_routing),
+                action_policy=ActionPolicyConfig(
+                    soft_routing=settings.action_soft_routing,
+                    routing_recovery=settings.action_routing_recovery,
+                    semantic_repair=settings.action_semantic_repair,
+                ),
             ),
             accepted_versions={FLEXIBLE_GRAPH_VERSION},
         )

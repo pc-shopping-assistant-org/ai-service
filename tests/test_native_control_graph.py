@@ -150,6 +150,7 @@ async def test_started_build_requires_canonical_submission_instead_of_plain_fall
         )
 
     provider.model.ainvoke = respond
+    message = "Build PC theo yêu cầu đã xác nhận"
     graph = build_flexible_graph(
         NativeFlexibleModel(provider),
         ToolDispatcher(Catalog(), PCBuildApplicationService()),
@@ -161,11 +162,11 @@ async def test_started_build_requires_canonical_submission_instead_of_plain_fall
         publication=FlexiblePublicationInput(
             accepted=base_snapshot(trusted),
             task_message_id=uuid4(),
-            task_message="Build PC",
-            request_message="Build PC",
+            task_message=message,
+            request_message=message,
         ),
     )
-    terminal = await graph.ainvoke({"message": "Build PC"})
+    terminal = await graph.ainvoke({"message": message})
     assert calls == 2
     assert terminal["answer"]["outcome"] == "BUILT"
     assert "giá 1 VND" not in terminal["answer"]["text"]

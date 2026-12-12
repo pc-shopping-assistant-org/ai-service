@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     web_research_sources: dict[str, JsonValue] | None = None
     otlp_endpoint: HttpUrl | None = None
     action_soft_routing: bool = False
+    action_routing_recovery: bool = False
+    action_semantic_repair: bool = False
     log_level: LogLevel = LogLevel.INFO
     jwt_jwks_url: HttpUrl | None = None
     jwt_issuer: str = Field(default="http://identity-service", min_length=1)

@@ -6,8 +6,16 @@ from enum import StrEnum
 from typing import Literal
 
 from ai_service.capabilities.assistant.stateful_contracts import Contract
+from ai_service.capabilities.web_search.research_contracts import ResearchDriverArgs
 
-from .contracts import CatalogResult, DetailsResult, ToolContext, ToolName, ToolRecord
+from .contracts import (
+    CatalogResult,
+    CompareProductsArgs,
+    DetailsResult,
+    ToolContext,
+    ToolName,
+    ToolRecord,
+)
 from .control_actions import ControlName
 
 
@@ -15,6 +23,7 @@ class ActionOffer(Contract):
     step: int
     tools: tuple[ToolName, ...]
     controls: tuple[ControlName, ...]
+    filtered_tools: tuple[ToolName, ...] = ()
 
 
 class ActionPolicyConfig(Contract):
@@ -22,6 +31,8 @@ class ActionPolicyConfig(Contract):
 
     version: Literal["context-action-v1"] = "context-action-v1"
     soft_routing: bool = False
+    routing_recovery: bool = False
+    semantic_repair: bool = False
 
 
 class RequestIntent(StrEnum):
@@ -52,7 +63,8 @@ _BUILD = re.compile(
     r".*\b(?:trong (?:bo|dan|cau hinh)|cau hinh|ngan sach|in (?:my|the) build)\b"
 )
 _READ = re.compile(
-    r"^(?:tim|liet ke|xem|search|find|show|so sanh|compare|tra cuu|kiem tra|explain)\b"
+    r"^(?:tim|liet ke|xem|search|find|show|so sanh|compare|tra cuu|kiem tra|"
+    r"explain|research|check|look up|giai thich|nho giai thich)\b"
     r"\s+.+|\b(?:tuong thich voi|co lap duoc|co vua|co chay duoc|bao nhieu fps|"
     r"version nao|phien ban nao|co can cap nhat|does .+ fit|compatible with)\b"
 )
@@ -83,6 +95,8 @@ _SOFTWARE = re.compile(r"\b(?:driver|firmware|bios|chipset driver)\b")
 _RELEASE = re.compile(r"\b(?:moi nhat|phien ban|cap nhat|tai|version|update|download|latest)\b")
 _WEB = re.compile(r"\b(?:hang|nha san xuat|tren web|official|website)\b")
 _FOLLOWUP_PRICE = re.compile(r"^(?:con|mau do|con do|the other|what about)\b.*\b(?:gia|price)\b")
+_PROCESSOR = re.compile(r"\b(?:cpu|processor|ryzen|core i[3579])\b")
+_BOARD = re.compile(r"\b(?:mainboard|main|bo mach chu|motherboard)\b")
 _LANES = {
     RequestIntent.SEARCH: {ToolName.SEARCH_CATALOG, ToolName.GET_PRODUCT_DETAILS},
     RequestIntent.COMPARE: {ToolName.SEARCH_CATALOG, ToolName.GET_PRODUCT_DETAILS, ToolName.COMPARE_PRODUCTS},
@@ -189,3 +203,42 @@ def relevant_offer(
             if name != ControlName.PROPOSE_REQUIREMENTS or RequestIntent.BUILD in intents
         ),
     )
+
+
+def _hardware_pair_question(message: str) -> bool:
+    clauses = request_clauses(message)
+    return any(
+        _FIT.search(part) and _PROCESSOR.search(part) and _BOARD.search(part)
+        for part in clauses
+    ) and not any(_SOFTWARE.search(part) for part in clauses)
+
+
+def required_read(
+    name: ToolName, message: str, context: ToolContext, records: list[ToolRecord]
+) -> bool:
+    if any(
+        row.call.name == name and row.result and row.result.status == "COMPLETED"
+        for row in records
+    ):
+        return False
+    if name == ToolName.RESEARCH_COMPATIBILITY:
+        return _hardware_pair_question(message)
+    if name == ToolName.COMPARE_PRODUCTS:
+        return any(task.kind == "COMPARE" for task in context.completion_requirements)
+    return False
+
+
+def semantic_feedback(
+    args: Contract, message: str, context: ToolContext
+) -> str | None:
+    """Use explicit request relations and typed arguments independently of routing."""
+    if isinstance(args, ResearchDriverArgs) and _hardware_pair_question(message):
+        return "Use research_compatibility for the requested CPU and motherboard pair."
+    if isinstance(args, CompareProductsArgs) and args.product_ids and not args.queries:
+        comparisons = [t for t in context.completion_requirements if t.kind == "COMPARE"]
+        if (
+            len(comparisons) == len(context.completion_requirements) == 1
+            and set(args.product_ids).isdisjoint(comparisons[0].product_ids)
+        ):
+            return "Use compare_products with the selected catalog products."
+    return None

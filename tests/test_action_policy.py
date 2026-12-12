@@ -190,3 +190,77 @@ async def test_recovery_uses_the_policy_pinned_before_a_flag_change():
     assert offers[0] == offers[1] == ("search_catalog", "get_product_details")
     assert terminal["action_policy"]["soft_routing"] is True
     assert terminal["model_offer"]["tools"] == ["search_catalog", "get_product_details"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("recovery", "parallel"), [(False, False), (True, False), (False, True)],
+    ids=["semantic", "routing", "semantic_parallel"],
+)
+async def test_repair_distinguishes_wrong_exposed_action_from_filtered_required_action(
+    monkeypatch, recovery, parallel,
+):
+    from ai_service.capabilities.assistant.react.action_policy import ActionPolicyConfig
+    from ai_service.infrastructure.action_observability import capture_actions
+    from ai_service.infrastructure.graph import flexible_loop
+
+    if recovery:
+        original = flexible_loop.relevant_offer
+
+        def drop_compatibility(eligible, intents):
+            offer = original(eligible, intents)
+            return offer.model_copy(update={
+                "tools": tuple(name for name in offer.tools if name != "research_compatibility")
+            })
+
+        monkeypatch.setattr(flexible_loop, "relevant_offer", drop_compatibility)
+
+    message = "CPU Ryzen 7600 có tương thích với mainboard B650 không? Nhờ giải thích thêm."
+    if parallel:
+        message += " Tìm luôn GPU dưới 5 triệu."
+    wrong = "research_compatibility" if recovery else "research_driver"
+    args = (
+        {"part_a": "Ryzen 7600", "part_b": "B650"}
+        if recovery else {"component_name": "Ryzen 7600", "software_type": "VGA_DRIVER"}
+    )
+
+    class Model:
+        async def decide(self, message, transcript, allowed, repair, context):
+            if not transcript:
+                assert (wrong in allowed) is not recovery
+                calls = [{"call_id": "first", "name": wrong, "arguments": args}]
+                if parallel:
+                    calls.append({"call_id": "search", "name": "search_catalog", "arguments": {"query": "GPU"}})
+                return FlexibleDecision(action={"kind": "CALL_TOOLS", "calls": calls})
+            assert transcript[0].result.status == "REJECTED"
+            if parallel:
+                assert transcript[1].result.status == "COMPLETED"
+            assert "research_compatibility" in allowed
+            assert "propose_requirements" not in context.offered_controls
+            assert repair and "research_compatibility" in " ".join(repair.missing_fields)
+            return FlexibleDecision(action=RespondAction(text="Bạn cho mình tên mainboard đầy đủ nhé."))
+
+    class Dispatcher(ToolDispatcher):
+        async def execute(self, call, *args, **kwargs):
+            assert parallel and call.name == "search_catalog"
+            return await super().execute(call, *args, **kwargs)
+
+    ctx = context()
+    catalog = Catalog()
+    graph = build_flexible_graph(
+        Model(), Dispatcher(catalog, PCBuildApplicationService()), ctx, [], Budget(),
+        conversation_revision=0,
+        publication=FlexiblePublicationInput(
+            accepted=base_snapshot(ctx), task_message_id=uuid4(),
+            task_message=message, request_message=message,
+        ),
+        action_policy=ActionPolicyConfig(
+            soft_routing=True, routing_recovery=True, semantic_repair=True,
+        ),
+    )
+    events = []
+    with capture_actions(events.append):
+        await graph.ainvoke({"message": message})
+    assert sum(event["event"] == "routing_recovery" for event in events) == int(recovery)
+    assert sum(event["event"] == "semantic_repair" for event in events) == int(not recovery)
+    assert catalog.calls == int(parallel)

@@ -16,6 +16,8 @@ from ai_service.capabilities.assistant.react.action_policy import (
     ActionOffer,
     RequestIntent,
     relevant_offer,
+    required_read,
+    semantic_feedback,
     turn_intents,
 )
 from ai_service.capabilities.assistant.react.actions import (
@@ -484,7 +486,15 @@ def build_loop_nodes(
         eligible = ActionOffer(
             step=count + 1, tools=exposed, controls=allowed_controls(transcript, ctx, feedback)
         )
-        offer = relevant_offer(eligible, intents)
+        relevant = relevant_offer(eligible, intents)
+        offered_tools = tuple(
+            name for name in eligible.tools
+            if name in relevant.tools or name == state.get("routing_recovery_tool")
+        )
+        offer = ActionOffer(
+            step=eligible.step, tools=offered_tools, controls=relevant.controls,
+            filtered_tools=tuple(name for name in eligible.tools if name not in offered_tools),
+        )
         observe_action(
             "action_offer", step=offer.step, policy_version=policy.version,
             eligible_tools=eligible.tools, eligible_controls=eligible.controls,
@@ -604,8 +614,12 @@ def build_loop_nodes(
                 return repair_or_fallback(state, "INVALID_ACTION")
             transcript = project_current_tools(entries, ctx)
             current_allowed = allowed_tools(ctx, transcript)
+            policy = runtime.policy(state)
+            routing_tool: ToolName | None = None
+            semantic_hints: list[str] = []
             for call in calls:
                 error = None
+                rejection_reason = None
                 try:
                     name = ToolName(call.name)
                 except ValueError:
@@ -613,14 +627,27 @@ def build_loop_nodes(
                 else:
                     if name not in current_allowed:
                         error = ToolError.PREREQUISITE_MISSING
-                    elif offer and name not in offer.tools:
-                        error = ToolError.PREREQUISITE_MISSING
-                        observe_action("action_rejected", reason="NOT_OFFERED", action=name)
                     else:
                         try:
-                            TOOL_SCHEMAS[name].model_validate(call.arguments)
+                            args = TOOL_SCHEMAS[name].model_validate(call.arguments)
                         except ValidationError:
                             error = ToolError.BAD_ARGUMENTS
+                        else:
+                            if offer and name not in offer.tools:
+                                error = ToolError.PREREQUISITE_MISSING
+                                rejection_reason = "NOT_OFFERED"
+                                if (
+                                    policy.routing_recovery and routing_tool is None
+                                    and not state.get("routing_recovery_tool")
+                                    and name in offer.filtered_tools
+                                    and required_read(name, state["message"], ctx, transcript)
+                                ):
+                                    routing_tool = name
+                            elif policy.semantic_repair and (
+                                hint := semantic_feedback(args, state["message"], ctx)
+                            ):
+                                error = ToolError.SEMANTIC_MISMATCH
+                                semantic_hints.append(hint)
                 rejected = (
                     ToolResult(
                         tool_call_id=call.call_id,
@@ -634,7 +661,7 @@ def build_loop_nodes(
                     else None
                 )
                 if error is not None:
-                    observe_action("action_rejected", reason=error)
+                    observe_action("action_rejected", reason=rejection_reason or error)
                 entries.append(
                     ToolRecord(
                         call=call,
@@ -643,12 +670,27 @@ def build_loop_nodes(
                         model_step=state.get("model_calls", 0),
                     )
                 )
+            repair_update: FlexibleState = {"repair_feedback": None}
+            if (
+                (routing_tool or semantic_hints)
+                and state.get("repairs", 0) < runtime.limits.max_repairs
+                and state.get("model_calls", 0) < runtime.limits.max_model_calls
+                and used_tool_calls + len(calls) < runtime.limits.max_tool_calls
+            ):
+                hints = list(dict.fromkeys(semantic_hints))
+                if routing_tool:
+                    hints.append(f"Use {routing_tool.value} for the unresolved lookup.")
+                    observe_action("routing_recovery", action=routing_tool)
+                if semantic_hints:
+                    observe_action("semantic_repair", rejected_calls=len(semantic_hints))
+                repair_update = runtime.repair(state, "INVALID_ACTION", hints)
+                if routing_tool:
+                    repair_update["routing_recovery_tool"] = routing_tool.value
             return runtime.bounded(
                 state,
-                {
+                repair_update | {
                     "ledger": [entry.model_dump(mode="json") for entry in entries],
                     "tool_calls": state.get("tool_calls", 0) + len(calls),
-                    "repair_feedback": None,
                     "phase": ReActPhase.TOOL_PENDING.code,
                 },
             )

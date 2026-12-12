@@ -527,6 +527,7 @@ def web_evidence_refs(pages: list[ReadWebPageResult]) -> list[str]:
 
 class ToolError(StrEnum):
     BAD_ARGUMENTS = "BAD_ARGUMENTS"
+    SEMANTIC_MISMATCH = "SEMANTIC_MISMATCH"
     UNKNOWN_TOOL = "UNKNOWN_TOOL"
     PREREQUISITE_MISSING = "PREREQUISITE_MISSING"
     PRODUCT_NOT_FOUND = "PRODUCT_NOT_FOUND"
