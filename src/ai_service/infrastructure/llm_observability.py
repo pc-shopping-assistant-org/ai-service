@@ -15,7 +15,7 @@ import re
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any
 
@@ -270,6 +270,106 @@ def is_context_overflow_error(error: BaseException, message: str | None = None) 
     return any(pattern.search(joined) for pattern in _CONTEXT_OVERFLOW_PATTERNS)
 
 
+DURATION_MS_BUCKETS: tuple[float, ...] = (
+    100.0,
+    250.0,
+    500.0,
+    1000.0,
+    2000.0,
+    5000.0,
+    10000.0,
+    20000.0,
+    30000.0,
+    60000.0,
+    120000.0,
+    180000.0,
+)
+TOKEN_COUNT_BUCKETS: tuple[float, ...] = (
+    64.0,
+    128.0,
+    256.0,
+    512.0,
+    1024.0,
+    2048.0,
+    4096.0,
+    8192.0,
+    12288.0,
+    16384.0,
+    24576.0,
+    32768.0,
+    49152.0,
+    65536.0,
+    98304.0,
+    131072.0,
+    262144.0,
+)
+UTILIZATION_RATIO_BUCKETS: tuple[float, ...] = (
+    0.05,
+    0.1,
+    0.2,
+    0.3,
+    0.4,
+    0.5,
+    0.6,
+    0.7,
+    0.8,
+    0.85,
+    0.9,
+    0.95,
+    1.0,
+    1.25,
+)
+MODEL_CALLS_BUCKETS: tuple[float, ...] = (
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    8.0,
+    10.0,
+    12.0,
+    16.0,
+    20.0,
+)
+
+
+def extract_executed_model_name(response: object) -> str | None:
+    """Return concrete executed model_name from provider response metadata if safe."""
+    if response is None:
+        return None
+    target: object = (
+        response["raw"]
+        if isinstance(response, Mapping) and response.get("raw") is not None
+        else response
+    )
+    resp_meta = getattr(target, "response_metadata", None)
+    if not isinstance(resp_meta, Mapping):
+        return None
+    raw_name = resp_meta.get("model_name") or resp_meta.get("model")
+    if not isinstance(raw_name, str):
+        return None
+    cleaned = raw_name.strip()
+    if not cleaned or len(cleaned) > 120 or any(ch.isspace() for ch in cleaned):
+        return None
+    return cleaned
+
+
+def with_executed_model(
+    ctx: LLMCallContext, response: object
+) -> LLMCallContext:
+    """Prefer concrete executed model (e.g. Qwen base head vs adapter) when reported."""
+    executed = extract_executed_model_name(response)
+    if executed is None or executed == ctx.model:
+        return ctx
+    resolved_window = (
+        ctx.context_window
+        if ctx.context_window is not None
+        else resolve_known_context_window(executed)
+    )
+    return replace(ctx, model=executed, context_window=resolved_window)
+
+
 @dataclass(frozen=True, slots=True)
 class LLMMetrics:
     """OTel instruments for LLM call-level and Agent run-level observability."""
@@ -300,6 +400,7 @@ class LLMMetrics:
                 name="ai_llm_call_duration_ms",
                 unit="ms",
                 description="Latency of individual LLM invocations in milliseconds",
+                explicit_bucket_boundaries_advisory=DURATION_MS_BUCKETS,
             ),
             tokens_total=meter.create_counter(
                 name="ai_llm_tokens",
@@ -308,6 +409,7 @@ class LLMMetrics:
             tokens_per_call=meter.create_histogram(
                 name="ai_llm_tokens_per_call",
                 description="Distribution of provider-reported tokens per LLM call",
+                explicit_bucket_boundaries_advisory=TOKEN_COUNT_BUCKETS,
             ),
             repair_tokens_total=meter.create_counter(
                 name="ai_llm_repair_tokens",
@@ -316,6 +418,7 @@ class LLMMetrics:
             context_utilization_ratio=meter.create_histogram(
                 name="ai_llm_context_utilization_ratio",
                 description="Ratio of reported input_tokens to model context_window per call",
+                explicit_bucket_boundaries_advisory=UTILIZATION_RATIO_BUCKETS,
             ),
             context_overflow_total=meter.create_counter(
                 name="ai_llm_context_overflow",
@@ -328,26 +431,32 @@ class LLMMetrics:
             estimated_input_tokens=meter.create_histogram(
                 name="ai_llm_estimated_input_tokens",
                 description="Tokenizer-estimated input tokens per logical prompt section (separate from provider usage)",
+                explicit_bucket_boundaries_advisory=TOKEN_COUNT_BUCKETS,
             ),
             run_tokens=meter.create_histogram(
                 name="ai_agent_run_tokens",
                 description="Total provider-reported tokens per Agent execution run",
+                explicit_bucket_boundaries_advisory=TOKEN_COUNT_BUCKETS,
             ),
             run_peak_input_tokens=meter.create_histogram(
                 name="ai_agent_run_peak_input_tokens",
                 description="Peak single-call input_tokens observed within an Agent run",
+                explicit_bucket_boundaries_advisory=TOKEN_COUNT_BUCKETS,
             ),
             run_context_utilization_ratio=meter.create_histogram(
                 name="ai_agent_run_context_utilization_ratio",
                 description="Peak context window utilization ratio observed within an Agent run",
+                explicit_bucket_boundaries_advisory=UTILIZATION_RATIO_BUCKETS,
             ),
             run_model_calls=meter.create_histogram(
                 name="ai_agent_run_model_calls",
                 description="Total LLM model calls executed within an Agent run",
+                explicit_bucket_boundaries_advisory=MODEL_CALLS_BUCKETS,
             ),
             run_repair_tokens=meter.create_histogram(
                 name="ai_agent_run_repair_tokens",
                 description="Total provider-reported tokens consumed in repair calls within an Agent run",
+                explicit_bucket_boundaries_advisory=TOKEN_COUNT_BUCKETS,
             ),
         )
 

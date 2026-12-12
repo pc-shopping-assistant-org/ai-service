@@ -48,6 +48,10 @@ from ai_service.capabilities.assistant.source_quotes import (
 from ai_service.config.models import ModelDefinition, ResolvedModelEntry
 from ai_service.config.settings import Settings
 from ai_service.infrastructure.llm_observability import (
+    DURATION_MS_BUCKETS,
+    MODEL_CALLS_BUCKETS,
+    TOKEN_COUNT_BUCKETS,
+    UTILIZATION_RATIO_BUCKETS,
     LLMCallContext,
     LLMOperation,
     TokenUsage,
@@ -55,6 +59,7 @@ from ai_service.infrastructure.llm_observability import (
     extract_token_usage,
     is_context_overflow_error,
     record_llm_call,
+    with_executed_model,
 )
 from ai_service.infrastructure.observability import (
     JsonLogFormatter,
@@ -64,7 +69,13 @@ from ai_service.infrastructure.observability import (
     open_telemetry,
     telemetry_scope,
 )
-from ai_service.infrastructure.providers.failures import invoke_provider
+from ai_service.infrastructure.providers.failures import (
+    invoke_provider,
+    invoke_structured_output,
+)
+from ai_service.infrastructure.providers.model_answer_generator import (
+    ModelAnswerGenerator,
+)
 from ai_service.infrastructure.providers.model_stream import stream_public_text
 from ai_service.infrastructure.providers.openai import OpenAIModelProvider
 from ai_service.infrastructure.providers.qwen import (
@@ -163,6 +174,8 @@ def _collect_metrics(reader: InMemoryMetricReader) -> dict[str, list[dict[str, A
                         entry["sum"] = dp.sum
                         entry["min"] = dp.min
                         entry["max"] = dp.max
+                        if hasattr(dp, "explicit_bounds"):
+                            entry["explicit_bounds"] = tuple(dp.explicit_bounds)
                     points.append(entry)
     return out
 
@@ -845,3 +858,267 @@ async def test_otlp_http_exports_llm_metrics_and_span_attributes():
     assert "model.call" in span_names_and_attrs
     assert span_names_and_attrs["model.call"]["gen_ai.usage.input_tokens"] == 1024
     assert span_names_and_attrs["run.execute"]["ai.run.total_tokens"] == 1152
+
+
+@pytest.mark.asyncio
+async def test_histogram_explicit_bucket_boundaries_cover_ratios_tokens_and_latency(
+    otel_harness,
+):
+    _spans, metric_reader, _ = otel_harness
+
+    async def ok_call() -> AIMessage:
+        return AIMessage(
+            content="ok",
+            usage_metadata={
+                "input_tokens": 4096,
+                "output_tokens": 256,
+                "total_tokens": 4352,
+            },
+        )
+
+    ctx = LLMCallContext(
+        provider="qwen",
+        model="Qwen/Qwen3-8B",
+        operation=LLMOperation.REACT_REPAIR.value,
+        is_repair=True,
+        context_window=16_384,
+    )
+    with execution_trace(claim()):
+        await invoke_provider(ok_call, call_context=ctx)
+
+    metrics = _collect_metrics(metric_reader)
+    assert (
+        metrics["ai_llm_context_utilization_ratio"][0]["explicit_bounds"]
+        == UTILIZATION_RATIO_BUCKETS
+    )
+    assert (
+        metrics["ai_agent_run_context_utilization_ratio"][0]["explicit_bounds"]
+        == UTILIZATION_RATIO_BUCKETS
+    )
+    assert metrics["ai_llm_tokens_per_call"][0]["explicit_bounds"] == TOKEN_COUNT_BUCKETS
+    assert metrics["ai_agent_run_tokens"][0]["explicit_bounds"] == TOKEN_COUNT_BUCKETS
+    assert (
+        metrics["ai_agent_run_peak_input_tokens"][0]["explicit_bounds"]
+        == TOKEN_COUNT_BUCKETS
+    )
+    assert (
+        metrics["ai_agent_run_repair_tokens"][0]["explicit_bounds"]
+        == TOKEN_COUNT_BUCKETS
+    )
+    assert metrics["ai_llm_call_duration_ms"][0]["explicit_bounds"] == DURATION_MS_BUCKETS
+    assert (
+        metrics["ai_agent_run_model_calls"][0]["explicit_bounds"]
+        == MODEL_CALLS_BUCKETS
+    )
+
+
+@pytest.mark.asyncio
+async def test_failed_and_overflow_model_call_spans_carry_llm_attributes(otel_harness):
+    span_exporter, _metric_reader, _ = otel_harness
+
+    async def upstream_overflow() -> AIMessage:
+        req = httpx.Request("POST", "https://api.example/v1/chat/completions")
+        resp = httpx.Response(
+            400,
+            request=req,
+            text='{"error":{"message":"This model\'s maximum context length is 32768 tokens."}}',
+        )
+        raise httpx.HTTPStatusError("400", request=req, response=resp)
+
+    ctx = LLMCallContext(
+        provider="qwen",
+        model="Qwen/Qwen3-8B",
+        operation=LLMOperation.REACT_DECIDE.value,
+        context_window=32_768,
+    )
+    with execution_trace(claim()), pytest.raises(httpx.HTTPStatusError):
+        await invoke_provider(upstream_overflow, call_context=ctx)
+
+    call_span = next(
+        s for s in span_exporter.get_finished_spans() if s.name == "model.call"
+    )
+    assert call_span.attributes["gen_ai.system"] == "qwen"
+    assert call_span.attributes["gen_ai.request.model"] == "Qwen/Qwen3-8B"
+    assert call_span.attributes["ai.operation"] == LLMOperation.REACT_DECIDE.value
+    assert call_span.attributes["ai.outcome"] == "FAILED"
+    assert call_span.attributes["ai.context.overflow"] is True
+    assert call_span.attributes["ai.context.overflow_stage"] == "provider"
+
+
+@pytest.mark.asyncio
+async def test_executed_model_name_overrides_configured_adapter_for_qwen_auxiliary_head(
+    otel_harness,
+):
+    span_exporter, metric_reader, _ = otel_harness
+
+    class _AuxSchema(BaseModel):
+        value: str
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode())
+        assert body["model"] == "Qwen/Qwen3-8B"
+        return httpx.Response(
+            200,
+            json={
+                "model": "Qwen/Qwen3-8B",
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {
+                            "role": "assistant",
+                            "content": json.dumps({"value": "ok"}),
+                        },
+                    }
+                ],
+                "usage": {
+                    "prompt_tokens": 180,
+                    "completion_tokens": 20,
+                    "total_tokens": 200,
+                },
+            },
+        )
+
+    base_ctx = LLMCallContext(
+        provider="qwen",
+        model="gearpc-qwen3-8b",
+        operation=LLMOperation.REQUIREMENT_EXTRACT.value,
+        context_window=32_768,
+    )
+    # Invalid/oversized model_name is ignored safely
+    assert (
+        with_executed_model(
+            base_ctx, AIMessage(content="ok", response_metadata={"model_name": "x" * 200})
+        ).model
+        == "gearpc-qwen3-8b"
+    )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
+        client = QwenChatClient("http://qwen.local/v1", client=http_client)
+        model = QwenChatModel(client, "gearpc-qwen3-8b", 512)
+        with execution_trace(claim()):
+            parsed = await invoke_structured_output(
+                model,
+                _AuxSchema,
+                [("human", "extract")],
+                method="json_schema",
+                call_context=base_ctx,
+            )
+    assert isinstance(parsed, _AuxSchema)
+    assert parsed.value == "ok"
+
+    metrics = _collect_metrics(metric_reader)
+    call_models = {p["attributes"]["model"] for p in metrics["ai_llm_calls"]}
+    assert call_models == {"Qwen/Qwen3-8B"}
+
+    call_span = next(
+        s for s in span_exporter.get_finished_spans() if s.name == "model.call"
+    )
+    assert call_span.attributes["gen_ai.request.model"] == "Qwen/Qwen3-8B"
+
+
+@pytest.mark.asyncio
+async def test_model_answer_generator_generate_and_stream_record_telemetry(
+    otel_harness, monkeypatch
+):
+    from ai_service.schemas.agent import ShoppingAnswer
+
+    span_exporter, metric_reader, _ = otel_harness
+
+    class _StructuredStub:
+        def __init__(self, include_raw: bool) -> None:
+            self.include_raw = include_raw
+
+        async def ainvoke(self, _messages):
+            parsed = ShoppingAnswer(answer="RTX 4070 Super là lựa chọn hợp lý.")
+            raw = AIMessage(
+                content="{}",
+                usage_metadata={
+                    "input_tokens": 320,
+                    "output_tokens": 45,
+                    "total_tokens": 365,
+                },
+            )
+            return {"raw": raw, "parsed": parsed, "parsing_error": None} if self.include_raw else parsed
+
+    class _ChatModelStub:
+        def __init__(self, *, fail_stream: bool = False) -> None:
+            self.fail_stream = fail_stream
+
+        def with_structured_output(self, _schema, *, method: str = "json_schema", include_raw: bool = False):
+            assert method == "json_schema"
+            return _StructuredStub(include_raw)
+
+        async def astream(self, _messages):
+            if self.fail_stream:
+                raise RuntimeError("stream boom")
+            yield AIMessageChunk(
+                content="RTX 4070 ",
+                usage_metadata={
+                    "input_tokens": 500,
+                    "output_tokens": 20,
+                    "total_tokens": 520,
+                },
+            )
+            yield AIMessageChunk(
+                content="Super",
+                usage_metadata={
+                    "input_tokens": 500,
+                    "output_tokens": 60,
+                    "total_tokens": 560,
+                },
+            )
+
+    class _ProviderStub:
+        name = "gemini"
+        model_name = "gemini-2.5-flash"
+        context_window = 1_048_576
+
+        def __init__(self, *, fail_stream: bool = False) -> None:
+            self._model = _ChatModelStub(fail_stream=fail_stream)
+
+        def create_model(self):
+            return self._model
+
+        async def aclose(self) -> None:
+            return None
+
+    monkeypatch.setattr(
+        "ai_service.infrastructure.providers.model_answer_generator.build_model_provider",
+        lambda _settings: _ProviderStub(),
+    )
+    gen = ModelAnswerGenerator(Settings(_env_file=None))
+    with execution_trace(claim()):
+        answer = await gen.generate("Tư vấn GPU 15 triệu", "fallback")
+        chunks = [c async for c in gen.stream("Tư vấn GPU 15 triệu", "fallback")]
+
+    assert answer == "RTX 4070 Super là lựa chọn hợp lý."
+    assert "".join(chunks) == "RTX 4070 Super"
+
+    metrics = _collect_metrics(metric_reader)
+    by_type = {
+        p["attributes"]["token_type"]: p["value"] for p in metrics["ai_llm_tokens"]
+    }
+    # 320 + 500 = 820 input (deduped stream), 45 + 60 = 105 output, 365 + 560 = 925 total
+    assert by_type == {"input": 820, "output": 105, "total": 925}
+    ops = {p["attributes"]["operation"] for p in metrics["ai_llm_calls"]}
+    assert ops == {LLMOperation.ANSWER_GENERATE.value}
+
+    # Failing stream before first token still yields fallback and annotates failed span
+    monkeypatch.setattr(
+        "ai_service.infrastructure.providers.model_answer_generator.build_model_provider",
+        lambda _settings: _ProviderStub(fail_stream=True),
+    )
+    failing_gen = ModelAnswerGenerator(Settings(_env_file=None))
+    with execution_trace(claim()):
+        fallback_chunks = [
+            c async for c in failing_gen.stream("Tư vấn GPU", "fallback text")
+        ]
+    assert fallback_chunks == ["fallback text"]
+    failed_spans = [
+        s
+        for s in span_exporter.get_finished_spans()
+        if s.name == "model.call" and s.attributes.get("ai.outcome") == "FAILED"
+    ]
+    assert len(failed_spans) == 1
+    assert failed_spans[0].attributes["ai.operation"] == LLMOperation.ANSWER_GENERATE.value
+    assert failed_spans[0].attributes["error.type"] == "RuntimeError"

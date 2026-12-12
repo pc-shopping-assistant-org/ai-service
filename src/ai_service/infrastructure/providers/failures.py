@@ -27,6 +27,7 @@ from ai_service.infrastructure.llm_observability import (
     is_context_overflow_error,
     record_context_overflow,
     record_llm_call,
+    with_executed_model,
 )
 from ai_service.infrastructure.observability import step
 
@@ -192,7 +193,29 @@ async def invoke_provider[T](
         started = perf_counter()
         try:
             with step("model.call") as observation:
-                result = await dispatch()
+                try:
+                    result = await dispatch()
+                except Exception as error:
+                    if call_context is not None:
+                        duration_ms = round((perf_counter() - started) * 1000, 3)
+                        err_details = provider_error_details(error)
+                        overflow = is_context_overflow_error(
+                            error, err_details["message"]
+                        )
+                        if overflow:
+                            record_context_overflow(
+                                call_context,
+                                stage="provider",
+                                span=observation.span,
+                            )
+                        record_llm_call(
+                            call_context,
+                            outcome="FAILED",
+                            duration_ms=duration_ms,
+                            span=observation.span,
+                            context_overflow=overflow,
+                        )
+                    raise
                 if call_context is not None:
                     duration_ms = round((perf_counter() - started) * 1000, 3)
                     usage = (
@@ -200,8 +223,9 @@ async def invoke_provider[T](
                         if usage_extractor is not None
                         else extract_token_usage(result)
                     )
+                    resolved_ctx = with_executed_model(call_context, result)
                     record_llm_call(
-                        call_context,
+                        resolved_ctx,
                         outcome="SUCCEEDED",
                         duration_ms=duration_ms,
                         usage=usage,
@@ -212,16 +236,6 @@ async def invoke_provider[T](
             duration_ms = round((perf_counter() - started) * 1000, 3)
             failure = provider_failure(error)
             details = provider_error_details(error)
-            if call_context is not None:
-                overflow = is_context_overflow_error(error, details["message"])
-                if overflow:
-                    record_context_overflow(call_context, stage="provider")
-                record_llm_call(
-                    call_context,
-                    outcome="FAILED",
-                    duration_ms=duration_ms,
-                    context_overflow=overflow,
-                )
             if failure is None:
                 event = "provider.call_unclassified"
                 reason = (
@@ -299,10 +313,12 @@ async def invoke_structured_output(
     *,
     method: str,
     call_context: LLMCallContext,
+    max_retries: int = DEFAULT_PROVIDER_MAX_RETRIES,
 ) -> object:
     """Invoke a structured-output model while capturing raw provider token usage."""
     raw_or_parsed = await invoke_provider(
         lambda: _bind_structured_output(model, schema, method=method).ainvoke(messages),
+        max_retries=max_retries,
         call_context=call_context,
     )
     if isinstance(raw_or_parsed, Mapping) and "parsed" in raw_or_parsed and "raw" in raw_or_parsed:
