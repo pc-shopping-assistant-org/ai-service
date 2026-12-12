@@ -8,20 +8,27 @@ from test_flexible_unit_continuation import pending_amount
 from test_react_graph import Budget
 from test_react_tools import Catalog, context, state
 from test_requirement_pipeline import rows
+from test_saved_build_explanation import saved_context
 
 from ai_service.capabilities.assistant.react.actions import (
     FlexibleDecision,
     RespondAction,
 )
-from ai_service.capabilities.assistant.react.contracts import CompletionRequirement
+from ai_service.capabilities.assistant.react.contracts import (
+    CompletionRequirement,
+    DialogueTurn,
+)
 from ai_service.capabilities.assistant.react.outcomes import TaskOutcome
 from ai_service.capabilities.assistant.react.published_state import (
     FlexiblePublishedState,
 )
 from ai_service.capabilities.assistant.react.snapshot_publication import (
     FlexiblePublicationInput,
+    revalidate_flexible_publication,
 )
 from ai_service.capabilities.assistant.react.tools import ToolDispatcher
+from ai_service.capabilities.assistant.react.turn_contracts import TurnRequestV2
+from ai_service.capabilities.assistant.stateful_contracts import CheckpointRefV1
 from ai_service.capabilities.pc_builder.application.service import (
     PCBuildApplicationService,
 )
@@ -29,7 +36,9 @@ from ai_service.infrastructure.graph.flexible import build_flexible_graph
 
 
 @pytest.mark.asyncio
-async def test_product_search_does_not_execute_ready_previous_requirements(realistic_catalog):
+async def test_product_search_does_not_execute_ready_previous_requirements(
+    realistic_catalog,
+):
     ctx = context(state(), rows(realistic_catalog))
     message = "Tìm tản AM5 dưới 1 triệu"
     service = PCBuildApplicationService()
@@ -37,19 +46,29 @@ async def test_product_search_does_not_execute_ready_previous_requirements(reali
     class Model:
         async def decide(self, message, transcript, allowed, repair, context):
             assert not transcript
-            return FlexibleDecision(action=RespondAction(text="Bạn cần tản khí hay tản nước?"))
+            return FlexibleDecision(
+                action=RespondAction(text="Bạn cần tản khí hay tản nước?")
+            )
 
     graph = build_flexible_graph(
-        Model(), ToolDispatcher(Catalog(), service), ctx, [], Budget(),
+        Model(),
+        ToolDispatcher(Catalog(), service),
+        ctx,
+        [],
+        Budget(),
         conversation_revision=0,
         publication=FlexiblePublicationInput(
-            accepted=base_snapshot(ctx), task_message_id=uuid4(),
-            task_message=message, request_message=message,
+            accepted=base_snapshot(ctx),
+            task_message_id=uuid4(),
+            task_message=message,
+            request_message=message,
         ),
     )
     result = await graph.ainvoke({"message": message})
     assert not result["ledger"]
-    assert result["accepted_snapshot"]["requirement_state"] == ctx.requirements.model_dump(mode="json")
+    assert result["accepted_snapshot"][
+        "requirement_state"
+    ] == ctx.requirements.model_dump(mode="json")
 
 
 @pytest.mark.asyncio
@@ -57,37 +76,76 @@ async def test_grounded_product_lookup_leaves_pending_build_resolution_intact():
     requirements, owner, conversation, pending = pending_amount()
     ctx = context(requirements)
     ctx.account_id, ctx.conversation_id = owner, conversation
-    task = CompletionRequirement(kind="BUILD", constraints_revision=requirements.revision)
+    task = CompletionRequirement(
+        kind="BUILD", constraints_revision=requirements.revision
+    )
     accepted = base_snapshot(ctx)
     accepted.flexible = FlexiblePublishedState(
-        conversation_id=conversation, task_message_id=pending.draft.message_id,
-        task_message="Build PC", status="WAITING_INPUT", waiting_message="Which unit?",
+        conversation_id=conversation,
+        task_message_id=pending.draft.message_id,
+        task_message="Build PC",
+        status="WAITING_INPUT",
+        waiting_message="Which unit?",
         waiting_tasks=[TaskOutcome(task=task, status="UNRESOLVED")],
         pending_resolution=pending,
     )
     message = "Tìm GPU dưới 5 triệu"
-    binding = FlexiblePublicationInput(
-        accepted=accepted, task_message_id=accepted.flexible.task_message_id,
-        task_message=accepted.flexible.task_message, request_message=message,
+    request = TurnRequestV2(
+        conversation_id=conversation, request_id=uuid4(), expected_revision=1, message=message
     )
+    binding = FlexiblePublicationInput.for_request(accepted, request, owner=owner)
+    service = PCBuildApplicationService()
     catalog = Catalog()
     graph = build_flexible_graph(
-        ReadModel(), ToolDispatcher(catalog, PCBuildApplicationService()),
-        ctx, [task], Budget(), conversation_revision=1, publication=binding,
+        ReadModel(),
+        ToolDispatcher(catalog, service),
+        ctx,
+        [task],
+        Budget(),
+        conversation_revision=1,
+        publication=binding,
     )
     result = await graph.ainvoke({"message": message})
     assert catalog.calls == 1
-    assert result["accepted_snapshot"]["requirement_state"] == requirements.model_dump(mode="json")
+    assert result["accepted_snapshot"]["requirement_state"] == requirements.model_dump(
+        mode="json"
+    )
     flexible = result["accepted_snapshot"]["flexible"]
     assert flexible["status"] == "WAITING_INPUT"
     assert flexible["pending_resolution"] == pending.model_dump(mode="json")
     assert "Canonical GPU" in flexible["response"]["text"]
+    revalidated = revalidate_flexible_publication(
+        result, accepted, request, owner=owner, run_id=ctx.run_id,
+        base_ref=CheckpointRefV1(thread_id=conversation, checkpoint_id="accepted"),
+        service=service,
+    )
+    assert revalidated.model_dump(mode="json") == result["accepted_snapshot"]
+
+
+def test_saved_build_and_history_provide_references_without_locking_the_turn():
+    from ai_service.capabilities.assistant.react.action_policy import (
+        RequestIntent,
+        requests_build,
+        turn_intents,
+    )
+
+    ctx = saved_context()
+    ctx.history = [DialogueTurn(user_text="Tìm GPU giá tốt", assistant_text="Có hai lựa chọn.")]
+    assert turn_intents("Còn mẫu trước giá sao?", ctx, []) == {RequestIntent.SEARCH}
+    message = "Cấu hình đã lưu chạy game này bao nhiêu FPS?"
+    assert turn_intents(message, ctx, []) == {RequestIntent.SAVED_BUILD, RequestIntent.WORKLOAD}
+    assert not requests_build(message)
+    message = "Thay GPU trong cấu hình sang RTX 4070"
+    assert turn_intents(message, ctx, []) == {RequestIntent.BUILD}
+    assert requests_build(message)
 
 
 @pytest.mark.asyncio
 async def test_known_tool_missing_from_offer_cannot_run_after_build(realistic_catalog):
     ctx = context(state(), rows(realistic_catalog))
-    task = CompletionRequirement(kind="BUILD", constraints_revision=ctx.requirements.revision)
+    task = CompletionRequirement(
+        kind="BUILD", constraints_revision=ctx.requirements.revision
+    )
     catalog = Catalog()
     message = "Build PC theo yêu cầu đã xác nhận"
 
@@ -95,25 +153,42 @@ async def test_known_tool_missing_from_offer_cannot_run_after_build(realistic_ca
         async def decide(self, message, transcript, allowed, repair, context):
             assert "search_catalog" not in allowed
             if len(transcript) == 1:
-                return FlexibleDecision(action={
-                    "kind": "CALL_TOOL", "call": {"call_id": "not-offered", "name": "search_catalog",
-                                                    "arguments": {"query": "GPU"}},
-                })
+                return FlexibleDecision(
+                    action={
+                        "kind": "CALL_TOOL",
+                        "call": {
+                            "call_id": "not-offered",
+                            "name": "search_catalog",
+                            "arguments": {"query": "GPU"},
+                        },
+                    }
+                )
             assert transcript[-1].result.status == "REJECTED"
             build = transcript[0].result
-            return FlexibleDecision(action={
-                "kind": "FINAL_ANSWER", "outcome": "BUILT", "answer": {
-                    "text": "BUILT", "evidence_refs": build.evidence_refs,
-                    "build_ref": build.result.build_ref,
-                },
-            })
+            return FlexibleDecision(
+                action={
+                    "kind": "FINAL_ANSWER",
+                    "outcome": "BUILT",
+                    "answer": {
+                        "text": "BUILT",
+                        "evidence_refs": build.evidence_refs,
+                        "build_ref": build.result.build_ref,
+                    },
+                }
+            )
 
     graph = build_flexible_graph(
-        Model(), ToolDispatcher(catalog, PCBuildApplicationService()),
-        ctx, [task], Budget(), conversation_revision=0,
+        Model(),
+        ToolDispatcher(catalog, PCBuildApplicationService()),
+        ctx,
+        [task],
+        Budget(),
+        conversation_revision=0,
         publication=FlexiblePublicationInput(
-            accepted=base_snapshot(ctx), task_message_id=uuid4(),
-            task_message=message, request_message=message,
+            accepted=base_snapshot(ctx),
+            task_message_id=uuid4(),
+            task_message=message,
+            request_message=message,
         ),
     )
     result = await graph.ainvoke({"message": message})
@@ -126,10 +201,19 @@ async def test_known_tool_missing_from_offer_cannot_run_after_build(realistic_ca
     ("message", "expected"),
     [
         ("Tìm tản AM5 dưới 1 triệu", {"search_catalog", "get_product_details"}),
-        ("So sánh RTX 4060 và RTX 4070", {"search_catalog", "get_product_details", "compare_products"}),
-        ("Tìm GPU rồi tra cứu driver mới nhất cho RTX 4070",
-         {"search_catalog", "get_product_details", "research_driver"}),
+        (
+            "So sánh RTX 4060 và RTX 4070",
+            {"search_catalog", "get_product_details", "compare_products"},
+        ),
+        (
+            "Tìm GPU rồi tra cứu driver mới nhất cho RTX 4070",
+            {"search_catalog", "get_product_details", "research_driver"},
+        ),
         ("Tôi cần thêm thông tin", None),
+        (
+            "CPU Ryzen 9800X3D gắn lên mainboard B650 có chạy được luôn không hay cần cập nhật BIOS?",
+            {"research_compatibility"},
+        ),
     ],
 )
 async def test_soft_routing_narrows_without_losing_multi_intent(message, expected):
@@ -142,15 +226,23 @@ async def test_soft_routing_narrows_without_losing_multi_intent(message, expecte
             else:
                 assert set(allowed) == expected
                 assert "propose_requirements" not in context.offered_controls
-            return FlexibleDecision(action=RespondAction(text="Bạn có thể nói rõ hơn không?"))
+            return FlexibleDecision(
+                action=RespondAction(text="Bạn có thể nói rõ hơn không?")
+            )
 
     ctx = context()
     graph = build_flexible_graph(
-        Model(), ToolDispatcher(Catalog(), PCBuildApplicationService()), ctx, [], Budget(),
+        Model(),
+        ToolDispatcher(Catalog(), PCBuildApplicationService()),
+        ctx,
+        [],
+        Budget(),
         conversation_revision=0,
         publication=FlexiblePublicationInput(
-            accepted=base_snapshot(ctx), task_message_id=uuid4(),
-            task_message=message, request_message=message,
+            accepted=base_snapshot(ctx),
+            task_message_id=uuid4(),
+            task_message=message,
+            request_message=message,
         ),
         action_policy=ActionPolicyConfig(soft_routing=True),
     )
@@ -164,8 +256,10 @@ async def test_recovery_uses_the_policy_pinned_before_a_flag_change():
     ctx, saver = context(), InMemorySaver()
     message = "Tìm GPU dưới 6 triệu"
     binding = FlexiblePublicationInput(
-        accepted=base_snapshot(ctx), task_message_id=uuid4(),
-        task_message=message, request_message=message,
+        accepted=base_snapshot(ctx),
+        task_message_id=uuid4(),
+        task_message=message,
+        request_message=message,
     )
     config = {"configurable": {"thread_id": str(ctx.conversation_id)}}
     offers = []
@@ -179,8 +273,14 @@ async def test_recovery_uses_the_policy_pinned_before_a_flag_change():
 
     def graph(enabled):
         return build_flexible_graph(
-            Model(), ToolDispatcher(Catalog(), PCBuildApplicationService()), ctx, [], Budget(),
-            conversation_revision=0, publication=binding, checkpointer=saver,
+            Model(),
+            ToolDispatcher(Catalog(), PCBuildApplicationService()),
+            ctx,
+            [],
+            Budget(),
+            conversation_revision=0,
+            publication=binding,
+            checkpointer=saver,
             action_policy=ActionPolicyConfig(soft_routing=enabled),
         )
 
@@ -194,11 +294,14 @@ async def test_recovery_uses_the_policy_pinned_before_a_flag_change():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("recovery", "parallel"), [(False, False), (True, False), (False, True)],
+    ("recovery", "parallel"),
+    [(False, False), (True, False), (False, True)],
     ids=["semantic", "routing", "semantic_parallel"],
 )
 async def test_repair_distinguishes_wrong_exposed_action_from_filtered_required_action(
-    monkeypatch, recovery, parallel,
+    monkeypatch,
+    recovery,
+    parallel,
 ):
     from ai_service.capabilities.assistant.react.action_policy import ActionPolicyConfig
     from ai_service.infrastructure.action_observability import capture_actions
@@ -209,19 +312,26 @@ async def test_repair_distinguishes_wrong_exposed_action_from_filtered_required_
 
         def drop_compatibility(eligible, intents):
             offer = original(eligible, intents)
-            return offer.model_copy(update={
-                "tools": tuple(name for name in offer.tools if name != "research_compatibility")
-            })
+            return offer.model_copy(
+                update={
+                    "tools": tuple(
+                        name for name in offer.tools if name != "research_compatibility"
+                    )
+                }
+            )
 
         monkeypatch.setattr(flexible_loop, "relevant_offer", drop_compatibility)
 
-    message = "CPU Ryzen 7600 có tương thích với mainboard B650 không? Nhờ giải thích thêm."
+    message = (
+        "CPU Ryzen 7600 có tương thích với mainboard B650 không? Nhờ giải thích thêm."
+    )
     if parallel:
         message += " Tìm luôn GPU dưới 5 triệu."
     wrong = "research_compatibility" if recovery else "research_driver"
     args = (
         {"part_a": "Ryzen 7600", "part_b": "B650"}
-        if recovery else {"component_name": "Ryzen 7600", "software_type": "VGA_DRIVER"}
+        if recovery
+        else {"component_name": "Ryzen 7600", "software_type": "VGA_DRIVER"}
     )
 
     class Model:
@@ -230,15 +340,25 @@ async def test_repair_distinguishes_wrong_exposed_action_from_filtered_required_
                 assert (wrong in allowed) is not recovery
                 calls = [{"call_id": "first", "name": wrong, "arguments": args}]
                 if parallel:
-                    calls.append({"call_id": "search", "name": "search_catalog", "arguments": {"query": "GPU"}})
+                    calls.append(
+                        {
+                            "call_id": "search",
+                            "name": "search_catalog",
+                            "arguments": {"query": "GPU"},
+                        }
+                    )
                 return FlexibleDecision(action={"kind": "CALL_TOOLS", "calls": calls})
             assert transcript[0].result.status == "REJECTED"
             if parallel:
                 assert transcript[1].result.status == "COMPLETED"
             assert "research_compatibility" in allowed
             assert "propose_requirements" not in context.offered_controls
-            assert repair and "research_compatibility" in " ".join(repair.missing_fields)
-            return FlexibleDecision(action=RespondAction(text="Bạn cho mình tên mainboard đầy đủ nhé."))
+            assert repair and "research_compatibility" in " ".join(
+                repair.missing_fields
+            )
+            return FlexibleDecision(
+                action=RespondAction(text="Bạn cho mình tên mainboard đầy đủ nhé.")
+            )
 
     class Dispatcher(ToolDispatcher):
         async def execute(self, call, *args, **kwargs):
@@ -248,19 +368,31 @@ async def test_repair_distinguishes_wrong_exposed_action_from_filtered_required_
     ctx = context()
     catalog = Catalog()
     graph = build_flexible_graph(
-        Model(), Dispatcher(catalog, PCBuildApplicationService()), ctx, [], Budget(),
+        Model(),
+        Dispatcher(catalog, PCBuildApplicationService()),
+        ctx,
+        [],
+        Budget(),
         conversation_revision=0,
         publication=FlexiblePublicationInput(
-            accepted=base_snapshot(ctx), task_message_id=uuid4(),
-            task_message=message, request_message=message,
+            accepted=base_snapshot(ctx),
+            task_message_id=uuid4(),
+            task_message=message,
+            request_message=message,
         ),
         action_policy=ActionPolicyConfig(
-            soft_routing=True, routing_recovery=True, semantic_repair=True,
+            soft_routing=True,
+            routing_recovery=True,
+            semantic_repair=True,
         ),
     )
     events = []
     with capture_actions(events.append):
         await graph.ainvoke({"message": message})
-    assert sum(event["event"] == "routing_recovery" for event in events) == int(recovery)
-    assert sum(event["event"] == "semantic_repair" for event in events) == int(not recovery)
+    assert sum(event["event"] == "routing_recovery" for event in events) == int(
+        recovery
+    )
+    assert sum(event["event"] == "semantic_repair" for event in events) == int(
+        not recovery
+    )
     assert catalog.calls == int(parallel)

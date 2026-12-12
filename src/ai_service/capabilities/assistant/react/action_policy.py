@@ -6,7 +6,10 @@ from enum import StrEnum
 from typing import Literal
 
 from ai_service.capabilities.assistant.stateful_contracts import Contract
-from ai_service.capabilities.web_search.research_contracts import ResearchDriverArgs
+from ai_service.capabilities.web_search.research_contracts import (
+    ResearchDriverArgs,
+    SoftwareType,
+)
 
 from .contracts import (
     CatalogResult,
@@ -83,28 +86,49 @@ _SAVED_TARGET = re.compile(
 )
 _COMPARE = re.compile(r"^(?:so sanh|compare)\s+.+|\b(?:khac gi|khac nhau the nao)\b")
 _SEARCH = re.compile(r"^(?:tim (?!hieu\b)|liet ke |xem |search(?: for)? |find |show )")
-_LOOKUP = re.compile(r"^(?:tra cuu|tim hieu|kiem tra|cho biet|research|check|look up)\b")
-_SPECS = re.compile(r"\b(?:thong so|dac tinh|kich thuoc|specs|specifications|tdp|vram)\b")
+_LOOKUP = re.compile(
+    r"^(?:tra cuu|tim hieu|kiem tra|cho biet|research|check|look up)\b"
+)
+_SPECS = re.compile(
+    r"\b(?:thong so|dac tinh|kich thuoc|specs|specifications|tdp|vram)\b"
+)
 _FIT = re.compile(
-    r"\b(?:tuong thich voi|co lap duoc|co vua|co chay duoc voi|"
+    r"\b(?:tuong thich voi|co lap duoc|co vua|co chay duoc (?:voi|luon)|"
     r"compatible with|does .+ fit|will .+ work with)\b"
 )
 _WORKLOAD = re.compile(r"\b(?:choi|chay|game|gaming|workload|fps)\b")
-_BENCHMARK = re.compile(r"\b(?:fps|benchmark|hieu nang|yeu cau cau hinh|system requirements)\b")
+_BENCHMARK = re.compile(
+    r"\b(?:fps|benchmark|hieu nang|yeu cau cau hinh|system requirements)\b"
+)
 _SOFTWARE = re.compile(r"\b(?:driver|firmware|bios|chipset driver)\b")
-_RELEASE = re.compile(r"\b(?:moi nhat|phien ban|cap nhat|tai|version|update|download|latest)\b")
+_RELEASE = re.compile(
+    r"\b(?:moi nhat|phien ban|cap nhat|tai|version|update|download|latest)\b"
+)
 _WEB = re.compile(r"\b(?:hang|nha san xuat|tren web|official|website)\b")
-_FOLLOWUP_PRICE = re.compile(r"^(?:con|mau do|con do|the other|what about)\b.*\b(?:gia|price)\b")
+_FOLLOWUP_PRICE = re.compile(
+    r"^(?:con|mau do|con do|the other|what about)\b.*\b(?:gia|price)\b"
+)
 _PROCESSOR = re.compile(r"\b(?:cpu|processor|ryzen|core i[3579])\b")
 _BOARD = re.compile(r"\b(?:mainboard|main|bo mach chu|motherboard)\b")
+_VERSION_LOOKUP = re.compile(
+    r"\b(?:moi nhat|phien ban nao|tai ve|latest|what version|download)\b"
+)
 _LANES = {
     RequestIntent.SEARCH: {ToolName.SEARCH_CATALOG, ToolName.GET_PRODUCT_DETAILS},
-    RequestIntent.COMPARE: {ToolName.SEARCH_CATALOG, ToolName.GET_PRODUCT_DETAILS, ToolName.COMPARE_PRODUCTS},
+    RequestIntent.COMPARE: {
+        ToolName.SEARCH_CATALOG,
+        ToolName.GET_PRODUCT_DETAILS,
+        ToolName.COMPARE_PRODUCTS,
+    },
     RequestIntent.HARDWARE: {ToolName.RESEARCH_HARDWARE, ToolName.GET_PRODUCT_DETAILS},
     RequestIntent.COMPATIBILITY: {ToolName.RESEARCH_COMPATIBILITY},
     RequestIntent.WORKLOAD: {ToolName.RESEARCH_WORKLOAD},
     RequestIntent.DRIVER: {ToolName.RESEARCH_DRIVER},
-    RequestIntent.BUILD: {ToolName.SEARCH_CATALOG, ToolName.GET_PRODUCT_DETAILS, ToolName.RESEARCH_PC_BUILD},
+    RequestIntent.BUILD: {
+        ToolName.SEARCH_CATALOG,
+        ToolName.GET_PRODUCT_DETAILS,
+        ToolName.RESEARCH_PC_BUILD,
+    },
     RequestIntent.SAVED_BUILD: {ToolName.RESEARCH_PC_BUILD},
 }
 
@@ -150,13 +174,21 @@ def _clause_intents(clause: str, context: ToolContext) -> set[RequestIntent]:
         intents.add(RequestIntent.COMPARE)
     if _SEARCH.search(clause) and part and not _WEB.search(clause):
         intents.add(RequestIntent.SEARCH)
-    if _FIT.search(clause) and (part or saved):
+    fit = bool(_FIT.search(clause) and (part or saved))
+    if fit:
         intents.add(RequestIntent.COMPATIBILITY)
     if _WORKLOAD.search(clause) and _BENCHMARK.search(clause):
         intents.add(RequestIntent.WORKLOAD)
-    if _SOFTWARE.search(clause) and (_RELEASE.search(clause) or _LOOKUP.search(clause)):
+    if _SOFTWARE.search(clause) and (
+        _VERSION_LOOKUP.search(clause)
+        or (not fit and (_RELEASE.search(clause) or _LOOKUP.search(clause)))
+    ):
         intents.add(RequestIntent.DRIVER)
-    if part and _SPECS.search(clause) and (_LOOKUP.search(clause) or _WEB.search(clause)):
+    if (
+        part
+        and _SPECS.search(clause)
+        and (_LOOKUP.search(clause) or _WEB.search(clause))
+    ):
         intents.add(RequestIntent.HARDWARE)
     if saved and RequestIntent.BUILD not in intents:
         intents.add(RequestIntent.SAVED_BUILD)
@@ -176,12 +208,16 @@ def turn_intents(
         and _FOLLOWUP_PRICE.search(clauses[0])
         and (
             any(
-                record.result and isinstance(record.result.result, (CatalogResult, DetailsResult))
+                record.result
+                and isinstance(record.result.result, (CatalogResult, DetailsResult))
                 for record in records
             )
             or (
                 context.history
-                and any(_SEARCH.search(c) and _PART.search(c) for c in request_clauses(context.history[-1].user_text))
+                and any(
+                    _SEARCH.search(c) and _PART.search(c)
+                    for c in request_clauses(context.history[-1].user_text)
+                )
             )
         )
     ):
@@ -199,8 +235,10 @@ def relevant_offer(
         step=eligible.step,
         tools=tuple(name for name in eligible.tools if name in relevant),
         controls=tuple(
-            name for name in eligible.controls
-            if name != ControlName.PROPOSE_REQUIREMENTS or RequestIntent.BUILD in intents
+            name
+            for name in eligible.controls
+            if name != ControlName.PROPOSE_REQUIREMENTS
+            or RequestIntent.BUILD in intents
         ),
     )
 
@@ -210,7 +248,14 @@ def _hardware_pair_question(message: str) -> bool:
     return any(
         _FIT.search(part) and _PROCESSOR.search(part) and _BOARD.search(part)
         for part in clauses
-    ) and not any(_SOFTWARE.search(part) for part in clauses)
+    ) and not any(
+        _SOFTWARE.search(part)
+        and (
+            _VERSION_LOOKUP.search(part)
+            or (not _FIT.search(part) and _RELEASE.search(part))
+        )
+        for part in clauses
+    )
 
 
 def required_read(
@@ -228,17 +273,23 @@ def required_read(
     return False
 
 
-def semantic_feedback(
-    args: Contract, message: str, context: ToolContext
-) -> str | None:
+def semantic_feedback(args: Contract, message: str, context: ToolContext) -> str | None:
     """Use explicit request relations and typed arguments independently of routing."""
-    if isinstance(args, ResearchDriverArgs) and _hardware_pair_question(message):
+    if (
+        isinstance(args, ResearchDriverArgs)
+        and _hardware_pair_question(message)
+        and (
+            args.software_type != SoftwareType.BIOS_UPDATE
+            or not any(_SOFTWARE.search(clause) for clause in request_clauses(message))
+        )
+    ):
         return "Use research_compatibility for the requested CPU and motherboard pair."
     if isinstance(args, CompareProductsArgs) and args.product_ids and not args.queries:
-        comparisons = [t for t in context.completion_requirements if t.kind == "COMPARE"]
-        if (
-            len(comparisons) == len(context.completion_requirements) == 1
-            and set(args.product_ids).isdisjoint(comparisons[0].product_ids)
-        ):
+        comparisons = [
+            t for t in context.completion_requirements if t.kind == "COMPARE"
+        ]
+        if len(comparisons) == len(context.completion_requirements) == 1 and set(
+            args.product_ids
+        ).isdisjoint(comparisons[0].product_ids):
             return "Use compare_products with the selected catalog products."
     return None
