@@ -7,6 +7,7 @@ import asyncio
 import copy
 import csv
 import hashlib
+import importlib.util
 import json
 import re
 import sys
@@ -21,6 +22,7 @@ import httpx
 import jsonschema
 
 from benchmark.evaluators.catalog_oracle import CatalogOracle
+from .action_policy_metrics import action_policy_summary
 
 from .adapters.base import AdapterResponse, BaseModelAdapter, ModelToolCall
 from .adapters.gemini_adapter import GeminiAdapter
@@ -703,6 +705,7 @@ class BenchmarkRunner:
                     else None
                 ),
                 scenario_id=case_data.get("source_id", case_data["id"]),
+                action_policy_mode=self.config.action_policy_mode,
             )
         turns = case_data.get("turns", [])
         published_builds: set[int] = set()
@@ -931,6 +934,20 @@ class BenchmarkRunner:
                 )
 
         models = sorted({result.model_name for result in results})
+        (output / "action-policy-metrics.json").write_text(
+            json.dumps(
+                [
+                    action_policy_summary(
+                        [row for row in results if row.model_name == model],
+                        mode=self.config.action_policy_mode,
+                        model=model,
+                    )
+                    for model in models
+                ],
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
         metric_codes = [
             "Q1_TSR",
             "Q2_TOOL_ARGUMENT",
@@ -1054,6 +1071,7 @@ class BenchmarkRunner:
                     "created_at": datetime.now(timezone.utc).isoformat(),
                     "models": models,
                     "repetitions": self.config.repetitions,
+                    "action_policy_mode": self.config.action_policy_mode,
                     "temperature": self.config.temperature,
                     "top_p": self.config.top_p,
                     "max_tokens": self.config.max_tokens,
@@ -1329,6 +1347,8 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--preflight", action="store_true")
     parser.add_argument("--repetitions", type=int)
+    parser.add_argument("--action-policy", choices=["A", "B", "C", "D"], default="B",
+                        help="Use the observer-only source for A. B–D use the current source.")
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument(
         "--run-id",
@@ -1357,6 +1377,14 @@ def main() -> None:
 
     config = load_config()
     config.target_models = args.models
+    config.action_policy_mode = args.action_policy
+    if (
+        config.action_policy_mode == "A"
+        and not args.dry_run
+        and not args.preflight
+        and importlib.util.find_spec("ai_service.capabilities.assistant.react.action_policy") is not None
+    ):
+        parser.error("A requires the observer-only application source on PYTHONPATH")
     if args.repetitions is not None:
         config.repetitions = args.repetitions
     if args.output_dir is not None:

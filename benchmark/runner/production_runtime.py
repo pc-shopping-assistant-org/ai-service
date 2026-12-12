@@ -58,6 +58,7 @@ from ai_service.capabilities.pc_builder.application.service import (
     PCBuildApplicationService,
 )
 from ai_service.capabilities.web_search.source_policy import ResearchSourcePolicy
+from ai_service.infrastructure.action_observability import capture_actions
 from ai_service.infrastructure.execution.supervisor import ExecutionFailed
 from ai_service.infrastructure.graph.flexible import (
     FLEXIBLE_GRAPH_VERSION,
@@ -84,6 +85,7 @@ from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import BaseModel
 
 from .adapters.base import AdapterResponse, ModelToolCall
+from .action_policy_metrics import action_turn_measurement
 from .adapters.openai_compatible import OpenAICompatibleAdapter
 from .mock_engine import MockToolEngine
 from .production_contract import canonical_tool_name
@@ -1203,8 +1205,10 @@ class ProductionAgentRuntime:
         provider: Any | None = None,
         web_evidence_path: Path | None = None,
         scenario_id: str = "",
+        action_policy_mode: str = "B",
     ) -> None:
         self.provider = provider or BenchmarkProductionProvider(adapter)
+        self.action_policy_mode = action_policy_mode
         self.catalog = _frozen_catalog(str(catalog_path.resolve()))
         if web_evidence_path is not None:
             fixture = _fixed_web_evidence(str(web_evidence_path.resolve()))
@@ -1274,6 +1278,7 @@ class ProductionAgentRuntime:
             else None,
         )
         started = time.perf_counter()
+        action_events: list[dict[str, Any]] = []
         stage = "graph_build"
         try:
             request = TurnRequestV2(
@@ -1287,6 +1292,15 @@ class ProductionAgentRuntime:
             )
             attempts = InMemoryAttemptBoundary()
             requirement_extractor = NativeRequirementExtractor(self.provider, attempts)
+            policy_kwargs: dict[str, Any] = {}
+            if self.action_policy_mode in {"C", "D"}:
+                from ai_service.capabilities.assistant.react.action_policy import ActionPolicyConfig
+
+                policy_kwargs["action_policy"] = ActionPolicyConfig(
+                    soft_routing=True,
+                    routing_recovery=self.action_policy_mode == "D",
+                    semantic_repair=self.action_policy_mode == "D",
+                )
             graph = build_flexible_graph(
                 NativeFlexibleModel(self.provider, limits=self.limits),
                 self.dispatcher,
@@ -1299,9 +1313,12 @@ class ProductionAgentRuntime:
                 clarifier=requirement_extractor,
                 unit_clarifier=requirement_extractor,
                 amender=requirement_extractor,
+                **policy_kwargs,
             )
             stage = "graph_invoke"
-            terminal = await graph.ainvoke({"message": user_input})
+            with capture_actions(action_events.append):
+                terminal = await graph.ainvoke({"message": user_input})
+            elapsed_ms = (time.perf_counter() - started) * 1000
             stage = "accepted_snapshot"
             accepted = AcceptedConversationSnapshot.model_validate(
                 terminal["accepted_snapshot"]
@@ -1335,6 +1352,8 @@ class ProductionAgentRuntime:
                     "phase": terminal.get("phase"),
                 },
                 *events,
+                *action_events,
+                action_turn_measurement(turn.get("expected", {}), action_events, events, elapsed_ms),
             ]
             for record in ledger:
                 trace.append(
@@ -1430,6 +1449,7 @@ class ProductionAgentRuntime:
                 {"status": "FAILED", "tools_executed": []},
                 [
                     *events,
+                    *action_events,
                     {
                         "event": "production_graph_error",
                         "graph_version": FLEXIBLE_GRAPH_VERSION,

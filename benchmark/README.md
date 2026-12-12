@@ -362,3 +362,26 @@ A run is valid for reporting only when:
 2. `DATASET_INVALID = 0` and no `REVIEW_REQUIRED` outcomes exist.
 3. Model ID, endpoint, fixture versions, and repetitions are recorded in `run-metadata.json`.
 4. No concurrent runners competed for the same API endpoint during measurement.
+
+## 13. Action Policy Comparison
+
+Use one runner and the same case IDs, model, catalog snapshot and web evidence
+across all four arms. A uses the observer-only application commit `26703c6`.
+For A, set `PYTHONPATH` to the `src` directory extracted from that commit with
+`git archive 26703c6 src`. Keep the benchmark working directory and Python
+environment unchanged. B, C and D use the current application source.
+
+Run `python -m benchmark.runner.runner --models gemini --suite all
+--action-policy B --run-id B --output-dir <results-root>` and substitute the
+other arm and run ID. A and B have optimization flags off. C enables Soft
+Routing. D adds Routing Recovery and Semantic Repair. Select a shared subset
+with `--case-ids` for a smoke experiment.
+
+`action-policy-metrics.json` reports first native tool selection for turns with
+an independently declared single or parallel requirement. False exclusions
+count required actions that were hard eligible at the evaluated step and absent
+from its schema. It reports the size of that denominator separately. Schema
+token estimates include the estimator label. Provider token usage and
+end-to-end graph latency are reported for scored cases with observations.
+Use the same set of completed cases when comparing TSR across arms with
+provider errors.
