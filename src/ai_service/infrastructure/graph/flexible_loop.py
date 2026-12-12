@@ -135,7 +135,9 @@ def build_loop_nodes(
     def _canonical_build_fallback(state: FlexibleState) -> FlexibleState | None:
         if state.get("repairs", 0) < runtime.limits.max_repairs:
             return None
-        if state.get("requirement_admission_pending") or runtime.unresolved_tasks(state):
+        if state.get("requirement_admission_pending") or runtime.unresolved_tasks(
+            state
+        ):
             return None
         ctx = runtime.current(state)
         if not ctx.completion_requirements or not all(
@@ -221,6 +223,7 @@ def build_loop_nodes(
             task_indices=task_indices,
             next_actions=next_actions,
         )
+
     def wait_for_build_input(
         state: FlexibleState,
         question: AskClarificationAction,
@@ -450,7 +453,11 @@ def build_loop_nodes(
             else None
         )
         policy = runtime.policy(state)
-        intents = turn_intents(state["message"], ctx, transcript) if policy.soft_routing else frozenset()
+        intents = (
+            turn_intents(state["message"], ctx, transcript)
+            if policy.soft_routing
+            else frozenset()
+        )
         # Proactively stop exposing tools once the tool call budget is exhausted, or
         # lock post-build synthesis to build inspection on pure-build turns so the
         # model grounds its prose on the rendered Build Card instead of shopping
@@ -484,21 +491,32 @@ def build_loop_nodes(
         else:
             exposed = allowed_tools(ctx, transcript)
         eligible = ActionOffer(
-            step=count + 1, tools=exposed, controls=allowed_controls(transcript, ctx, feedback)
+            step=count + 1,
+            tools=exposed,
+            controls=allowed_controls(transcript, ctx, feedback),
         )
         relevant = relevant_offer(eligible, intents)
         offered_tools = tuple(
-            name for name in eligible.tools
+            name
+            for name in eligible.tools
             if name in relevant.tools or name == state.get("routing_recovery_tool")
         )
         offer = ActionOffer(
-            step=eligible.step, tools=offered_tools, controls=relevant.controls,
-            filtered_tools=tuple(name for name in eligible.tools if name not in offered_tools),
+            step=eligible.step,
+            tools=offered_tools,
+            controls=relevant.controls,
+            filtered_tools=tuple(
+                name for name in eligible.tools if name not in offered_tools
+            ),
         )
         observe_action(
-            "action_offer", step=offer.step, policy_version=policy.version,
-            eligible_tools=eligible.tools, eligible_controls=eligible.controls,
-            tools=offer.tools, controls=offer.controls,
+            "action_offer",
+            step=offer.step,
+            policy_version=policy.version,
+            eligible_tools=eligible.tools,
+            eligible_controls=eligible.controls,
+            tools=offer.tools,
+            controls=offer.controls,
             intents=sorted(intents),
             broad_fallback=policy.soft_routing and not intents,
         )
@@ -518,7 +536,9 @@ def build_loop_nodes(
             AttemptKind.MODEL,
             f"flexible:agent:{count}",
             canonical_hash(payload),
-            lambda: model.decide(state["message"], transcript, offer.tools, feedback, ctx),
+            lambda: model.decide(
+                state["message"], transcript, offer.tools, feedback, ctx
+            ),
         )
         return runtime.bounded(
             state,
@@ -563,9 +583,11 @@ def build_loop_nodes(
         offer = runtime.offer(state)
         if decision.control_call:
             controls = allowed_controls(
-                project_current_tools(entries, ctx), ctx,
+                project_current_tools(entries, ctx),
+                ctx,
                 RepairFeedback.model_validate(state["repair_feedback"])
-                if state.get("repair_feedback") else None,
+                if state.get("repair_feedback")
+                else None,
             )
             if decision.control_call.name not in controls or (
                 offer and decision.control_call.name not in offer.controls
@@ -637,10 +659,13 @@ def build_loop_nodes(
                                 error = ToolError.PREREQUISITE_MISSING
                                 rejection_reason = "NOT_OFFERED"
                                 if (
-                                    policy.routing_recovery and routing_tool is None
+                                    policy.routing_recovery
+                                    and routing_tool is None
                                     and not state.get("routing_recovery_tool")
                                     and name in offer.filtered_tools
-                                    and required_read(name, state["message"], ctx, transcript)
+                                    and required_read(
+                                        name, state["message"], ctx, transcript
+                                    )
                                 ):
                                     routing_tool = name
                             elif policy.semantic_repair and (
@@ -682,13 +707,16 @@ def build_loop_nodes(
                     hints.append(f"Use {routing_tool.value} for the unresolved lookup.")
                     observe_action("routing_recovery", action=routing_tool)
                 if semantic_hints:
-                    observe_action("semantic_repair", rejected_calls=len(semantic_hints))
+                    observe_action(
+                        "semantic_repair", rejected_calls=len(semantic_hints)
+                    )
                 repair_update = runtime.repair(state, "INVALID_ACTION", hints)
                 if routing_tool:
                     repair_update["routing_recovery_tool"] = routing_tool.value
             return runtime.bounded(
                 state,
-                repair_update | {
+                repair_update
+                | {
                     "ledger": [entry.model_dump(mode="json") for entry in entries],
                     "tool_calls": state.get("tool_calls", 0) + len(calls),
                     "phase": ReActPhase.TOOL_PENDING.code,
@@ -733,6 +761,21 @@ def build_loop_nodes(
                     unresolved,
                     next_actions=[a for a in ActionKind if a != ActionKind.RESPOND],
                 )
+            if (
+                runtime.has_build_request(state, ctx)
+                and ctx.execution_allowed
+                and ctx.read_catalog_allowed
+                and not state.get("pending_proposal")
+                and not state.get("pending_draft")
+                and not ctx.completion_requirements
+                and (
+                    question := build_clarification(
+                        ctx.requirements, ctx.catalog, catalog_ready=ctx.catalog_ready
+                    )
+                )
+                is not None
+            ):
+                return wait_for_build_input(state, question, decision)
             try:
                 response = validate_response(
                     action,
@@ -762,18 +805,15 @@ def build_loop_nodes(
                         ["submit_result.results"],
                         next_actions=[ActionKind.FINAL_ANSWER],
                     )
-                if (
-                    not any(
-                        task.kind == "BUILD" for task in ctx.completion_requirements
+                if not any(
+                    task.kind == "BUILD" for task in ctx.completion_requirements
+                ) and any(
+                    entry.result
+                    and (
+                        is_negative_completed_result(entry.result)
+                        or is_unavailable_tool_result(entry.result)
                     )
-                    and any(
-                        entry.result
-                        and (
-                            is_negative_completed_result(entry.result)
-                            or is_unavailable_tool_result(entry.result)
-                        )
-                        for entry in transcript
-                    )
+                    for entry in transcript
                 ):
                     return repair_or_fallback(
                         state,
@@ -787,11 +827,14 @@ def build_loop_nodes(
                     and ctx.read_catalog_allowed
                     and not state.get("pending_proposal")
                     and not state.get("pending_draft")
-                    and any(task.kind == "BUILD" for task in ctx.completion_requirements)
+                    and any(
+                        task.kind == "BUILD" for task in ctx.completion_requirements
+                    )
                 ):
                     loaded = (
                         await runtime.load_catalog(state)
-                        if not ctx.catalog_ready and build_needs_catalog(ctx.requirements)
+                        if not ctx.catalog_ready
+                        and build_needs_catalog(ctx.requirements)
                         else {}
                     )
                     merged = state | loaded if loaded else state
@@ -860,8 +903,13 @@ def build_loop_nodes(
             return repair_or_fallback(
                 state,
                 "TASK_INCOMPLETE",
-                ["Resolve the requirements from the latest user message before submitting a build"],
-                next_actions=[ActionKind.PROPOSE_REQUIREMENTS, ActionKind.ASK_CLARIFICATION],
+                [
+                    "Resolve the requirements from the latest user message before submitting a build"
+                ],
+                next_actions=[
+                    ActionKind.PROPOSE_REQUIREMENTS,
+                    ActionKind.ASK_CLARIFICATION,
+                ],
             )
         unresolved = runtime.unresolved_tasks(state)
         if unresolved:
@@ -966,7 +1014,11 @@ def build_loop_nodes(
         action = decode_flexible_decision(state["decision"]).action
         assert isinstance(action, ProposeRequirementsAction)
         ctx = runtime.current(state)
-        if ctx.read_only_turn or not ctx.execution_allowed or not ctx.read_catalog_allowed:
+        if (
+            ctx.read_only_turn
+            or not ctx.execution_allowed
+            or not ctx.read_catalog_allowed
+        ):
             return repair_or_fallback(state, "INVALID_ACTION")
         loaded: FlexibleState = {}
         if draft_needs_catalog(action.draft):
@@ -1043,9 +1095,7 @@ def build_loop_nodes(
                     return runtime.bounded(
                         state,
                         loaded
-                        | repair_or_fallback(
-                            state, "INVALID_ACTION", repair_hints
-                        ),
+                        | repair_or_fallback(state, "INVALID_ACTION", repair_hints),
                     )
                 update.update(
                     {

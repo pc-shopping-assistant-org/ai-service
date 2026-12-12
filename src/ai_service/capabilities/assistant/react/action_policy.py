@@ -62,6 +62,8 @@ _BUILD = re.compile(
     r"^(?:build|rap|lap|dung|tao|len|assemble|configure)\b"
     r"(?:\s+(?:giup minh|giup toi|cho minh|cho toi|mot|bo|a|me))*"
     r"\s+(?:pc|may tinh|cau hinh|dan pc|setup|tron bo|dan may)\b"
+    r"|^(?:build|rap|lap|dung|len|assemble)\s+\d+(?:[.,]\d+)*"
+    r"\s*(?:trieu|tr|vnd|dong|usd|dollars?)\b"
     r"|^(?:doi|thay|nang cap|giam|tang|chuyen|replace|upgrade|change)\b"
     r".*\b(?:trong (?:bo|dan|cau hinh)|cau hinh|ngan sach|in (?:my|the) build)\b"
 )

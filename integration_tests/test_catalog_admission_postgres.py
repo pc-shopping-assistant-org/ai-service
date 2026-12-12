@@ -188,8 +188,9 @@ async def test_build_clarification_and_unit_consent_publish_without_hardware_io(
                 hello = await turn("Chào bạn", 0, expected_status="COMPLETED")
                 assert hello["flexible"]["task_outcomes"] == []
                 assert "Chào bạn!" in hello["flexible"]["answer"]
-            first = await turn("Build PC", revision, expected_status="COMPLETED")
-            assert "Ngân sách" in first["flexible"]["answer"]
+            first = await turn("Build PC", revision)
+            assert "BUDGET_REQUIRED" in first["flexible"]["missing_fields"]
+            assert "ngân sách" in first["flexible"]["answer"].lower()
             budget = await turn("30 triệu", revision + 1)
             assert budget["flexible"]["task_outcomes"][0]["kind"] == "BUILD"
             assert "dùng PC chủ yếu" in budget["flexible"]["answer"]
