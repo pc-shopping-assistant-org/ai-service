@@ -385,3 +385,6 @@ token estimates include the estimator label. Provider token usage and
 end-to-end graph latency are reported for scored cases with observations.
 Use the same set of completed cases when comparing TSR across arms with
 provider errors.
+
+See [the Gemini smoke experiment](action-policy-evaluation.md) for the
+five-case A–D results.
