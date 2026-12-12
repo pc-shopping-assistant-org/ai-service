@@ -12,7 +12,12 @@ from ai_service.application.activity import ActivitySink
 from ai_service.application.call_attempts import AttemptBoundary, AttemptKind
 from ai_service.capabilities.assistant.provenance import canonical_hash
 from ai_service.capabilities.assistant.public_contracts import AgentActivityStage
-from ai_service.capabilities.assistant.react.action_policy import ActionOffer
+from ai_service.capabilities.assistant.react.action_policy import (
+    ActionOffer,
+    RequestIntent,
+    relevant_offer,
+    turn_intents,
+)
 from ai_service.capabilities.assistant.react.actions import (
     ActionKind,
     AskClarificationAction,
@@ -442,6 +447,8 @@ def build_loop_nodes(
             if state.get("repair_feedback")
             else None
         )
+        policy = runtime.policy(state)
+        intents = turn_intents(state["message"], ctx, transcript) if policy.soft_routing else frozenset()
         # Proactively stop exposing tools once the tool call budget is exhausted, or
         # lock post-build synthesis to build inspection on pure-build turns so the
         # model grounds its prose on the rendered Build Card instead of shopping
@@ -462,7 +469,11 @@ def build_loop_nodes(
         )
         if state.get("tool_calls", 0) >= runtime.limits.max_tool_calls:
             exposed: tuple[ToolName, ...] = ()
-        elif has_completed_build and (not tasks_for_turn or build_only_tasks):
+        elif (
+            has_completed_build
+            and (not tasks_for_turn or build_only_tasks)
+            and not (intents - {RequestIntent.BUILD})
+        ):
             exposed = (
                 (ToolName.RESEARCH_PC_BUILD,)
                 if ToolName.RESEARCH_PC_BUILD in allowed_tools(ctx, transcript)
@@ -470,20 +481,24 @@ def build_loop_nodes(
             )
         else:
             exposed = allowed_tools(ctx, transcript)
-        offer = ActionOffer(
+        eligible = ActionOffer(
             step=count + 1, tools=exposed, controls=allowed_controls(transcript, ctx, feedback)
         )
+        offer = relevant_offer(eligible, intents)
         observe_action(
-            "action_offer", step=offer.step,
-            eligible_tools=offer.tools, eligible_controls=offer.controls,
+            "action_offer", step=offer.step, policy_version=policy.version,
+            eligible_tools=eligible.tools, eligible_controls=eligible.controls,
             tools=offer.tools, controls=offer.controls,
+            intents=sorted(intents),
+            broad_fallback=policy.soft_routing and not intents,
         )
         ctx.offered_controls = tuple(name.value for name in offer.controls)
         payload: dict[str, JsonValue] = {
             "message": state["message"],
             "transcript": [r.model_dump(mode="json") for r in transcript],
-            "allowed": list(exposed),
+            "allowed": list(offer.tools),
             "offer": offer.model_dump(mode="json"),
+            "policy": policy.model_dump(mode="json"),
             "feedback": feedback.model_dump(mode="json") if feedback else None,
             "context": runtime.context_digest_payload(ctx),
             "graph_version": FLEXIBLE_GRAPH_VERSION,
@@ -493,7 +508,7 @@ def build_loop_nodes(
             AttemptKind.MODEL,
             f"flexible:agent:{count}",
             canonical_hash(payload),
-            lambda: model.decide(state["message"], transcript, exposed, feedback, ctx),
+            lambda: model.decide(state["message"], transcript, offer.tools, feedback, ctx),
         )
         return runtime.bounded(
             state,
@@ -655,7 +670,8 @@ def build_loop_nodes(
             unresolved = runtime.unresolved_tasks(state)
             if unresolved and not continuing:
                 if (
-                    not ctx.read_only_turn
+                    not runtime.trusted.read_only_turn
+                    and not state.get("side_read")
                     and ctx.execution_allowed
                     and ctx.read_catalog_allowed
                     and not state.get("pending_proposal")

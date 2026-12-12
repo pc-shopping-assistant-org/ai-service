@@ -1,6 +1,7 @@
 from uuid import uuid4
 
 import pytest
+from langgraph.checkpoint.memory import InMemorySaver
 from test_flexible_graph import ReadModel
 from test_flexible_publication import base_snapshot
 from test_flexible_unit_continuation import pending_amount
@@ -118,3 +119,74 @@ async def test_known_tool_missing_from_offer_cannot_run_after_build(realistic_ca
     result = await graph.ainvoke({"message": message})
     assert catalog.calls == 0
     assert result["phase"] == "READY_TO_PUBLISH"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("Tìm tản AM5 dưới 1 triệu", {"search_catalog", "get_product_details"}),
+        ("So sánh RTX 4060 và RTX 4070", {"search_catalog", "get_product_details", "compare_products"}),
+        ("Tìm GPU rồi tra cứu driver mới nhất cho RTX 4070",
+         {"search_catalog", "get_product_details", "research_driver"}),
+        ("Tôi cần thêm thông tin", None),
+    ],
+)
+async def test_soft_routing_narrows_without_losing_multi_intent(message, expected):
+    from ai_service.capabilities.assistant.react.action_policy import ActionPolicyConfig
+
+    class Model:
+        async def decide(self, message, transcript, allowed, repair, context):
+            if expected is None:
+                assert len(allowed) >= 7
+            else:
+                assert set(allowed) == expected
+                assert "propose_requirements" not in context.offered_controls
+            return FlexibleDecision(action=RespondAction(text="Bạn có thể nói rõ hơn không?"))
+
+    ctx = context()
+    graph = build_flexible_graph(
+        Model(), ToolDispatcher(Catalog(), PCBuildApplicationService()), ctx, [], Budget(),
+        conversation_revision=0,
+        publication=FlexiblePublicationInput(
+            accepted=base_snapshot(ctx), task_message_id=uuid4(),
+            task_message=message, request_message=message,
+        ),
+        action_policy=ActionPolicyConfig(soft_routing=True),
+    )
+    await graph.ainvoke({"message": message})
+
+
+@pytest.mark.asyncio
+async def test_recovery_uses_the_policy_pinned_before_a_flag_change():
+    from ai_service.capabilities.assistant.react.action_policy import ActionPolicyConfig
+
+    ctx, saver = context(), InMemorySaver()
+    message = "Tìm GPU dưới 6 triệu"
+    binding = FlexiblePublicationInput(
+        accepted=base_snapshot(ctx), task_message_id=uuid4(),
+        task_message=message, request_message=message,
+    )
+    config = {"configurable": {"thread_id": str(ctx.conversation_id)}}
+    offers = []
+
+    class Model:
+        async def decide(self, message, transcript, allowed, repair, context):
+            offers.append(allowed)
+            if len(offers) == 1:
+                raise TimeoutError("interrupted after begin_turn")
+            return FlexibleDecision(action=RespondAction(text="Bạn muốn tìm hãng nào?"))
+
+    def graph(enabled):
+        return build_flexible_graph(
+            Model(), ToolDispatcher(Catalog(), PCBuildApplicationService()), ctx, [], Budget(),
+            conversation_revision=0, publication=binding, checkpointer=saver,
+            action_policy=ActionPolicyConfig(soft_routing=enabled),
+        )
+
+    with pytest.raises(TimeoutError):
+        await graph(True).ainvoke({"message": message}, config)
+    terminal = await graph(False).ainvoke(None, config)
+    assert offers[0] == offers[1] == ("search_catalog", "get_product_details")
+    assert terminal["action_policy"]["soft_routing"] is True
+    assert terminal["model_offer"]["tools"] == ["search_catalog", "get_product_details"]

@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     hardware_catalog_mapping: dict[str, JsonValue] | None = None
     web_research_sources: dict[str, JsonValue] | None = None
     otlp_endpoint: HttpUrl | None = None
+    action_soft_routing: bool = False
     log_level: LogLevel = LogLevel.INFO
     jwt_jwks_url: HttpUrl | None = None
     jwt_issuer: str = Field(default="http://identity-service", min_length=1)

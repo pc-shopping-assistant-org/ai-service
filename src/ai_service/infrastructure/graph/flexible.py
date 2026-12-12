@@ -12,6 +12,7 @@ from langgraph.graph.state import CompiledStateGraph
 
 from ai_service.application.activity import ActivitySink
 from ai_service.application.call_attempts import AttemptBoundary
+from ai_service.capabilities.assistant.react.action_policy import ActionPolicyConfig
 from ai_service.capabilities.assistant.react.contracts import (
     CompletionRequirement,
     ReactLimits,
@@ -67,6 +68,7 @@ def build_flexible_graph(
     task_amender: TaskAmender | None = None,
     catalog_loader: RequirementCatalog | None = None,
     activity_sink: ActivitySink | None = None,
+    action_policy: ActionPolicyConfig | None = None,
 ) -> CompiledStateGraph:
     trusted = ToolContext.model_validate(context.model_dump())
     if publication and publication.read_only_turn:
@@ -128,6 +130,7 @@ def build_flexible_graph(
         catalog_loader=catalog_loader,
         clarifier=clarifier,
         unit_clarifier=unit_clarifier,
+        action_policy=action_policy or ActionPolicyConfig(),
     )
     clarification = build_clarification_nodes(
         runtime,

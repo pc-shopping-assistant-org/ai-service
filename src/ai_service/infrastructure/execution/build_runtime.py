@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ai_service.application.activity import RunActivityBroker
 from ai_service.application.call_attempts import AttemptBoundary, ExecutionClaim
 from ai_service.application.use_cases.stateful_conversations import StatefulRunService
+from ai_service.capabilities.assistant.react.action_policy import ActionPolicyConfig
 from ai_service.capabilities.assistant.react.contracts import (
     CompletionRequirement,
     SavedBuildEvidence,
@@ -277,6 +278,7 @@ async def open_build_runtime(
                     client, settings.backend_api_url, attempts, mapping
                 ),
                 activity_sink=activity_broker.sink(claim.conversation_id, claim.run_id),
+                action_policy=ActionPolicyConfig(soft_routing=settings.action_soft_routing),
             ),
             accepted_versions={FLEXIBLE_GRAPH_VERSION},
         )

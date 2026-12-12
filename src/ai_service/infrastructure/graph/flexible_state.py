@@ -13,6 +13,7 @@ from ai_service.capabilities.assistant.limits import MAX_HARDWARE_CATALOG_ROWS
 from ai_service.capabilities.assistant.provenance import CatalogRowV1, canonical_hash
 from ai_service.capabilities.assistant.react.action_policy import (
     ActionOffer,
+    ActionPolicyConfig,
     is_read_request,
     requests_build,
     requests_build_from_saved_requirements,
@@ -103,6 +104,7 @@ class FlexibleState(TypedDict, total=False):
     ledger: list[dict[str, Any]]
     decision: dict[str, Any] | None
     model_offer: dict[str, Any] | None
+    action_policy: dict[str, Any]
     side_read: bool
     last_rejection_reason: str | None
     model_calls: int
@@ -141,6 +143,7 @@ class FlexibleRuntime:
         catalog_loader: RequirementCatalog | None,
         clarifier: ClarificationExtractor | None,
         unit_clarifier: UnitClarificationExtractor | None,
+        action_policy: ActionPolicyConfig,
     ) -> None:
         self.trusted = trusted
         self.tasks = tasks
@@ -152,6 +155,7 @@ class FlexibleRuntime:
         self.catalog_loader = catalog_loader
         self.clarifier = clarifier
         self.unit_clarifier = unit_clarifier
+        self.action_policy = action_policy
 
         self._cached_catalog: list[CatalogRowV1] | None = (
             list(trusted.catalog) if trusted.catalog_ready else None
@@ -353,6 +357,10 @@ class FlexibleRuntime:
             raise ValueError("REACT_ACTION_OFFER_STEP_MISMATCH")
         return offer
 
+    def policy(self, state: FlexibleState) -> ActionPolicyConfig:
+        # Runs created before policy fields existed resume with all optimization off.
+        return ActionPolicyConfig.model_validate(state.get("action_policy", {}))
+
     def records(self, state: FlexibleState) -> list[ToolRecord]:
         entries = [ToolRecord.model_validate(row) for row in state.get("ledger", [])]
         if len({(entry.origin_run_id, entry.call.call_id) for entry in entries}) != len(
@@ -521,6 +529,7 @@ class FlexibleRuntime:
             "repair_feedback": None,
             "decision": None,
             "model_offer": None,
+            "action_policy": self.action_policy.model_dump(mode="json"),
             "side_read": bool(
                 self.publication
                 and self.publication.dialogue_continuation
