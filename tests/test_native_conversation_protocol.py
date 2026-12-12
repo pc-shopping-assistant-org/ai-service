@@ -1037,7 +1037,7 @@ async def test_prepare_agent_short_circuits_infeasible_build_without_calling_mod
     service = PCBuildApplicationService()
     catalog = Catalog()
     msg_id = uuid4()
-    message = "Build PC 500k gaming"
+    message = "Build PC theo yêu cầu đã xác nhận"
 
     class FailIfCalledModel:
         async def decide(self, *args, **kwargs):

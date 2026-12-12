@@ -258,8 +258,9 @@ def build_flexible_graph(
 
     builder.add_conditional_edges(
         "begin_turn",
-        lambda s: s["phase"],
+        lambda s: "side_read" if s.get("side_read") else s["phase"],
         {
+            "side_read": "prepare_agent",
             ReActPhase.STARTED.code: start_agent,
             ReActPhase.WAITING_INPUT.code: terminal,
             ReActPhase.INTERPRET_REPLY.code: "interpret_reply",

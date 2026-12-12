@@ -12,6 +12,7 @@ from ai_service.application.activity import ActivitySink
 from ai_service.application.call_attempts import AttemptBoundary, AttemptKind
 from ai_service.capabilities.assistant.provenance import canonical_hash
 from ai_service.capabilities.assistant.public_contracts import AgentActivityStage
+from ai_service.capabilities.assistant.react.action_policy import ActionOffer
 from ai_service.capabilities.assistant.react.actions import (
     ActionKind,
     AskClarificationAction,
@@ -41,6 +42,7 @@ from ai_service.capabilities.assistant.react.contracts import (
     ToolRecord,
     ToolResult,
 )
+from ai_service.capabilities.assistant.react.control_actions import allowed_controls
 from ai_service.capabilities.assistant.react.dialogue import validate_response
 from ai_service.capabilities.assistant.react.outcomes import (
     AnswerValidationError,
@@ -75,6 +77,7 @@ from ai_service.capabilities.assistant.requirements.user_admission import (
     apply_user_receipt,
 )
 from ai_service.capabilities.pc_builder.schemas import UseCaseProfile
+from ai_service.infrastructure.action_observability import observe_action
 from ai_service.infrastructure.graph.flexible_state import (
     FLEXIBLE_GRAPH_VERSION,
     AsyncNode,
@@ -276,8 +279,9 @@ def build_loop_nodes(
         build_only_tasks = bool(tasks_for_turn) and all(
             task.kind == "BUILD" for task in tasks_for_turn
         )
+        may_build = runtime.may_start_build(state, ctx)
         can_clarify = (
-            not ctx.read_only_turn
+            runtime.has_build_request(state, ctx)
             and ctx.execution_allowed
             and ctx.read_catalog_allowed
             and not state.get("pending_proposal")
@@ -303,11 +307,12 @@ def build_loop_nodes(
             )
         )
         should_build = (
-            not ctx.read_only_turn
+            may_build
             and ctx.execution_allowed
             and ctx.read_catalog_allowed
             and not state.get("pending_proposal")
             and not state.get("pending_draft")
+            and not state.get("requirement_admission_pending")
             and build_needs_catalog(ctx.requirements)
             and (
                 any(task.kind == "BUILD" for task in tasks_for_turn)
@@ -409,6 +414,7 @@ def build_loop_nodes(
         ):
             search_outcome = latest_result.result.search_evidence.outcome
             update |= {
+                "model_offer": None,
                 "decision": FlexibleDecision(
                     action=FinalAnswerAction(
                         outcome=search_outcome,
@@ -464,10 +470,20 @@ def build_loop_nodes(
             )
         else:
             exposed = allowed_tools(ctx, transcript)
+        offer = ActionOffer(
+            step=count + 1, tools=exposed, controls=allowed_controls(transcript, ctx, feedback)
+        )
+        observe_action(
+            "action_offer", step=offer.step,
+            eligible_tools=offer.tools, eligible_controls=offer.controls,
+            tools=offer.tools, controls=offer.controls,
+        )
+        ctx.offered_controls = tuple(name.value for name in offer.controls)
         payload: dict[str, JsonValue] = {
             "message": state["message"],
             "transcript": [r.model_dump(mode="json") for r in transcript],
             "allowed": list(exposed),
+            "offer": offer.model_dump(mode="json"),
             "feedback": feedback.model_dump(mode="json") if feedback else None,
             "context": runtime.context_digest_payload(ctx),
             "graph_version": FLEXIBLE_GRAPH_VERSION,
@@ -483,6 +499,7 @@ def build_loop_nodes(
             state,
             {
                 "model_calls": count + 1,
+                "model_offer": offer.model_dump(mode="json"),
                 "decision": FlexibleDecision.model_validate(
                     decision.model_dump()
                 ).model_dump(mode="json")
@@ -518,6 +535,20 @@ def build_loop_nodes(
         action = decision.action
         ctx = runtime.current(state)
         entries = runtime.records(state)
+        offer = runtime.offer(state)
+        if decision.control_call:
+            controls = allowed_controls(
+                project_current_tools(entries, ctx), ctx,
+                RepairFeedback.model_validate(state["repair_feedback"])
+                if state.get("repair_feedback") else None,
+            )
+            if decision.control_call.name not in controls or (
+                offer and decision.control_call.name not in offer.controls
+            ):
+                observe_action("action_rejected", reason="CONTROL_NOT_ELIGIBLE")
+                return repair_or_fallback(state, "INVALID_ACTION")
+        if isinstance(action, ProposeRequirementsAction) and ctx.read_only_turn:
+            return repair_or_fallback(state, "INVALID_ACTION")
         if decision.control_call and decision.control_call.call_id in {
             entry.call.call_id for entry in entries
         } | {entry.call.call_id for entry in ctx.control_history}:
@@ -547,16 +578,6 @@ def build_loop_nodes(
                         next_actions=[ActionKind.FINAL_ANSWER, ActionKind.RESPOND],
                     )
                 raise ValueError("REACT_TOOL_LIMIT")
-            loaded: FlexibleState = {}
-            if (
-                not ctx.catalog_ready
-                and runtime.catalog_loader is not None
-                and any(call.name == ToolName.BUILD_PC for call in calls)
-            ):
-                loaded = await runtime.load_catalog(state)
-                if loaded:
-                    state = state | loaded
-                    ctx = runtime.current(state)
             used = {
                 entry.call.call_id
                 for entry in entries
@@ -577,6 +598,9 @@ def build_loop_nodes(
                 else:
                     if name not in current_allowed:
                         error = ToolError.PREREQUISITE_MISSING
+                    elif offer and name not in offer.tools:
+                        error = ToolError.PREREQUISITE_MISSING
+                        observe_action("action_rejected", reason="NOT_OFFERED", action=name)
                     else:
                         try:
                             TOOL_SCHEMAS[name].model_validate(call.arguments)
@@ -594,6 +618,8 @@ def build_loop_nodes(
                     if error
                     else None
                 )
+                if error is not None:
+                    observe_action("action_rejected", reason=error)
                 entries.append(
                     ToolRecord(
                         call=call,
@@ -604,8 +630,7 @@ def build_loop_nodes(
                 )
             return runtime.bounded(
                 state,
-                loaded
-                | {
+                {
                     "ledger": [entry.model_dump(mode="json") for entry in entries],
                     "tool_calls": state.get("tool_calls", 0) + len(calls),
                     "repair_feedback": None,
@@ -656,7 +681,7 @@ def build_loop_nodes(
                     ctx,
                     ctx.completion_requirements,
                     entries,
-                    continuing_pending=continuing,
+                    continuing_pending=continuing and not state.get("side_read"),
                 )
             except ValueError:
                 transcript = project_current_tools(entries, ctx)
@@ -699,7 +724,7 @@ def build_loop_nodes(
                         next_actions=[ActionKind.FINAL_ANSWER],
                     )
                 if (
-                    not ctx.read_only_turn
+                    runtime.has_build_request(state, ctx)
                     and ctx.execution_allowed
                     and ctx.read_catalog_allowed
                     and not state.get("pending_proposal")
@@ -733,7 +758,8 @@ def build_loop_nodes(
             )
         if isinstance(action, AskClarificationAction):
             if (
-                ctx.read_only_turn
+                runtime.trusted.read_only_turn
+                or state.get("side_read")
                 or not ctx.execution_allowed
                 or not ctx.read_catalog_allowed
                 or state.get("pending_proposal")
@@ -750,7 +776,9 @@ def build_loop_nodes(
                     ),
                     decision,
                 )
-            if not any(task.kind == "BUILD" for task in ctx.completion_requirements):
+            if not runtime.has_build_request(state, ctx) or not any(
+                task.kind == "BUILD" for task in ctx.completion_requirements
+            ):
                 return repair_or_fallback(state, "INVALID_ACTION")
             loaded = (
                 await runtime.load_catalog(state)
@@ -879,6 +907,9 @@ def build_loop_nodes(
     async def resolve(state: FlexibleState) -> FlexibleState:
         action = decode_flexible_decision(state["decision"]).action
         assert isinstance(action, ProposeRequirementsAction)
+        ctx = runtime.current(state)
+        if ctx.read_only_turn or not ctx.execution_allowed or not ctx.read_catalog_allowed:
+            return repair_or_fallback(state, "INVALID_ACTION")
         loaded: FlexibleState = {}
         if draft_needs_catalog(action.draft):
             loaded = await runtime.load_catalog(state)

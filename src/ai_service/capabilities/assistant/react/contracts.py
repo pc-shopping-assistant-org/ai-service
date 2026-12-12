@@ -710,6 +710,10 @@ class ToolContext(Contract):
         max_length=100,
         exclude_if=lambda value: not value,
     )
+    # Ephemeral provider projection of the checkpointed offer.
+    offered_controls: tuple[str, ...] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def saved_snapshot_scope(self) -> "ToolContext":

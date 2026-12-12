@@ -32,6 +32,7 @@ from ai_service.capabilities.pc_builder.application.service import (
     PCBuildApplicationService,
 )
 
+from .action_policy import is_read_request
 from .actions import AskClarificationAction, RespondAction, decode_flexible_decision
 from .contracts import (
     CompletionRequirement,
@@ -229,12 +230,26 @@ class FlexiblePublicationInput(Contract):
         if values.get("message") != self.request_message:
             raise ValueError("Graph request differs from the stored request")
         pending = self.accepted.flexible
-        if self.read_only_turn:
+        side_read = values.get("side_read", False)
+        if side_read and not (
+            self.dialogue_continuation and is_read_request(self.request_message)
+        ):
+            raise ValueError("Side read must be bound to the stored read request")
+        if side_read and values.get("response") is not None:
+            return self.prepare_response(values, context, [], conversation_revision)
+        if self.read_only_turn or side_read:
             if (
                 values.get("user_receipts")
                 or context.requirements != self.accepted.requirement_state
             ):
                 raise ValueError("Product reads cannot mutate accepted requirements")
+            if side_read:
+                context = context.model_copy(update={"read_only_turn": True})
+                records = [ToolRecord.model_validate(row) for row in values.get("ledger", [])]
+                tasks = evidence_requirements(values.get("decision"), records, context)
+                if any(task.kind == "BUILD" for task in tasks):
+                    raise ValueError("A side read cannot publish a build")
+                values = dict(values) | {"pending_proposal": None, "pending_draft": None}
             prepared_read = prepare_answer_publication(
                 values, self.accepted, context, tasks, service
             )
@@ -725,7 +740,7 @@ class FlexiblePublicationInput(Contract):
             context,
             tasks,
             [ToolRecord.model_validate(row) for row in values.get("ledger", [])],
-            continuing_pending=continuing,
+            continuing_pending=continuing and not values.get("side_read"),
         )
         if response != ConversationResponse.model_validate(values["response"]):
             raise ValueError("Response differs from revalidated candidate")

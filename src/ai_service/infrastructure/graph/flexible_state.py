@@ -11,6 +11,12 @@ logger = logging.getLogger(__name__)
 
 from ai_service.capabilities.assistant.limits import MAX_HARDWARE_CATALOG_ROWS
 from ai_service.capabilities.assistant.provenance import CatalogRowV1, canonical_hash
+from ai_service.capabilities.assistant.react.action_policy import (
+    ActionOffer,
+    is_read_request,
+    requests_build,
+    requests_build_from_saved_requirements,
+)
 from ai_service.capabilities.assistant.react.actions import (
     ActionKind,
     FlexibleDecision,
@@ -96,6 +102,8 @@ class FlexibleState(TypedDict, total=False):
     unit_reply: dict[str, Any] | None
     ledger: list[dict[str, Any]]
     decision: dict[str, Any] | None
+    model_offer: dict[str, Any] | None
+    side_read: bool
     last_rejection_reason: str | None
     model_calls: int
     tool_calls: int
@@ -182,6 +190,10 @@ class FlexibleRuntime:
         return payload
 
     def registered_tasks(self, state: FlexibleState) -> list[CompletionRequirement]:
+        if state.get("side_read"):
+            return evidence_requirements(
+                state.get("decision"), self.records(state), self.base_context(state)
+            )
         if self.registering:
             if (state.get("task_draft") or {}).get("tasks"):
                 return (
@@ -203,7 +215,7 @@ class FlexibleRuntime:
         return self.tasks
 
     def unresolved_tasks(self, state: FlexibleState) -> list[str]:
-        if self.registering and state.get("task_resolution"):
+        if not state.get("side_read") and self.registering and state.get("task_resolution"):
             return sorted(
                 {
                     item.reason
@@ -255,6 +267,9 @@ class FlexibleRuntime:
 
     def current(self, state: FlexibleState) -> ToolContext:
         value = self.base_context(state)
+        value.read_only_turn |= state.get("side_read", False) or is_read_request(
+            state.get("message", "")
+        )
         value.requirements = CanonicalRequirementState.model_validate(
             state.get("working_requirements", self.trusted.requirements.model_dump())
         )
@@ -298,6 +313,45 @@ class FlexibleRuntime:
         ):
             raise ValueError("ToolContext field bounds exceeded")
         return value
+
+    def has_build_request(self, state: FlexibleState, context: ToolContext) -> bool:
+        if context.read_only_turn:
+            return False
+        if requests_build(state["message"]):
+            return True
+        # Fixed tasks come from the application or an accepted continuation.
+        # registered_tasks() may derive BUILD from a tool result or a model action.
+        fixed_build = any(task.kind == "BUILD" for task in self.tasks)
+        if self.publication is None:
+            return fixed_build
+        continued = any(
+            (self.publication.confirmation, self.publication.reference_reply,
+             self.publication.unit_reply, self.publication.task_reply)
+        ) or bool(state.get("user_receipts") or state.get("free_resolution_reply"))
+        if self.publication.dialogue_continuation or continued:
+            return continued and (
+                fixed_build or requests_build(self.publication.task_message)
+            )
+        return fixed_build
+
+    def may_start_build(self, state: FlexibleState, context: ToolContext) -> bool:
+        if not self.has_build_request(state, context):
+            return False
+        return (
+            any(task.kind == "BUILD" for task in self.tasks)
+            or bool(state.get("user_receipts"))
+            or bool(self.publication and self.publication.confirmation)
+            or context.requirements != self.trusted.requirements
+            or requests_build_from_saved_requirements(state["message"])
+        )
+
+    def offer(self, state: FlexibleState) -> ActionOffer | None:
+        if (raw := state.get("model_offer")) is None:
+            return None
+        offer = ActionOffer.model_validate(raw)
+        if offer.step != state.get("model_calls", 0):
+            raise ValueError("REACT_ACTION_OFFER_STEP_MISMATCH")
+        return offer
 
     def records(self, state: FlexibleState) -> list[ToolRecord]:
         entries = [ToolRecord.model_validate(row) for row in state.get("ledger", [])]
@@ -466,6 +520,12 @@ class FlexibleRuntime:
             "repairs": 0,
             "repair_feedback": None,
             "decision": None,
+            "model_offer": None,
+            "side_read": bool(
+                self.publication
+                and self.publication.dialogue_continuation
+                and is_read_request(state["message"])
+            ),
             "answer": {},
             "response": None,
             "control_history": [],
@@ -503,6 +563,8 @@ class FlexibleRuntime:
                     "phase": ReActPhase.READY_TO_PUBLISH.code,
                 }
             )
+            return self.bounded(state, update)
+        if update["side_read"]:
             return self.bounded(state, update)
         if (
             state.get("pending_draft")

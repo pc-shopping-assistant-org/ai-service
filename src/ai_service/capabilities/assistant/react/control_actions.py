@@ -126,6 +126,8 @@ def allowed_controls(
             for name in controls
             if CONTROL_ACTIONS[name] in repair.allowed_next_actions
         ]
+    if context is not None and context.offered_controls is not None:
+        controls = [name for name in controls if name in context.offered_controls]
     return tuple(controls)
 
 

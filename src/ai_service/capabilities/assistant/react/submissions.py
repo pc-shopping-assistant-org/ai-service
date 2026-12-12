@@ -78,7 +78,9 @@ def evidence_requirements(
     a later plain response cannot bypass its result-completion check.
     """
     started_build = any(
-        row.call.name == ToolName.BUILD_PC and row.origin_run_id == context.run_id
+        row.call.name == ToolName.BUILD_PC
+        and row.origin_run_id == context.run_id
+        and (row.result is None or row.result.status != "REJECTED")
         for row in records
     )
     build_task = CompletionRequirement(
