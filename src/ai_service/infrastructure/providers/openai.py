@@ -24,6 +24,7 @@ class OpenAIModelProvider(ModelProvider):
         api_key_optional: bool = False,
         timeout: float | None = None,
         max_output_tokens: int | None = None,
+        context_window: int | None = None,
         thinking_strategy: ThinkingStrategy = ThinkingStrategy.NONE,
         thinking_mode: ThinkingMode | None = None,
     ) -> None:
@@ -45,6 +46,7 @@ class OpenAIModelProvider(ModelProvider):
             self._api_key = api_key
             self._timeout = timeout if timeout is not None else 120.0
             self._max_output_tokens = max_output_tokens
+        self._context_window = context_window
         self._api_key_optional = api_key_optional
         self._thinking_strategy = thinking_strategy
         self._thinking_mode = thinking_mode
@@ -64,6 +66,7 @@ class OpenAIModelProvider(ModelProvider):
             api_key_optional=entry.api_key_optional,
             timeout=entry.timeout_seconds,
             max_output_tokens=entry.max_output_tokens,
+            context_window=entry.context_window,
             thinking_strategy=entry.thinking.strategy,
             thinking_mode=thinking_mode,
         )
@@ -71,6 +74,14 @@ class OpenAIModelProvider(ModelProvider):
     @property
     def name(self) -> str:
         return "openai"
+
+    @property
+    def model_name(self) -> str:
+        return self._model_name
+
+    @property
+    def context_window(self) -> int | None:
+        return self._context_window
 
     def create_model(self) -> object:
         if self._closed:
@@ -90,6 +101,7 @@ class OpenAIModelProvider(ModelProvider):
             "api_key": effective_key,
             "timeout": self._timeout,
             "max_retries": 0,
+            "stream_usage": True,
         }
         if self._base_url:
             kwargs["base_url"] = self._base_url

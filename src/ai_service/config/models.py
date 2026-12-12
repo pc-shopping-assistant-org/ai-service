@@ -101,6 +101,7 @@ class ModelDefinition(BaseModel):
     api_key_env: str | None = Field(default=None, max_length=120)
     api_key_optional: bool = False
     max_output_tokens: int = Field(default=4096, ge=1)
+    context_window: int | None = Field(default=None, ge=1)
     timeout_seconds: float = Field(default=120.0, gt=0)
     thinking: ThinkingConfig = Field(default_factory=ThinkingConfig)
 
@@ -136,6 +137,7 @@ class ResolvedModelEntry(BaseModel):
     api_key: SecretStr | None = None
     api_key_optional: bool = False
     max_output_tokens: int = Field(default=4096, ge=1)
+    context_window: int | None = Field(default=None, ge=1)
     timeout_seconds: float = Field(default=120.0, gt=0)
     thinking: ThinkingConfig = Field(default_factory=ThinkingConfig)
 
@@ -239,6 +241,7 @@ def _resolve_entry(
         api_key=SecretStr(api_key_raw) if api_key_raw else None,
         api_key_optional=definition.api_key_optional,
         max_output_tokens=definition.max_output_tokens,
+        context_window=definition.context_window,
         timeout_seconds=definition.timeout_seconds,
         thinking=definition.thinking,
     )

@@ -43,6 +43,11 @@ from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapProp
 
 from ai_service.application.call_attempts import ExecutionClaim
 from ai_service.config.settings import Settings
+from ai_service.infrastructure.llm_observability import (
+    LLMMetrics,
+    llm_metrics_scope,
+    run_token_scope,
+)
 
 SERVICE_NAME = "ai-service"
 EXPORT_TIMEOUT_SECONDS = 5
@@ -63,6 +68,24 @@ LOG_FIELDS = (
     "error_chain",
     "retry_reason",
     "delay_s",
+    "provider",
+    "model",
+    "operation",
+    "is_repair",
+    "input_tokens",
+    "output_tokens",
+    "total_tokens",
+    "usage_status",
+    "context_window",
+    "context_utilization",
+    "context_overflow",
+    "peak_input_tokens",
+    "repair_tokens",
+    "repair_calls",
+    "calls_missing_usage",
+    "model_calls",
+    "estimated_input_tokens",
+    "token_estimator",
 )
 _PROPAGATOR = TraceContextTextMapPropagator()
 logger = logging.getLogger(__name__)
@@ -298,8 +321,11 @@ def execution_trace(claim: ExecutionClaim) -> Iterator[StepObservation]:
         }
     )
     try:
-        with step("run.execute", root=True) as observation:
-            yield observation
+        with step("run.execute", root=True) as observation, run_token_scope() as usage:
+            try:
+                yield observation
+            finally:
+                usage.finalize(observation.span)
     finally:
         _run.reset(token)
 
@@ -332,6 +358,18 @@ def telemetry_scope(tracer: Tracer) -> Iterator[None]:
         yield
     finally:
         _tracer.reset(token)
+
+
+@contextmanager
+def metrics_scope(meter: Meter) -> Iterator[None]:
+    step_metrics = _StepMetrics.from_meter(meter)
+    llm_metrics = LLMMetrics.from_meter(meter)
+    step_token = _metrics.set(step_metrics)
+    try:
+        with llm_metrics_scope(llm_metrics):
+            yield
+    finally:
+        _metrics.reset(step_token)
 
 
 @contextmanager
@@ -377,7 +415,9 @@ def open_telemetry(settings: Settings) -> Iterator[None]:
     metrics_provider = MeterProvider(
         resource=resource, metric_readers=metric_readers, shutdown_on_exit=False
     )
-    step_metrics = _StepMetrics.from_meter(metrics_provider.get_meter(__name__))
+    meter = metrics_provider.get_meter(__name__)
+    step_metrics = _StepMetrics.from_meter(meter)
+    llm_metrics = LLMMetrics.from_meter(meter)
     application_logger = logging.getLogger("ai_service")
     previous = application_logger.level, application_logger.propagate
     application_logger.setLevel(settings.log_level)
@@ -387,7 +427,7 @@ def open_telemetry(settings: Settings) -> Iterator[None]:
         application_logger.addHandler(handler)
     metrics_token = _metrics.set(step_metrics)
     try:
-        with telemetry_scope(traces.get_tracer(__name__)):
+        with llm_metrics_scope(llm_metrics), telemetry_scope(traces.get_tracer(__name__)):
             yield
     finally:
         _metrics.reset(metrics_token)

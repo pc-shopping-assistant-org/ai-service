@@ -776,8 +776,8 @@ class BenchmarkNativeChatModel:
         return await self._invoke(messages, self.tools, self.options)
 
     def with_structured_output(
-        self, schema: type[BaseModel], *, method: str
-    ) -> RunnableLambda[list[tuple[str, str]], BaseModel]:
+        self, schema: type[BaseModel], *, method: str, include_raw: bool = False
+    ) -> RunnableLambda[list[tuple[str, str]], Any]:
         if method == "function_calling":
             function = convert_to_openai_tool(schema)["function"]
             tools = [function]
@@ -796,7 +796,7 @@ class BenchmarkNativeChatModel:
         else:
             raise ValueError(f"Unsupported structured output method: {method}")
 
-        async def generate(messages: list[tuple[str, str]]) -> BaseModel:
+        async def generate(messages: list[tuple[str, str]]) -> Any:
             response = await self._invoke(
                 convert_to_messages(messages),
                 tools,
@@ -811,14 +811,18 @@ class BenchmarkNativeChatModel:
                         or response.tool_calls[0]["name"] != options["tool_choice"]
                     ):
                         raise ValueError("Expected one call to the structured output function")
-                    return schema.model_validate(response.tool_calls[0]["args"])
-                if (
-                    response.tool_calls
-                    or response.invalid_tool_calls
-                    or not isinstance(response.content, str)
-                ):
-                    raise ValueError("Expected a structured JSON response")
-                return schema.model_validate_json(response.content)
+                    parsed = schema.model_validate(response.tool_calls[0]["args"])
+                else:
+                    if (
+                        response.tool_calls
+                        or response.invalid_tool_calls
+                        or not isinstance(response.content, str)
+                    ):
+                        raise ValueError("Expected a structured JSON response")
+                    parsed = schema.model_validate_json(response.content)
+                if include_raw:
+                    return {"raw": response, "parsed": parsed, "parsing_error": None}
+                return parsed
             except ValueError:
                 self.events[-1].update(
                     valid=False, format_error="Invalid structured output"
@@ -952,20 +956,34 @@ class BenchmarkNativeChatModel:
         }
         if structured_output:
             event["structured_output"] = structured_output
+        if not usage:
+            event["usage_missing"] = True
         self.events.append(event)
-        input_tokens = usage.get("prompt_tokens", usage.get("input_tokens", 0))
-        output_tokens = usage.get("completion_tokens", usage.get("output_tokens", 0))
+        raw_input = usage.get("prompt_tokens", usage.get("input_tokens"))
+        raw_output = usage.get("completion_tokens", usage.get("output_tokens"))
+        raw_total = usage.get("total_tokens")
+        usage_metadata: dict[str, int] | None = None
+        if raw_input is not None and raw_output is not None:
+            usage_metadata = {
+                "input_tokens": raw_input,
+                "output_tokens": raw_output,
+                "total_tokens": (
+                    raw_total if raw_total is not None else raw_input + raw_output
+                ),
+            }
+        response_metadata: dict[str, Any] = {
+            "finish_reason": choice.get("finish_reason"),
+            "model_name": data.get("model") or self.model_name,
+        }
+        if usage:
+            response_metadata["token_usage"] = usage
         return AIMessage(
             content=wire.get("content") or "",
             tool_calls=valid_calls,
             invalid_tool_calls=invalid_calls,
             additional_kwargs={GEMINI_SIGNATURES_KEY: signatures} if signatures else {},
-            usage_metadata={
-                "input_tokens": input_tokens,
-                "output_tokens": output_tokens,
-                "total_tokens": usage.get("total_tokens", input_tokens + output_tokens),
-            },
-            response_metadata={"finish_reason": choice.get("finish_reason")},
+            **({"usage_metadata": usage_metadata} if usage_metadata is not None else {}),
+            response_metadata=response_metadata,
         )
 
     async def aclose(self) -> None:
@@ -975,6 +993,7 @@ class BenchmarkNativeChatModel:
 class BenchmarkProductionProvider:
     def __init__(self, adapter: OpenAICompatibleAdapter) -> None:
         self.name = "gemini" if "gemini" in adapter.model_name.casefold() else "qwen"
+        self.model_name = adapter.model_name
         self.model = BenchmarkNativeChatModel(
             model_name=adapter.model_name,
             base_url=adapter.base_url,

@@ -16,7 +16,11 @@ from ai_service.capabilities.assistant.source_quotes import (
 )
 from ai_service.config.enums import AIProvider, ThinkingMode, ThinkingStrategy
 from ai_service.config.models import ResolvedModelEntry
-from ai_service.config.qwen import QWEN_MODEL_ID, QWEN_REQUEST_TIMEOUT_SECONDS
+from ai_service.config.qwen import (
+    QWEN_MAX_CONTEXT,
+    QWEN_MODEL_ID,
+    QWEN_REQUEST_TIMEOUT_SECONDS,
+)
 from ai_service.config.settings import Settings
 from ai_service.infrastructure.providers.qwen_protocol import prepare_qwen_request
 
@@ -68,6 +72,48 @@ class QwenChatClient:
             await self.http.aclose()
 
 
+def _usage_metadata_from_qwen(raw_usage: Any) -> dict[str, int] | None:
+    """Normalize provider-reported OpenAI/vLLM usage without fabricating zeros."""
+    if not isinstance(raw_usage, dict):
+        return None
+    prompt_raw = raw_usage.get("prompt_tokens", raw_usage.get("input_tokens"))
+    completion_raw = raw_usage.get(
+        "completion_tokens", raw_usage.get("output_tokens")
+    )
+    total_raw = raw_usage.get("total_tokens")
+    input_tokens = (
+        int(prompt_raw)
+        if isinstance(prompt_raw, int) and not isinstance(prompt_raw, bool) and prompt_raw >= 0
+        else None
+    )
+    output_tokens = (
+        int(completion_raw)
+        if isinstance(completion_raw, int)
+        and not isinstance(completion_raw, bool)
+        and completion_raw >= 0
+        else None
+    )
+    total_tokens = (
+        int(total_raw)
+        if isinstance(total_raw, int) and not isinstance(total_raw, bool) and total_raw >= 0
+        else (
+            input_tokens + output_tokens
+            if input_tokens is not None and output_tokens is not None
+            else None
+        )
+    )
+    if input_tokens is None and output_tokens is None and total_tokens is None:
+        return None
+    metadata: dict[str, int] = {}
+    if input_tokens is not None:
+        metadata["input_tokens"] = input_tokens
+    if output_tokens is not None:
+        metadata["output_tokens"] = output_tokens
+    if total_tokens is not None:
+        metadata["total_tokens"] = total_tokens
+    return metadata
+
+
 class QwenChatModel:
     """Implements the two model-call protocols used by existing native adapters."""
 
@@ -79,11 +125,13 @@ class QwenChatModel:
         *,
         tools: list[dict[str, Any]] | None = None,
         schema: type[BaseModel] | None = None,
+        include_raw: bool = False,
         parallel_tool_calls: bool = False,
         enable_thinking: bool = False,
     ):
         self.client, self.model_name, self.max_tokens = client, model_name, max_tokens
         self.tools, self.schema = tools, schema
+        self.include_raw = include_raw
         self.parallel_tool_calls = parallel_tool_calls
         self.enable_thinking = enable_thinking
 
@@ -110,6 +158,7 @@ class QwenChatModel:
             model,
             self.max_tokens,
             schema=schema,
+            include_raw=bool(kwargs.get("include_raw", False)),
             enable_thinking=False,
         )
 
@@ -139,16 +188,46 @@ class QwenChatModel:
             decoding={"max_tokens": self.max_tokens, "temperature": 0},
             enable_thinking=self.enable_thinking,
         )
-        message = result["choices"][0]["message"]
+        message = dict(result["choices"][0]["message"])
         message["content"] = message.get("content") or ""
+        usage_metadata = _usage_metadata_from_qwen(result.get("usage"))
+        response_metadata: dict[str, Any] = {
+            "model_name": result.get("model") or self.model_name,
+            "finish_reason": result["choices"][0].get("finish_reason"),
+        }
+        if isinstance(result.get("usage"), dict):
+            response_metadata["token_usage"] = result["usage"]
         if self.schema is not None:
             if message.get("tool_calls"):
                 raise ValueError("QWEN_STRUCTURED_RESPONSE_CALLED_TOOL")
-            return self.schema.model_validate_json(message["content"])
+            parsed = self.schema.model_validate_json(message["content"])
+            if self.include_raw:
+                raw_ai = AIMessage(
+                    content=message["content"],
+                    response_metadata=response_metadata,
+                    **(
+                        {"usage_metadata": usage_metadata}
+                        if usage_metadata is not None
+                        and "input_tokens" in usage_metadata
+                        and "output_tokens" in usage_metadata
+                        and "total_tokens" in usage_metadata
+                        else {}
+                    ),
+                )
+                return {"raw": raw_ai, "parsed": parsed, "parsing_error": None}
+            return parsed
         converted = convert_to_messages([message])[0]
         if not isinstance(converted, AIMessage):
             raise TypeError("QWEN_ASSISTANT_RESPONSE_REQUIRED")
-        return converted
+        update: dict[str, Any] = {"response_metadata": response_metadata}
+        if (
+            usage_metadata is not None
+            and "input_tokens" in usage_metadata
+            and "output_tokens" in usage_metadata
+            and "total_tokens" in usage_metadata
+        ):
+            update["usage_metadata"] = usage_metadata
+        return converted.model_copy(update=update)
 
 
 class QwenModelProvider:
@@ -163,6 +242,7 @@ class QwenModelProvider:
         model_name: str | None = None,
         api_key: str | None = None,
         max_tokens: int | None = None,
+        context_window: int | None = None,
         timeout: float | None = None,
         enable_thinking: bool = False,
     ):
@@ -192,10 +272,21 @@ class QwenModelProvider:
             self._api_key = api_key
             self._max_tokens = max_tokens if max_tokens is not None else 2048
             self._timeout = timeout if timeout is not None else QWEN_REQUEST_TIMEOUT_SECONDS
+        self._context_window = (
+            context_window if context_window is not None else QWEN_MAX_CONTEXT
+        )
         self._enable_thinking = enable_thinking
         self._client = client
         self._model: QwenChatModel | None = None
         self._closed = False
+
+    @property
+    def model_name(self) -> str:
+        return self._model_name
+
+    @property
+    def context_window(self) -> int | None:
+        return self._context_window
 
     @classmethod
     def from_entry(
@@ -213,6 +304,7 @@ class QwenModelProvider:
             model_name=entry.model_name,
             api_key=entry.api_key.get_secret_value() if entry.api_key else None,
             max_tokens=entry.max_output_tokens,
+            context_window=entry.context_window,
             timeout=entry.timeout_seconds,
             enable_thinking=enable_thinking,
         )

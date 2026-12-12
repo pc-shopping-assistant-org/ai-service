@@ -60,6 +60,12 @@ from ai_service.capabilities.assistant.react.submissions import (
 from ai_service.capabilities.assistant.source_quotes import (
     project_requirement_draft,
 )
+from ai_service.infrastructure.llm_observability import (
+    LLMCallContext,
+    LLMOperation,
+    provider_model_metadata,
+    record_context_overflow,
+)
 from ai_service.infrastructure.providers.failures import invoke_provider
 from ai_service.infrastructure.providers.model_stream import (
     BoundModel,
@@ -72,6 +78,10 @@ from ai_service.infrastructure.providers.tool_projection import (
     project_build_result,
 )
 from ai_service.infrastructure.providers.tool_schema import model_tool_schema
+from ai_service.infrastructure.token_breakdown import (
+    TokenBreakdown,
+    estimate_react_breakdown,
+)
 
 GEMINI_SIGNATURES_KEY = "__gemini_function_call_thought_signatures__"
 REACT_PROTOCOL_VERSION = "compact-native-tools-v7"
@@ -242,7 +252,7 @@ def _tool_description(name: ToolName) -> str:
     return f"Execute {name.value} using validated arguments."
 
 
-def build_react_request(
+def _build_react_request_internal(
     message: str,
     transcript: list[ToolRecord],
     allowed: tuple[ToolName, ...],
@@ -251,7 +261,9 @@ def build_react_request(
     *,
     provider_name: str = "openai",
     limits: ReactLimits | None = None,
-) -> tuple[list[BaseMessage], list[dict[str, Any]]]:
+    model_name: str | None = None,
+    include_breakdown: bool = False,
+) -> tuple[list[BaseMessage], list[dict[str, Any]], TokenBreakdown | None]:
     """Shared serving/training projection; no internal decision union in the prompt."""
     limits = limits or ReactLimits()
     records = [ToolRecord.model_validate(item.model_dump()) for item in transcript]
@@ -279,8 +291,13 @@ def build_react_request(
             }
         )
     instruction = REACT_SYSTEM_PROMPT
+    system_prompt_only = REACT_SYSTEM_PROMPT
+    repair_feedback_text = ""
     if repair:
-        instruction += " Application validation feedback: " + repair.model_dump_json()
+        repair_feedback_text = (
+            " Application validation feedback: " + repair.model_dump_json()
+        )
+        instruction += repair_feedback_text
     controls: list[ControlRecord] = []
     latest_build = next(
         (
@@ -291,50 +308,63 @@ def build_react_request(
         ),
         None,
     )
+    req_state_sections: dict[str, Any] = {}
+    history_sections: dict[str, Any] = {}
     if context is not None:
         context = ToolContext.model_validate(context.model_dump())
         controls = context.control_history
         context_payload: dict[str, Any] = {
             "requirements": context.requirements.model_dump(mode="json"),
         }
+        req_state_sections["requirements"] = context_payload["requirements"]
         if context.pending is not None:
             context_payload["pending"] = context.pending.model_dump(mode="json")
+            req_state_sections["pending"] = context_payload["pending"]
             if context.pending.missing_fields and not context.read_only_turn:
-                instruction += (
+                pending_instr = (
                     " If the latest user message supplies or changes a requirement for the pending build, "
                     "call propose_requirements before replying. A short budget or workload answer "
                     "to the pending question counts as user input. Copy a short reply verbatim into quote. "
                     "Side questions can be answered "
                     "while preserving the pending build."
                 )
+                instruction += pending_instr
+                system_prompt_only += pending_instr
         if context.memories:
             context_payload["memories"] = [
                 item.model_dump(mode="json") for item in context.memories
             ]
+            req_state_sections["memories"] = context_payload["memories"]
         if context.history:
             context_payload["history"] = [
                 turn.model_dump(mode="json") for turn in context.history
             ]
+            history_sections["history"] = context_payload["history"]
         if (
             context.pending is not None
             and context.task_message
             and context.task_message != message
         ):
             context_payload["task_message"] = context.task_message
+            history_sections["task_message"] = context_payload["task_message"]
         if context.saved_build is not None:
             context_payload["saved_build"] = {
                 "evidence_ref": context.saved_build.evidence_ref,
                 "snapshot": context.saved_build.snapshot.model_dump(mode="json"),
             }
+            req_state_sections["saved_build"] = context_payload["saved_build"]
         if latest_build is not None:
             context_payload["build_result"] = project_build_result(latest_build)
+            req_state_sections["build_result"] = context_payload["build_result"]
         instruction += " Application context (data): " + json.dumps(
             context_payload,
             ensure_ascii=False,
         )
     elif latest_build is not None:
+        projected_build = project_build_result(latest_build)
+        req_state_sections["build_result"] = projected_build
         instruction += " Application context (data): " + json.dumps(
-            {"build_result": project_build_result(latest_build)},
+            {"build_result": projected_build},
             ensure_ascii=False,
         )
     messages: list[BaseMessage] = [SystemMessage(instruction), HumanMessage(message)]
@@ -402,6 +432,47 @@ def build_react_request(
         del messages[2:next_batch]
     if request_bytes() > limits.max_model_input_bytes:
         raise ValueError("REACT_MODEL_INPUT_TOO_LARGE")
+
+    breakdown = (
+        estimate_react_breakdown(
+            provider=provider_name,
+            model_name=model_name or "unknown",
+            system_prompt_text=system_prompt_only,
+            tool_schemas=schemas,
+            requirement_state_payload=req_state_sections or None,
+            conversation_history_payload=history_sections or None,
+            user_message=message,
+            observation_messages=messages[2:],
+            repair_feedback_text=repair_feedback_text,
+            full_messages=messages,
+        )
+        if include_breakdown
+        else None
+    )
+    return messages, schemas, breakdown
+
+
+def build_react_request(
+    message: str,
+    transcript: list[ToolRecord],
+    allowed: tuple[ToolName, ...],
+    repair: RepairFeedback | None,
+    context: ToolContext | None,
+    *,
+    provider_name: str = "openai",
+    limits: ReactLimits | None = None,
+) -> tuple[list[BaseMessage], list[dict[str, Any]]]:
+    """Shared serving/training projection; no internal decision union in the prompt."""
+    messages, schemas, _ = _build_react_request_internal(
+        message,
+        transcript,
+        allowed,
+        repair,
+        context,
+        provider_name=provider_name,
+        limits=limits,
+        include_breakdown=False,
+    )
     return messages, schemas
 
 
@@ -541,15 +612,39 @@ class NativeFlexibleModel:
         context: ToolContext | None = None,
     ) -> FlexibleDecision | None:
         self.last_rejection_reason = None
-        messages, schemas = build_react_request(
-            message,
-            transcript,
-            allowed,
-            repair,
-            context,
-            provider_name=self.provider.name,
-            limits=self.limits,
+        provider_name, model_name, context_window = provider_model_metadata(
+            self.provider
         )
+        operation = (
+            LLMOperation.REACT_REPAIR.value
+            if repair is not None
+            else LLMOperation.REACT_DECIDE.value
+        )
+        try:
+            messages, schemas, breakdown = _build_react_request_internal(
+                message,
+                transcript,
+                allowed,
+                repair,
+                context,
+                provider_name=self.provider.name,
+                limits=self.limits,
+                model_name=model_name,
+                include_breakdown=True,
+            )
+        except ValueError as error:
+            if str(error) == "REACT_MODEL_INPUT_TOO_LARGE":
+                record_context_overflow(
+                    LLMCallContext(
+                        provider=provider_name,
+                        model=model_name,
+                        operation=operation,
+                        is_repair=repair is not None,
+                        context_window=context_window,
+                    ),
+                    stage="preflight",
+                )
+            raise
         if self._model is None:
             self._model = cast(ToolCallingModel, self.provider.create_model())
         options: dict[str, Any] = (
@@ -576,6 +671,14 @@ class NativeFlexibleModel:
             emitted_public_text = True
             await sink(text, replace)
 
+        call_context = LLMCallContext(
+            provider=provider_name,
+            model=model_name,
+            operation=operation,
+            is_repair=repair is not None,
+            context_window=context_window,
+            breakdown=breakdown,
+        )
         response = await invoke_provider(
             lambda: (
                 stream_public_text(bound, messages, _tracked_sink)
@@ -583,6 +686,7 @@ class NativeFlexibleModel:
                 else bound.ainvoke(messages)
             ),
             can_retry=lambda: not emitted_public_text,
+            call_context=call_context,
         )
         rejections: list[str] = []
         decision = parse_flexible_response(

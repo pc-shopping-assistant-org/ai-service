@@ -41,6 +41,7 @@ class GeminiModelProvider(ModelProvider):
         api_key: str | None = None,
         timeout: float | None = None,
         max_output_tokens: int | None = None,
+        context_window: int | None = None,
         thinking_strategy: ThinkingStrategy = ThinkingStrategy.GEMINI_REASONING,
         thinking_mode: ThinkingMode | None = None,
     ) -> None:
@@ -67,6 +68,7 @@ class GeminiModelProvider(ModelProvider):
             self._timeout = timeout if timeout is not None else 120.0
             self._max_output_tokens = max_output_tokens if max_output_tokens is not None else 4096
             self._thinking_mode = thinking_mode
+        self._context_window = context_window
         self._thinking_strategy = thinking_strategy
         self._model: ChatGoogleGenerativeAI | None = None
         self._closed = False
@@ -82,6 +84,7 @@ class GeminiModelProvider(ModelProvider):
             api_key=entry.api_key.get_secret_value() if entry.api_key else None,
             timeout=entry.timeout_seconds,
             max_output_tokens=entry.max_output_tokens,
+            context_window=entry.context_window,
             thinking_strategy=entry.thinking.strategy,
             thinking_mode=thinking_mode,
         )
@@ -89,6 +92,14 @@ class GeminiModelProvider(ModelProvider):
     @property
     def name(self) -> str:
         return "gemini"
+
+    @property
+    def model_name(self) -> str:
+        return self._model_name
+
+    @property
+    def context_window(self) -> int | None:
+        return self._context_window
 
     def create_model(self) -> object:
         if self._closed:

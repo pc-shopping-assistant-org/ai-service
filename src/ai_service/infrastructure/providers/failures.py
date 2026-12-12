@@ -10,15 +10,24 @@ import logging
 import random
 import socket
 import ssl
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from enum import StrEnum
 from time import perf_counter
-from typing import Any
+from typing import Any, cast
 
 import httpx
+from pydantic import BaseModel
 
 from ai_service.capabilities.assistant.recovery_policy import RetryFailure
 from ai_service.infrastructure.execution.supervisor import ExecutionFailed
+from ai_service.infrastructure.llm_observability import (
+    LLMCallContext,
+    TokenUsage,
+    extract_token_usage,
+    is_context_overflow_error,
+    record_context_overflow,
+    record_llm_call,
+)
 from ai_service.infrastructure.observability import step
 
 try:  # aiohttp is a transitive dependency of google-genai
@@ -175,17 +184,44 @@ async def invoke_provider[T](
     base_delay_seconds: float = DEFAULT_PROVIDER_BACKOFF_SECONDS,
     can_retry: Callable[[], bool] | None = None,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    call_context: LLMCallContext | None = None,
+    usage_extractor: Callable[[T], TokenUsage] | None = None,
 ) -> T:
     total_attempts = max(1, max_retries + 1)
     for attempt in range(1, total_attempts + 1):
         started = perf_counter()
         try:
-            with step("model.call"):
-                return await dispatch()
+            with step("model.call") as observation:
+                result = await dispatch()
+                if call_context is not None:
+                    duration_ms = round((perf_counter() - started) * 1000, 3)
+                    usage = (
+                        usage_extractor(result)
+                        if usage_extractor is not None
+                        else extract_token_usage(result)
+                    )
+                    record_llm_call(
+                        call_context,
+                        outcome="SUCCEEDED",
+                        duration_ms=duration_ms,
+                        usage=usage,
+                        span=observation.span,
+                    )
+                return result
         except Exception as error:
             duration_ms = round((perf_counter() - started) * 1000, 3)
             failure = provider_failure(error)
             details = provider_error_details(error)
+            if call_context is not None:
+                overflow = is_context_overflow_error(error, details["message"])
+                if overflow:
+                    record_context_overflow(call_context, stage="provider")
+                record_llm_call(
+                    call_context,
+                    outcome="FAILED",
+                    duration_ms=duration_ms,
+                    context_overflow=overflow,
+                )
             if failure is None:
                 event = "provider.call_unclassified"
                 reason = (
@@ -241,3 +277,40 @@ async def invoke_provider[T](
                 raise
             raise ExecutionFailed(failure) from error
     raise AssertionError("unreachable")
+
+
+def _bind_structured_output(
+    model: Any,
+    schema: type[BaseModel],
+    *,
+    method: str,
+) -> Any:
+    """Bind structured output with include_raw=True when supported by the model."""
+    try:
+        return model.with_structured_output(schema, method=method, include_raw=True)
+    except TypeError:
+        return model.with_structured_output(schema, method=method)
+
+
+async def invoke_structured_output(
+    model: Any,
+    schema: type[BaseModel],
+    messages: list[tuple[str, str]],
+    *,
+    method: str,
+    call_context: LLMCallContext,
+) -> object:
+    """Invoke a structured-output model while capturing raw provider token usage."""
+    raw_or_parsed = await invoke_provider(
+        lambda: _bind_structured_output(model, schema, method=method).ainvoke(messages),
+        call_context=call_context,
+    )
+    if isinstance(raw_or_parsed, Mapping) and "parsed" in raw_or_parsed and "raw" in raw_or_parsed:
+        parsing_error = raw_or_parsed.get("parsing_error")
+        parsed = raw_or_parsed.get("parsed")
+        if parsing_error is not None and parsed is None:
+            if isinstance(parsing_error, BaseException):
+                raise parsing_error
+            raise ValueError(str(parsing_error))
+        return cast(object, parsed)
+    return raw_or_parsed

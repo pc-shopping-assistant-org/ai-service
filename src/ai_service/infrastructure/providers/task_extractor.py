@@ -23,7 +23,13 @@ from ai_service.capabilities.assistant.source_quotes import (
     QuotedTaskBatch,
     QuotedTaskChoice,
 )
-from ai_service.infrastructure.providers.failures import invoke_provider
+from ai_service.infrastructure.llm_observability import (
+    LLMCallContext,
+    LLMOperation,
+    provider_model_metadata,
+)
+from ai_service.infrastructure.providers.failures import invoke_structured_output
+from ai_service.infrastructure.token_breakdown import estimate_structured_breakdown
 
 
 def build_task_extraction_request(
@@ -90,7 +96,12 @@ class NativeTaskExtractor:
         self._model: ModelWithStructuredOutput | None = None
 
     async def _generate(
-        self, schema: type[BaseModel], prompt: str, payload: dict[str, JsonValue]
+        self,
+        schema: type[BaseModel],
+        prompt: str,
+        payload: dict[str, JsonValue],
+        *,
+        operation: LLMOperation,
     ) -> object:
         if self._model is None:
             self._model = cast(ModelWithStructuredOutput, self.provider.create_model())
@@ -102,10 +113,36 @@ class NativeTaskExtractor:
         method = (
             "function_calling" if self.provider.name == "gemini" else "json_schema"
         )
-        return await invoke_provider(
-            lambda: model.with_structured_output(schema, method=method).ainvoke(
-                messages
-            )
+        provider_name, model_name, context_window = provider_model_metadata(
+            self.provider
+        )
+        breakdown = estimate_structured_breakdown(
+            provider=provider_name,
+            model_name=model_name,
+            system_prompt_text=prompt,
+            schema_dict=schema.model_json_schema(),
+            requirement_state_payload={
+                key: value
+                for key, value in payload.items()
+                if key not in {"user_message", "published_history"}
+            }
+            or None,
+            conversation_history_payload=payload.get("published_history"),
+            user_message=str(payload.get("user_message") or ""),
+        )
+        return await invoke_structured_output(
+            model,
+            schema,
+            messages,
+            method=method,
+            call_context=LLMCallContext(
+                provider=provider_name,
+                model=model_name,
+                operation=operation.value,
+                is_repair=False,
+                context_window=context_window,
+                breakdown=breakdown,
+            ),
         )
 
     async def extract_tasks(self, message: str) -> TaskDraftBatch:
@@ -113,7 +150,12 @@ class NativeTaskExtractor:
         prompt, payload = build_task_extraction_request(message, self.context)
 
         async def dispatch() -> TaskDraftBatch:
-            output = await self._generate(QuotedTaskBatch, prompt, payload)
+            output = await self._generate(
+                QuotedTaskBatch,
+                prompt,
+                payload,
+                operation=LLMOperation.TASK_EXTRACT,
+            )
             return QuotedTaskBatch.model_validate(output).bind(message)
 
         return await self.attempts.invoke(
@@ -143,7 +185,12 @@ class NativeTaskExtractor:
         )
 
         async def dispatch() -> TaskChoiceDraft:
-            output = await self._generate(QuotedTaskChoice, prompt, payload)
+            output = await self._generate(
+                QuotedTaskChoice,
+                prompt,
+                payload,
+                operation=LLMOperation.CLARIFICATION_TASK,
+            )
             return QuotedTaskChoice.model_validate(output).bind(message)
 
         return await self.attempts.invoke(
@@ -172,7 +219,12 @@ class NativeTaskExtractor:
         )
 
         async def dispatch() -> TaskAmendment:
-            output = await self._generate(QuotedTaskAmendment, prompt, payload)
+            output = await self._generate(
+                QuotedTaskAmendment,
+                prompt,
+                payload,
+                operation=LLMOperation.TASK_AMEND,
+            )
             return QuotedTaskAmendment.model_validate(output).bind(message)
 
         return await self.attempts.invoke(

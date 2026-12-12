@@ -28,7 +28,13 @@ from ai_service.capabilities.assistant.source_quotes import (
     QuotedUnitChoice,
 )
 from ai_service.capabilities.pc_builder.schemas import UseCaseProfile
-from ai_service.infrastructure.providers.failures import invoke_provider
+from ai_service.infrastructure.llm_observability import (
+    LLMCallContext,
+    LLMOperation,
+    provider_model_metadata,
+)
+from ai_service.infrastructure.providers.failures import invoke_structured_output
+from ai_service.infrastructure.token_breakdown import estimate_structured_breakdown
 
 
 def build_requirement_extraction_request(
@@ -99,7 +105,12 @@ class NativeRequirementExtractor:
         self._model: ModelWithStructuredOutput | None = None
 
     async def _generate(
-        self, schema: type[BaseModel], prompt: str, payload: dict[str, JsonValue]
+        self,
+        schema: type[BaseModel],
+        prompt: str,
+        payload: dict[str, JsonValue],
+        *,
+        operation: LLMOperation,
     ) -> object:
         if self._model is None:
             self._model = cast(ModelWithStructuredOutput, self.provider.create_model())
@@ -111,10 +122,35 @@ class NativeRequirementExtractor:
         method = (
             "function_calling" if self.provider.name == "gemini" else "json_schema"
         )
-        return await invoke_provider(
-            lambda: model.with_structured_output(schema, method=method).ainvoke(
-                messages
-            )
+        provider_name, model_name, context_window = provider_model_metadata(
+            self.provider
+        )
+        breakdown = estimate_structured_breakdown(
+            provider=provider_name,
+            model_name=model_name,
+            system_prompt_text=prompt,
+            schema_dict=schema.model_json_schema(),
+            requirement_state_payload={
+                key: value
+                for key, value in payload.items()
+                if key != "user_message"
+            }
+            or None,
+            user_message=str(payload.get("user_message") or ""),
+        )
+        return await invoke_structured_output(
+            model,
+            schema,
+            messages,
+            method=method,
+            call_context=LLMCallContext(
+                provider=provider_name,
+                model=model_name,
+                operation=operation.value,
+                is_repair=False,
+                context_window=context_window,
+                breakdown=breakdown,
+            ),
         )
 
     async def amend(self, message: str, pending: PendingDraft) -> PendingAmendment:
@@ -141,7 +177,12 @@ class NativeRequirementExtractor:
         )
 
         async def dispatch() -> PendingAmendment:
-            output = await self._generate(QuotedPendingAmendment, prompt, payload)
+            output = await self._generate(
+                QuotedPendingAmendment,
+                prompt,
+                payload,
+                operation=LLMOperation.REQUIREMENT_AMEND,
+            )
             return QuotedPendingAmendment.model_validate(output).bind(message)
 
         return await self.attempts.invoke(
@@ -172,7 +213,12 @@ class NativeRequirementExtractor:
         )
 
         async def dispatch() -> UnitChoiceDraft:
-            output = await self._generate(QuotedUnitChoice, prompt, payload)
+            output = await self._generate(
+                QuotedUnitChoice,
+                prompt,
+                payload,
+                operation=LLMOperation.CLARIFICATION_UNIT,
+            )
             return QuotedUnitChoice.model_validate(output).bind(message)
 
         return await self.attempts.invoke(
@@ -204,7 +250,12 @@ class NativeRequirementExtractor:
         )
 
         async def dispatch() -> ChoiceDraft:
-            output = await self._generate(QuotedChoice, prompt, payload)
+            output = await self._generate(
+                QuotedChoice,
+                prompt,
+                payload,
+                operation=LLMOperation.CLARIFICATION_CHOICE,
+            )
             return QuotedChoice.model_validate(output).bind(message)
 
         return await self.attempts.invoke(
@@ -220,7 +271,12 @@ class NativeRequirementExtractor:
         prompt, payload = build_requirement_extraction_request(message, state)
 
         async def dispatch() -> RequirementDraft:
-            output = await self._generate(QuotedRequirementDraft, prompt, payload)
+            output = await self._generate(
+                QuotedRequirementDraft,
+                prompt,
+                payload,
+                operation=LLMOperation.REQUIREMENT_EXTRACT,
+            )
             # Refusal/malformed output is an error, never an empty successful patch.
             return QuotedRequirementDraft.model_validate(output).bind(message)
 

@@ -1,8 +1,8 @@
 """Public draft text projection; native tool arguments remain private protocol."""
 
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from time import monotonic
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 from langchain_core.messages import (
     AIMessage,
@@ -57,10 +57,40 @@ def public_text(message: AIMessageChunk) -> str:
     return "" if text.lstrip().startswith(("{", "[")) else text
 
 
+def _dedup_stream_usage(
+    usage_chunks: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Prevent double-counting when streaming providers emit cumulative usage chunks.
+
+    - 0 chunks with usage -> None (missing usage, never fabricated as 0).
+    - 1 chunk with usage (e.g. OpenAI stream_options.include_usage) -> that chunk.
+    - Multiple chunks where input_tokens is repeated/cumulative (e.g. Gemini) ->
+      take the last snapshot instead of LangChain's additive chunk sum.
+    - Multiple chunks with strictly disjoint non-repeating usage (e.g. first chunk
+      reports input_tokens only, final chunk reports output_tokens only) -> None
+      (keep LangChain's aggregated usage_metadata).
+    """
+    if not usage_chunks:
+        return None
+    if len(usage_chunks) == 1:
+        return usage_chunks[0]
+    positive_inputs = [
+        chunk.get("input_tokens")
+        for chunk in usage_chunks
+        if isinstance(chunk.get("input_tokens"), int)
+        and not isinstance(chunk.get("input_tokens"), bool)
+        and chunk["input_tokens"] > 0
+    ]
+    if len(positive_inputs) >= 2:
+        return usage_chunks[-1]
+    return None
+
+
 async def stream_public_text(
     model: StreamingModel, messages: list[BaseMessage], sink: TextStreamSink
 ) -> AIMessage:
     aggregate: AIMessageChunk | None = None
+    usage_chunks: list[dict[str, Any]] = []
     emitted, current = "", ""
     flushed_at = monotonic()
 
@@ -73,6 +103,13 @@ async def stream_public_text(
         emitted, flushed_at = current, monotonic()
 
     async for chunk in model.astream(messages):
+        chunk_usage = getattr(chunk, "usage_metadata", None)
+        if isinstance(chunk_usage, Mapping) and any(
+            isinstance(chunk_usage.get(k), int)
+            and not isinstance(chunk_usage.get(k), bool)
+            for k in ("input_tokens", "output_tokens", "total_tokens")
+        ):
+            usage_chunks.append(dict(chunk_usage))
         aggregate = chunk if aggregate is None else aggregate + chunk
         current = public_text(aggregate)[:MAX_DRAFT_CHARS]
         if (
@@ -87,4 +124,7 @@ async def stream_public_text(
     response = message_chunk_to_message(aggregate)
     if not isinstance(response, AIMessage):
         raise TypeError("Expected an assistant model response")
+    deduped = _dedup_stream_usage(usage_chunks)
+    if deduped is not None:
+        response = response.model_copy(update={"usage_metadata": deduped})
     return response
