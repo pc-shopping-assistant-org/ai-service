@@ -43,7 +43,7 @@ async def test_qwen_submission_modes_use_same_evidence(mode):
     records = [ToolRecord(call=call, result=result, origin_run_id=trusted.run_id)]
     args = {"results": [{"explanation": "Canonical GPU", "refs": result.evidence_refs, "specs": ["ram_slots"]}]}
     if mode == "constrained":
-        args = {"results": [{"explanation": "Canonical GPU", "evidence": [1], "specs": [1]}]}
+        args = {"results": [{"explanation": "Canonical GPU", "evidence": [1], "specs": ["1:ram_slots"]}]}
     provider = Provider(AIMessage(content=json.dumps(args)) if mode == "constrained" else AIMessage(
         content="", tool_calls=[{"id": "s", "name": "submit_result", "args": args}]
     ), name="qwen")
@@ -170,10 +170,11 @@ async def test_spec_handles_bind_to_one_product_and_survive_revalidation():
     provider.submission_mode = "constrained"
     model = NativeFlexibleModel(provider)
 
-    async def decide(evidence, specs):
-        provider.model.response = AIMessage(content=json.dumps({"results": [{
-            "explanation": "Không được phát hành số 999", "evidence": evidence, "specs": specs,
-        }]}))
+    async def decide(evidence, specs, missing_specs_for=None):
+        item = {"explanation": "Không được phát hành số 999", "evidence": evidence, "specs": specs}
+        if missing_specs_for is not None:
+            item["missing_specs_for"] = missing_specs_for
+        provider.model.response = AIMessage(content=json.dumps({"results": [item]}))
         return await model.decide(
             ctx.task_message, [row], (),
             RepairFeedback(code="TASK_INCOMPLETE", allowed_next_actions=[ActionKind.FINAL_ANSWER]), ctx,
@@ -184,11 +185,14 @@ async def test_spec_handles_bind_to_one_product_and_survive_revalidation():
             decision.action, [row.result], ctx, ctx.completion_requirements, service
         )
 
-    decision = await decide([1, 2], [1, 2, 5])
+    decision = await decide([1, 2], ["1:memory", "1:wifi", "2:power_connectors"])
     schema = provider.model.options["response_format"]["json_schema"]["schema"]
     fields = schema["properties"]["results"]["items"]["properties"]
-    assert fields["specs"]["items"] == {"type": "integer", "minimum": 1, "maximum": 7}
-    assert fields["specs"]["minItems"] == 1
+    assert fields["specs"]["items"] == {
+        "type": "string",
+        "enum": ["1:memory", "1:wifi", "1:price_vnd", "2:power_connectors", "2:price_vnd"],
+    }
+    assert fields["missing_specs_for"]["items"] == {"type": "integer", "enum": [1, 2]}
     assert "specs" in schema["properties"]["results"]["items"]["required"]
     stored = FlexibleDecision.model_validate_json(decision.model_dump_json())
     assert [(b.ref, b.key) for b in stored.action.answer.catalog_bindings] == [
@@ -200,18 +204,20 @@ async def test_spec_handles_bind_to_one_product_and_survive_revalidation():
     first, second = answer.text.split("Second GPU")
     assert "DDR4, DDR5" in first and "wifi: Không" in first and "1x16-pin" not in first
     assert "1x16-pin" in second and "DDR" not in second
-    single = validate(await decide([1, 2], [1]))
+    single = validate(await decide([1, 2], ["1:memory"]))
     assert "DDR4" in single.text and "Second GPU" not in single.text
-    partial = validate(await decide([1], [1, 4]))
+    partial = validate(await decide([1], ["1:memory"], missing_specs_for=[1]))
     assert partial.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING" and "DDR4" in partial.text
-    for invalid in ([], [0], [True], [1, 1], [5], [8], ["memory"]):
+    for invalid in ([], [1], ["1:memory", "1:memory"], ["2:power_connectors"], ["1:unknown"], ["memory"]):
         assert await decide([1], invalid) is None
+    for invalid_missing in ([2], [0], [1, 1], [True]):
+        assert await decide([1], ["1:memory"], missing_specs_for=invalid_missing) is None
     assert row.model_dump() == original
     stored.action.answer.catalog_bindings[0].key = "power_connectors"
     with pytest.raises(AnswerValidationError, match="snapshot"):
         validate(stored)
 
-    model.limits.max_catalog_field_handles = 6
+    model.limits.max_catalog_field_handles = 4
     fallback = await decide([2, 1], ["1:power_connectors", "2:memory"])
     assert "DDR4" in validate(fallback).text
     assert fallback.action.answer.catalog_bindings[0].ref == other.evidence_ref
@@ -286,7 +292,7 @@ async def test_catalog_handles_are_scoped_and_missing_specs_are_unresolved():
     trusted.completion_requirements[0].product_ids = [trusted.account_id]
     assert not catalog_choices([row], trusted, trusted.task_message)
     trusted.completion_requirements[0].product_ids = []
-    provider = Provider(AIMessage(content=json.dumps({"results":[{"explanation":"Không rõ độ ồn", "evidence":[1], "specs":[2]}]})), name="qwen")
+    provider = Provider(AIMessage(content=json.dumps({"results":[{"explanation":"Không rõ độ ồn", "evidence":[1], "specs":[], "missing_specs_for":[1]}]})), name="qwen")
     provider.submission_mode = "constrained"
     decision = await NativeFlexibleModel(provider).decide(
         trusted.task_message, [row], (), RepairFeedback(code="TASK_INCOMPLETE",
@@ -322,7 +328,7 @@ async def test_phase2_comparison_handles_minimal_schema_and_respond_bindings():
         "price_vnd": 10_990_000, "in_stock": False, "specifications": {"vram_gb": 12, "tdp_watts": 170},
     })
 
-    # B1: ComparisonResult + COMPARE task produces Short Handles & Minimal Schema
+    # B1: ComparisonResult + COMPARE task produces Self-Describing Short Handles & Minimal Schema
     ctx = context()
     ctx.task_message = "So sánh VRAM và TDP giữa GPU Alpha và GPU Beta"
     ctx.completion_requirements = [CompletionRequirement(kind="COMPARE", product_ids=[p1.product_id, p2.product_id])]
@@ -338,14 +344,12 @@ async def test_phase2_comparison_handles_minimal_schema_and_respond_bindings():
     assert len(choices) == 2
     assert "price_vnd" in choices[0].keys and "in_stock" in choices[0].keys
 
-    # Menu per product: tdp_watts(1), vram_gb(2), price_vnd(3), in_stock(4), None(5)
-    # Product 2:        tdp_watts(6), vram_gb(7), price_vnd(8), in_stock(9), None(10)
     provider = Provider(
         AIMessage(content=json.dumps({
             "results": [{
                 "explanation": "Bịa thêm 200 FPS ở 4K không được lọt ra ngoài",
                 "evidence": [1, 2],
-                "specs": [1, 2, 6, 7],
+                "specs": ["1:tdp_watts", "1:vram_gb", "2:tdp_watts", "2:vram_gb"],
             }]
         })),
         name="qwen",
@@ -360,13 +364,13 @@ async def test_phase2_comparison_handles_minimal_schema_and_respond_bindings():
     assert decision is not None
     schema = provider.model.options["response_format"]["json_schema"]["schema"]
     item_schema = schema["properties"]["results"]["items"]
-    assert set(item_schema["properties"]) == {"explanation", "evidence", "specs"}
+    assert set(item_schema["properties"]) == {"explanation", "evidence", "specs", "missing_specs_for"}
     assert set(item_schema["required"]) == {"explanation", "evidence", "specs"}
     answer = validate_final_answer(decision.action, [comp_res], ctx, ctx.completion_requirements, service)
     assert answer.status == "COMPLETED"
     assert "165" in answer.text and "170" in answer.text and "200 FPS" not in answer.text
 
-    # B4: Reject empty specs=[] (no bypass), accept price_vnd/in_stock top-level binding cleanly
+    # B4: Reject empty specs=[] without missing_specs_for (no bypass)
     provider.model.response = AIMessage(content=json.dumps({
         "results": [{"explanation": "Bịa 200 FPS", "evidence": [1, 2], "specs": []}]
     }))
@@ -376,7 +380,7 @@ async def test_phase2_comparison_handles_minimal_schema_and_respond_bindings():
         ctx,
     ) is None
 
-    # B2: 8 products x 12 specs (120 handles > old 64 limit) does NOT collapse _field_menu
+    # B2: 8 products x 14 keys (112 handles > old 64 limit) does NOT collapse _field_menu
     many_choices = tuple(
         choices[0].__class__(
             call_id="s1", ref=f"catalog:m{i}", label=f"GPU {i}",
@@ -385,7 +389,7 @@ async def test_phase2_comparison_handles_minimal_schema_and_respond_bindings():
         for i in range(8)
     )
     large_menu = _field_menu(many_choices, model.limits)
-    assert len(large_menu) == 8 * 15  # 120 handles
+    assert len(large_menu) == 8 * 14  # 112 handles
 
     # B3 + B4: top-level price_vnd/in_stock binding suppresses unverified prose and works on RespondAction
     chat_ctx = context()
@@ -400,7 +404,7 @@ async def test_phase2_comparison_handles_minimal_schema_and_respond_bindings():
     )
     search_row = ToolRecord(call=search_call, result=search_res, origin_run_id=chat_ctx.run_id)
     provider.model.response = AIMessage(content=json.dumps({
-        "results": [{"explanation": "Bịa FPS +15%", "evidence": [1], "specs": [3, 4]}]
+        "results": [{"explanation": "Bịa FPS +15%", "evidence": [1], "specs": ["1:price_vnd", "1:in_stock"]}]
     }))
     chat_decision = await model.decide(
         chat_ctx.task_message, [search_row], (),

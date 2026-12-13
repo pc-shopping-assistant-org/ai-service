@@ -308,18 +308,18 @@ def _compact_submission(
 
 def _field_menu(
     choices: tuple[CatalogChoice, ...], limits: ReactLimits,
-) -> dict[int, tuple[int, str | None]]:
-    """One-based field -> (product handle, canonical key). Never truncate a menu."""
+) -> dict[str, tuple[int, str]]:
+    """Self-describing 'N:key' handle -> (product handle, canonical key). Never truncate."""
     if not any(choice.keys for choice in choices):
         return {}
-    menu: dict[int, tuple[int, str | None]] = {}
+    menu: dict[str, tuple[int, str]] = {}
     for product, choice in enumerate(choices, 1):
         if choice.ref:
-            if len(menu) + len(choice.keys) + 1 > limits.max_catalog_field_handles:
+            if len(menu) + len(choice.keys) > limits.max_catalog_field_handles:
                 return {}
-            for key in (*choice.keys, None):
-                menu[len(menu) + 1] = (product, key)
-    if len(json.dumps(menu, ensure_ascii=False).encode()) > limits.max_tool_context_bytes:
+            for key in choice.keys:
+                menu[f"{product}:{key}"] = (product, key)
+    if len(json.dumps(list(menu), ensure_ascii=False).encode()) > limits.max_tool_context_bytes:
         return {}
     return menu
 
@@ -334,10 +334,20 @@ def _handles(value: object, count: int, *, required: bool = False) -> list[int]:
     return value
 
 
+def _spec_handles(value: object, menu: dict[str, tuple[int, str]]) -> list[str]:
+    if (
+        not isinstance(value, list)
+        or any(not isinstance(item, str) or item not in menu for item in value)
+        or len(value) != len(set(value))
+    ):
+        raise ValueError("Expected unique field handles from this submission menu")
+    return value
+
+
 def _resolve_catalog_selection(
     result: dict[str, Any],
     choices: tuple[CatalogChoice, ...],
-    menu: dict[int, tuple[int, str | None]],
+    menu: dict[str, tuple[int, str]],
 ) -> list[CatalogBinding]:
     indices = _handles(result.pop("evidence", None), len(choices), required=True)
     selected = [choices[i - 1] for i in indices]
@@ -345,17 +355,27 @@ def _resolve_catalog_selection(
     result["refs"] = [c.ref for c in selected if c.ref]
     if not menu:
         return []
+    missing_for = _handles(result.pop("missing_specs_for", []), len(choices), required=False)
+    for product in missing_for:
+        if product not in indices or not choices[product - 1].ref:
+            raise ValueError("Missing-spec marker outside selected products")
+    spec_handles = _spec_handles(result.pop("specs", []), menu)
     has_selected_product = any(c.ref and c.keys for c in selected)
-    handles = _handles(result.pop("specs", []), len(menu), required=has_selected_product)
-    if len(handles) > MAX_CATALOG_FIELDS:
+    if has_selected_product and not spec_handles and not missing_for:
+        raise ValueError("Select at least one field handle or report missing_specs_for")
+    if len(spec_handles) + len(missing_for) > MAX_CATALOG_FIELDS:
         raise ValueError("Too many selected fields")
-    bindings = []
-    for handle in handles:
+    bindings: list[CatalogBinding] = []
+    for handle in spec_handles:
         product, key = menu[handle]
         ref = choices[product - 1].ref
         if product not in indices or not ref:
             raise ValueError("Field outside selected products")
         bindings.append(CatalogBinding(ref=ref, key=key))
+    for product in missing_for:
+        ref = choices[product - 1].ref
+        if ref:
+            bindings.append(CatalogBinding(ref=ref, key=None))
     return bindings
 
 
@@ -372,7 +392,7 @@ def _build_react_request_internal(
     include_breakdown: bool = False,
     submission_mode: SubmissionMode = SubmissionMode.NATIVE,
     choices: tuple[CatalogChoice, ...] = (),
-    field_menu: dict[int, tuple[int, str | None]] | None = None,
+    field_menu: dict[str, tuple[int, str]] | None = None,
 ) -> tuple[list[BaseMessage], list[dict[str, Any]], TokenBreakdown | None]:
     """Shared serving/training projection; no internal decision union in the prompt."""
     limits = limits or ReactLimits()
@@ -440,19 +460,25 @@ def _build_react_request_internal(
                 "Catalog evidence menu: " + json.dumps(menu, ensure_ascii=False)
             )
             if field_menu and has_products:
+                product_indices = [i for i, c in enumerate(choices, 1) if c.ref is not None]
                 item["properties"]["specs"] = {
                     "type": "array",
-                    "minItems": 1 if all_products else 0,
                     "maxItems": MAX_CATALOG_FIELDS,
-                    "items": {"type": "integer", "minimum": 1, "maximum": len(field_menu)},
+                    "items": {"type": "string", "enum": list(field_menu)},
+                }
+                item["properties"]["missing_specs_for"] = {
+                    "type": "array",
+                    "maxItems": len(product_indices),
+                    "items": {"type": "integer", "enum": product_indices},
+                    "description": "Product numbers from evidence missing a requested catalog spec. Leave [] if all requested specs are present.",
                 }
                 if all_products:
                     item["required"] = ["explanation", "evidence", "specs"]
                 instruction += (
-                    " For specs select field numbers only for products in evidence."
-                    " Field number -> [product number, key]. For a missing spec select"
-                    " the number with a null key. "
-                    + json.dumps(field_menu, ensure_ascii=False, separators=(",", ":"))
+                    " In specs, select ONLY the specific requested 'N:key' handles for products in evidence"
+                    " (do not select unrelated keys). If a requested spec is absent from catalog for product N,"
+                    " include N in missing_specs_for (otherwise omit or []). Available handles: "
+                    + json.dumps(list(field_menu), ensure_ascii=False, separators=(",", ":"))
                 )
             elif has_products and "specs" in item["properties"]:
                 item["properties"]["specs"]["description"] = (
