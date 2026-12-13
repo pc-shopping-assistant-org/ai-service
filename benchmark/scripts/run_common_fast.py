@@ -162,11 +162,15 @@ def run_fast_case(case: dict[str, Any], catalog_by_id: dict[str, dict[str, Any]]
         execution_allowed=True,
     )
     tool_name = "compare_products" if is_compare else "search_catalog"
-    call_args = (
-        {"queries": [p.name for p in products]}
-        if is_compare
-        else {"query": case["name"].split(":")[-1].strip()}
-    )
+    if is_compare:
+        call_args: dict[str, Any] = {"queries": [p.name for p in products]}
+    elif products:
+        call_args = {"query": products[0].name}
+    else:
+        # Absent-product lookup: extract concise SKU query from parentheses if present
+        title = case["name"]
+        query = title.split("(", 1)[1].rsplit(")", 1)[0].strip() if "(" in title and ")" in title else title.split(":")[-1].strip()
+        call_args = {"query": query}
     call = ToolCall(call_id=f"call_{case['id'].lower()}", name=tool_name, arguments=call_args)
     payload = ComparisonResult(products=products) if is_compare else CatalogResult(products=products)
     result = ToolResult(
@@ -232,7 +236,7 @@ def run_fast_case(case: dict[str, Any], catalog_by_id: dict[str, dict[str, Any]]
 
     # Evaluate using the canonical BenchmarkEvaluator (zero duplicated evaluator!)
     obs_dict = {
-        "tool_results": [{
+        "tools_executed": [{
             "tool": tool_name,
             "status": "COMPLETED",
             "products": [p.model_dump(mode="json") for p in products],

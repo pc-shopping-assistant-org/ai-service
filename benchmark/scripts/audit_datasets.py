@@ -132,7 +132,7 @@ def _synthetic_pass_turn(turn: dict[str, Any], catalog_by_id: dict[str, dict[str
     if refs:
         tool_calls.append({"name": "submit_result", "arguments": {"results": [{"explanation": raw_text, "refs": refs}]}})
 
-    return raw_text, tool_calls, {"tool_results": obs_list}, agent_state
+    return raw_text, tool_calls, {"tools_executed": obs_list}, agent_state
 
 
 def main() -> int:
