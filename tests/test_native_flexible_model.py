@@ -38,14 +38,24 @@ async def test_qwen_submission_modes_use_same_evidence(mode):
     args = {"results": [{"explanation": "Canonical GPU", "refs": result.evidence_refs}]}
     if mode == "constrained":
         args = {"results": [{"explanation": "Canonical GPU", "evidence": [1]}]}
+    args["results"][0]["specs"] = ["ram_slots"]
     provider = Provider(AIMessage(content=json.dumps(args)) if mode == "constrained" else AIMessage(
         content="", tool_calls=[{"id": "s", "name": "submit_result", "args": args}]
     ), name="qwen")
     provider.submission_mode = mode
-    model = NativeFlexibleModel(provider)
+    async def unexpected_stream(*args):
+        raise AssertionError("Unvalidated catalog explanations cannot stream")
+        yield
+
+    async def sink(*args):
+        raise AssertionError("Draft leaked")
+
+    provider.model.astream = unexpected_stream
+    model = NativeFlexibleModel(provider, text_sink=sink)
     feedback = RepairFeedback(code="TASK_INCOMPLETE", allowed_next_actions=[ActionKind.FINAL_ANSWER])
     decision = await model.decide("GPU", records, (ToolName.SEARCH_CATALOG,), feedback, trusted)
     assert decision.action.answer.evidence_refs == result.evidence_refs
+    assert decision.action.answer.specs == ["ram_slots"]
     if mode == "constrained":
         assert decision.structured_submission
         assert not provider.model.tools
@@ -61,6 +71,7 @@ async def test_qwen_submission_modes_use_same_evidence(mode):
     else:
         schema = next(t["parameters"] for t in provider.model.tools if t["name"] == "submit_result")
     fields = schema["properties"]["results"]["items"]["properties"]
+    assert fields["specs"]["type"] == "array"
     assert ("build_ref" in fields) == (mode == "native")
     assert ("calls" in fields) == (mode == "native")
 
@@ -116,6 +127,129 @@ async def test_call_only_submission_does_not_endorse_near_matches(mode):
     wrong = submission_decision(data, rows, ctx)
     with pytest.raises(ValueError):
         validate(wrong.action, ctx.task_message)
+
+
+@pytest.mark.asyncio
+async def test_spec_handles_bind_to_one_product_and_survive_revalidation():
+    from ai_service.capabilities.assistant.react.actions import FlexibleDecision
+    from ai_service.capabilities.assistant.react.outcomes import (
+        AnswerValidationError,
+        validate_final_answer,
+    )
+
+    ctx = context()
+    ctx.task_message = "Cho xem thông số hai mẫu tại shop"
+    ctx.completion_requirements = [CompletionRequirement(kind="ANSWER")]
+    catalog = Catalog()
+    catalog.product.specifications = {
+        "wifi": False, "memory": ["DDR4", "DDR5"], "absent": None,
+        "blank": " ", "empty": [], "partial": ["DDR4", None],
+    }
+    service = PCBuildApplicationService()
+    call = ToolCall(call_id="lookup", name="search_catalog", arguments={"query": "GPU"})
+    result = await ToolDispatcher(catalog, service).execute(call, ctx)
+    other = catalog.product.model_copy(update={
+        "product_id": ctx.account_id, "name": "Second GPU", "evidence_ref": "catalog:second",
+        "specifications": {"power_connectors": ["1x16-pin"]},
+    })
+    result.result.products.append(other)
+    result.evidence_refs.append(other.evidence_ref)
+    row = ToolRecord(call=call, result=result, origin_run_id=ctx.run_id)
+    original = row.model_dump()
+    provider = Provider(AIMessage(content=""), name="qwen")
+    provider.submission_mode = "constrained"
+    model = NativeFlexibleModel(provider)
+
+    async def decide(evidence, specs):
+        provider.model.response = AIMessage(content=json.dumps({"results": [{
+            "explanation": "Không được phát hành số 999", "evidence": evidence, "specs": specs,
+        }]}))
+        return await model.decide(
+            ctx.task_message, [row], (),
+            RepairFeedback(code="TASK_INCOMPLETE", allowed_next_actions=[ActionKind.FINAL_ANSWER]), ctx,
+        )
+
+    def validate(decision):
+        return validate_final_answer(
+            decision.action, [row.result], ctx, ctx.completion_requirements, service
+        )
+
+    decision = await decide([1, 2], [1, 2, 4])
+    schema = provider.model.options["response_format"]["json_schema"]["schema"]
+    fields = schema["properties"]["results"]["items"]["properties"]
+    assert fields["specs"]["items"] == {"type": "integer", "minimum": 1, "maximum": 5}
+    stored = FlexibleDecision.model_validate_json(decision.model_dump_json())
+    assert [(b.ref, b.key) for b in stored.action.answer.catalog_bindings] == [
+        (catalog.product.evidence_ref, "memory"), (catalog.product.evidence_ref, "wifi"),
+        (other.evidence_ref, "power_connectors"),
+    ]
+    answer = validate(stored)
+    assert answer.status == "COMPLETED" and "999" not in answer.text
+    first, second = answer.text.split("Second GPU")
+    assert "DDR4, DDR5" in first and "wifi: Không" in first and "1x16-pin" not in first
+    assert "1x16-pin" in second and "DDR" not in second
+    single = validate(await decide([1, 2], [1]))
+    assert "DDR4" in single.text and "Second GPU" not in single.text
+    partial = validate(await decide([1], [1, 3]))
+    assert partial.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING" and "DDR4" in partial.text
+    for invalid in ([0], [True], [1, 1], [4], [6], ["memory"]):
+        assert await decide([1], invalid) is None
+    assert row.model_dump() == original
+    stored.action.answer.catalog_bindings[0].key = "power_connectors"
+    with pytest.raises(AnswerValidationError, match="snapshot"):
+        validate(stored)
+
+    model.limits.max_catalog_field_handles = 4
+    fallback = await decide([2, 1], ["1:power_connectors", "2:memory"])
+    assert "DDR4" in validate(fallback).text
+    assert fallback.action.answer.catalog_bindings[0].ref == other.evidence_ref
+    assert await decide([1], [1]) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["native", "compact"])
+async def test_native_catalog_field_positions_and_unknown_fields(mode):
+    from ai_service.capabilities.assistant.react.outcomes import validate_final_answer
+    from ai_service.infrastructure.providers.react_model import project_model_response
+
+    ctx = context()
+    ctx.task_message = "Thông số hai sản phẩm trong shop"
+    ctx.completion_requirements = [CompletionRequirement(kind="ANSWER")]
+    service = PCBuildApplicationService()
+    catalog = Catalog()
+    catalog.product.specifications = {"memory_types": ["DDR4", "DDR5"]}
+    call = ToolCall(call_id="lookup", name="search_catalog", arguments={"query": "GPU"})
+    result = await ToolDispatcher(catalog, service).execute(call, ctx)
+    other = catalog.product.model_copy(update={
+        "product_id": ctx.account_id, "evidence_ref": "catalog:other",
+        "name": "Other GPU", "specifications": {"power_connectors": ["1x16-pin"]},
+    })
+    result.result.products.append(other)
+    result.evidence_refs.append(other.evidence_ref)
+    records = [ToolRecord(call=call, result=result, origin_run_id=ctx.run_id)]
+    provider = Provider(AIMessage(content=""), name="gemini")
+    provider.submission_mode = mode
+    model = NativeFlexibleModel(provider)
+
+    async def decide(specs):
+        args = {"results": [{"refs": list(reversed(result.evidence_refs)),
+                             "explanation": "999", "specs": specs}]}
+        provider.model.response = AIMessage(content="", tool_calls=[
+            {"id": "s", "name": "submit_result", "args": args}
+        ])
+        return await model.decide(ctx.task_message, records, (), None, ctx)
+
+    fields = ["1:power_connectors", "2:memory_types"]
+    decision = await decide(fields)
+    rendered = validate_final_answer(decision.action, [result], ctx, ctx.completion_requirements, service)
+    assert rendered.status == "COMPLETED" and "999" not in rendered.text
+    assert "DDR5" in rendered.text and "1x16-pin" in rendered.text
+    assert project_model_response(decision, ctx.task_message).tool_calls[0]["args"]["results"][0]["specs"] == fields
+    for bad in [["3:memory_types"], ["memory_typo"], ["1:power_connectors", "memory_types"]]:
+        assert await decide(bad) is None
+    missing = await decide(["1:", "2:memory_types"])
+    answer = validate_final_answer(missing.action, [result], ctx, ctx.completion_requirements, service)
+    assert answer.status == "UNRESOLVED" and "DDR5" in answer.text
 
 
 @pytest.mark.asyncio

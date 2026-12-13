@@ -15,6 +15,7 @@ from ai_service.capabilities.assistant.react.action_policy import (
     ActionOffer,
     ActionPolicyConfig,
     is_read_request,
+    request_access,
     requests_build,
     requests_build_from_saved_requirements,
 )
@@ -162,8 +163,11 @@ class FlexibleRuntime:
         # Bind the guard to the original request, never to model output, tool
         # history or a mutable working requirement. Recovery rebuilds it from
         # the same application-owned publication input.
-        self._read_only_request = is_read_request(publication.request_message) if publication else None
-        self._requested_build = requests_build(publication.request_message) if publication else None
+        self._read_only_request: bool | None
+        self._requested_build: bool | None
+        self._read_only_request, self._requested_build = (
+            request_access(publication.request_message) if publication else (None, None)
+        )
 
         self._cached_catalog: list[CatalogRowV1] | None = (
             list(trusted.catalog) if trusted.catalog_ready else None

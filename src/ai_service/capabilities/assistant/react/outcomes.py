@@ -1,6 +1,5 @@
 """V2 result completion. Negative tool outcomes never prove absent PC builds."""
 
-import re
 from collections.abc import Sequence
 from typing import Literal
 from uuid import UUID
@@ -20,7 +19,6 @@ from .contracts import (
     BuildResult,
     CatalogResult,
     CompletionRequirement,
-    DetailsResult,
     ReadWebPageResult,
     ResearchResult,
     SearchWebResult,
@@ -483,49 +481,6 @@ def validate_search_answer(
     )
 
 
-_MEASUREMENTS = {
-    "RPM": (r"\brpm\b|tốc độ quạt", r"rpm|fan.speed|tốc độ quạt"),
-    "dBA": (r"\bdba?\b|độ ồn", r"\bdba?\b|noise|độ ồn"),
-}
-
-
-def _missing_measurements(
-    message: str, selected: set[str], ledger: list[ToolResult]
-) -> list[str]:
-    requested = {
-        unit: pattern
-        for unit, (ask, pattern) in _MEASUREMENTS.items()
-        if re.search(ask, message, re.IGNORECASE)
-    }
-    if not requested:
-        return []
-    products = {
-        p.evidence_ref: p
-        for item in ledger
-        if isinstance(item.result, (CatalogResult, DetailsResult))
-        for p in (
-            [item.result.product]
-            if isinstance(item.result, DetailsResult)
-            else item.result.products
-        )
-        if p.evidence_ref in selected
-    }
-    if not products or products.keys() != selected:
-        return []
-    return [
-        unit
-        for unit, pattern in requested.items()
-        if any(
-            not any(
-                value not in (None, "", [], {})
-                and re.search(pattern, key.replace("_", " "), re.IGNORECASE)
-                for key, value in product.specifications.items()
-            )
-            for product in products.values()
-        )
-    ]
-
-
 def validate_final_answer(
     action: FinalAnswerAction,
     ledger: list[ToolResult],
@@ -538,13 +493,17 @@ def validate_final_answer(
     """Canonical final-action policy shared by graph and publication preparation."""
     from .evidence_requirements import require_evidence
 
-    if user_message and action.outcome == "INSUFFICIENT_EVIDENCE":
+    if user_message:
         context = context.model_copy(update={"task_message": user_message})
     result = _validate_outcome(action, ledger, context, required, service)
     candidates = [part.answer for part in action.task_answers
                   if part.outcome in {"ANSWERED", "BUILT"}] if action.task_answers else [action.answer]
-    if result.status == "COMPLETED" or (action.task_answers and candidates):
-        require_evidence(user_message or context.task_message or "", context, ledger, candidates)
+    if candidates and (result.status == "COMPLETED" or action.task_answers
+                       or result.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING"):
+        require_evidence(
+            context.task_message or "", context, ledger, candidates,
+            allow_missing_specs=result.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING",
+        )
     return result
 
 
@@ -597,21 +556,15 @@ def _validate_outcome(
             missing_fields=["submit_result.build_ref"],
         )
     validated = validate_answer(action.answer, ledger, context, required)
-    if len(required) == 1 and required[0].kind == "ANSWER" and not validated.build_ref:
-        missing = _missing_measurements(
-            context.task_message or "", set(validated.evidence_refs), ledger
+    if validated.missing_specs:
+        return FlexibleAnswer(
+            text=validated.text,
+            status="UNRESOLVED",
+            outcome="INSUFFICIENT_EVIDENCE",
+            reason="PRODUCT_FOUND_BUT_SPEC_MISSING",
+            evidence_refs=validated.evidence_refs,
+            task_outcomes=[TaskOutcome(task=task, status="UNRESOLVED") for task in required],
         )
-        if missing:
-            return FlexibleAnswer(
-                text="Đã tìm thấy sản phẩm trong catalog. Dữ liệu hiện có chưa đủ để xác nhận "
-                + ", ".join(missing)
-                + ".",
-                status="UNRESOLVED",
-                outcome="INSUFFICIENT_EVIDENCE",
-                reason="PRODUCT_FOUND_BUT_SPEC_MISSING",
-                evidence_refs=validated.evidence_refs,
-                task_outcomes=[TaskOutcome(task=required[0], status="UNRESOLVED")],
-            )
     return completed_answer(validated, required)
 
 
@@ -649,7 +602,7 @@ def validate_task_answers(
                 )
             single = FinalAnswerAction(**part.model_dump(exclude={"task_index"}))
             result = _validate_outcome(single, ledger, context, [task], service)
-            if result.outcome != part.outcome:
+            if result.outcome != part.outcome and result.reason != "PRODUCT_FOUND_BUT_SPEC_MISSING":
                 raise ValueError("Task outcome differs from the proven result")
         except ValueError as exc:
             raise InvalidTaskAnswer([index]) from exc
@@ -681,7 +634,9 @@ def validate_task_answers(
             TaskOutcome(
                 task=tasks[index],
                 status=answer.status,
-                outcome=parts[index].outcome,
+                outcome="INSUFFICIENT_EVIDENCE"
+                if answer.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING"
+                else parts[index].outcome,
                 reason=answer.reason,
             )
             for index, answer in enumerate(answers)

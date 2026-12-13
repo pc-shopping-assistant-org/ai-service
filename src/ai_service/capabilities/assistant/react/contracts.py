@@ -81,6 +81,7 @@ class ReactLimits(Contract):
     )
     max_model_input_bytes: StrictInt = Field(default=128_000, ge=1024)
     max_tool_context_bytes: StrictInt = Field(default=12_000, ge=512)
+    max_catalog_field_handles: StrictInt = Field(default=64, ge=1)
     max_repairs: StrictInt = Field(default=3, ge=0, le=10)
     max_state_bytes: StrictInt = Field(default=MAX_REACT_STATE_BYTES, ge=1)
     max_tool_bytes: StrictInt = Field(default=128_000, ge=1)
@@ -280,6 +281,24 @@ class ProductEvidence(Contract):
     specifications: dict[str, JsonValue] = Field(default_factory=dict, max_length=100)
     evidence_ref: Text
     retrieved_at: AwareDatetime
+
+    @staticmethod
+    def _scalar(value: JsonValue) -> str | None:
+        if isinstance(value, bool):
+            return "Có" if value else "Không"
+        if isinstance(value, (str, int, float)):
+            return str(value).strip() or None
+        return None
+
+    def display_spec(self, key: str) -> str | None:
+        """Render a whole field from this snapshot, never a partial list."""
+        value = self.specifications.get(key)
+        if isinstance(value, list):
+            parts = [self._scalar(item) for item in value]
+            if not parts or None in parts:
+                return None
+            return ", ".join(str(part) for part in parts)
+        return self._scalar(value)
 
 
 class ProductCatalog(Protocol):
@@ -752,8 +771,25 @@ class ConsultationExplanation(Contract):
     evidence_refs: list[Text] = Field(min_length=1, max_length=100)
 
 
+MAX_CATALOG_FIELDS = 16
+MAX_CATALOG_KEY_LENGTH = 120
+CatalogKey = Annotated[Text, Field(max_length=MAX_CATALOG_KEY_LENGTH)]
+CatalogFields = Annotated[list[CatalogKey], Field(max_length=MAX_CATALOG_FIELDS)]
+
+
+class CatalogBinding(Contract):
+    """Resolved at inference. A null key explicitly reports missing data."""
+
+    ref: Text
+    key: CatalogKey | None
+
+
 class AnswerCandidate(Contract):
     schema_version: Literal[1] = 1
+    catalog_bindings: list[CatalogBinding] = Field(
+        default_factory=list, max_length=MAX_CATALOG_FIELDS, exclude_if=lambda items: not items
+    )
+    specs: CatalogFields = Field(default_factory=list, exclude_if=lambda fields: not fields)
     text: Text = Field(max_length=8000)
     evidence_refs: list[Text] = Field(default_factory=list, max_length=100)
     build_ref: UUID | None = None
@@ -773,6 +809,7 @@ class ConversationResponse(Contract):
 
 
 class ValidatedAnswer(Contract):
+    missing_specs: bool = False
     text: Text
     status: Literal["COMPLETED", "WAITING_INPUT"]
     evidence_refs: list[Text]

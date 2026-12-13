@@ -40,7 +40,6 @@ from .contracts import (
     DetailsResult,
     ProductEvidence,
     ResearchResult,
-    SearchCatalogArgs,
     ToolContext,
     ToolName,
     ToolResult,
@@ -103,46 +102,16 @@ def _measurements(text: str, unit: str, field: str) -> set[Decimal]:
     return {Decimal(m[1].replace(",", ".")) for m in matches}
 
 
-_MEASURED_FIELDS = {
-    "tdp": ("W", ("tdp_watts", "tdp_w")),
-    "vram": ("GB", ("vram_gb",)),
-}
-
-
-def _attribute_support(
-    request: str, content: str, answer: AnswerCandidate,
-    product: ProductEvidence | None = None,
-) -> bool:
-    """A cited field must also support any explicit count attached to that field."""
+def _web_attribute_support(request: str, content: str, answer: AnswerCandidate) -> bool:
+    """Legacy unstructured web excerpts have no catalog field bindings."""
     requested = _attributes(request)
+    if not requested <= _attributes(content):
+        return False
     prose = _fold(answer.explanation.text if answer.explanation else answer.text)
-    missing = requested - _attributes(content)
-    if missing:
-        # A size standard is a categorical fact, not a physical measurement.
-        # Do not infer the standard from the product name, or let an unrelated
-        # field (e.g. socket) stand in for it.
-        if missing != {"dimensions"} or not product:
-            return False
-        standard = product.specifications.get("form_factor")
-        if not isinstance(standard, str) or not standard.strip():
-            return False
-        if re.search(r"(?<![a-z])(?:mm|cm|inch(?:es)?)\b", request + " " + prose):
-            return False
-        if not re.search(rf"(?<!\w){re.escape(_fold(standard))}(?!\w)", prose):
-            return False
-    for key in requested.intersection(_MEASURED_FIELDS):
-        unit, fields = _MEASURED_FIELDS[key]
-        claims = _measurements(prose, unit, key)
-        if not claims:
-            continue
-        # Prefer the catalog field over other numbers in the title or description.
-        values = {
-            Decimal(str(v)) for field in fields
-            if product and type(v := product.specifications.get(field)) in (int, float)
-        }
-        if not values:
-            values = _measurements(content, unit, key)
-        if not claims <= values:
+    for key, unit in (("tdp", "W"), ("vram", "GB")):
+        if key in requested and not _measurements(prose, unit, key) <= _measurements(
+            content, unit, key
+        ):
             return False
     for key in requested.intersection({"threads", "cores"}):
         counts = re.findall(rf"\b(\d+)\s*{_ATTRIBUTES[key]}", prose)
@@ -153,6 +122,73 @@ def _attribute_support(
             ):
                 return False
     return True
+
+
+# Compatibility for submissions made before the model could select field keys.
+# Keep these hints out of value verification. A field value always comes from
+# the selected product, never from the explanation or another product's specs.
+_LEGACY_CATALOG_FIELDS = {
+    "rpm": (r"\brpm\b|toc do quat", r"rpm|fan.speed|toc do quat"),
+    "dba": (r"\bdba?\b|do on", r"\bdba?\b|noise|do on"),
+}
+
+
+def catalog_fields(
+    message: str, candidate: AnswerCandidate, product: ProductEvidence,
+) -> list[str]:
+    from .outcomes import AnswerValidationError
+
+    fields = dict.fromkeys(candidate.specs)
+    for binding in candidate.catalog_bindings:
+        if binding.ref != product.evidence_ref or binding.key is None:
+            continue
+        if binding.key not in product.specifications:
+            raise AnswerValidationError(
+                "Catalog field outside the selected snapshot", repair_code="MISSING_EVIDENCE",
+                missing_fields=["submit_result.specs"],
+            )
+        fields[binding.key] = None
+    request = _fold(message)
+    specs = product.specifications
+    # Explicit selectors can request any catalog key. Keep the pre-existing
+    # obligations as a floor when a model omits a field or a checkpoint predates
+    # spec selection. Do not select a field by substring of a different key.
+    obligations = {
+        key: _ATTRIBUTES[key] for key in sorted(_attributes(request) - {"nvme"})
+    }
+    obligations.update({
+        key: field for key, (ask, field) in _LEGACY_CATALOG_FIELDS.items()
+        if re.search(ask, request)
+    })
+    for name, pattern in obligations.items():
+        keys = [key for key in specs if re.match(pattern, _fold(key))]
+        if name == "dimensions" and not keys and "form_factor" in specs:
+            # Old checkpoints only have a display value. A size standard
+            # cannot establish a physical length.
+            prose = _fold(candidate.explanation.text if candidate.explanation else candidate.text)
+            standard = specs["form_factor"]
+            if (
+                re.search(r"(?<![a-z])(?:mm|cm|inch(?:es)?)\b", request)
+                or ("form_factor" not in fields and (
+                    not isinstance(standard, str) or not standard.strip()
+                    or re.search(r"(?<![a-z])(?:mm|cm|inch(?:es)?)\b", prose)
+                    or not re.search(rf"(?<!\w){re.escape(_fold(standard))}(?!\w)", prose)
+                ))
+            ):
+                raise AnswerValidationError(
+                    "Unsupported size claim", repair_code="MISSING_EVIDENCE",
+                    missing_fields=["submit_result.specs"],
+                )
+            keys = ["form_factor"]
+        if not fields.keys() & set(keys):
+            fields[keys[0] if len(keys) == 1 else name] = None
+    models = _models(request)
+    if fields and models and _models(_fold(product.name)).isdisjoint(models):
+        raise AnswerValidationError(
+            "search_catalog: selected product does not match a requested model",
+            repair_code="MISSING_EVIDENCE", missing_fields=["submit_result.refs"],
+        )
+    return list(fields)
 
 
 def _os(text: str) -> set[str]:
@@ -239,9 +275,6 @@ def argument_conflict(args: Contract, message: str, context: ToolContext) -> str
     elif isinstance(args, ResearchHardwareArgs):
         clauses = tuple(c for c in clauses if official_request(c)) or clauses
         supplied = args.model
-    elif isinstance(args, SearchCatalogArgs) and args.query:
-        clauses = tuple(c for c in clauses if _shop_lookup(c)) or clauses
-        supplied = args.query
     elif isinstance(args, ResearchCompatibilityArgs):
         clauses = tuple(c for c in clauses if _FIT.search(c)) or clauses
         supplied = args.part_a + " " + args.part_b
@@ -280,15 +313,6 @@ def evidence_needs(message: str, context: ToolContext) -> list[EvidenceNeed]:
     return needs
 
 
-def asks_for_os(text: str) -> bool:
-    """Legacy plain responses can request the field, never publish proposed OS values."""
-    folded = _fold(text)
-    return bool(
-        text.rstrip().endswith("?") and len(request_clauses(text)) == 1
-        and _OS.search(folded) and non_claim(_OS.sub("os", folded) + "?")
-    )
-
-
 def non_claim(text: str) -> bool:
     """Allow bounded clarification and abstention, never arbitrary '?' suffixes."""
     folded = _fold(text)
@@ -317,7 +341,7 @@ def non_claim(text: str) -> bool:
 
 def _catalog(
     need: EvidenceNeed, item: ToolResult, refs: set[str], context: ToolContext,
-    answer: AnswerCandidate,
+    answer: AnswerCandidate, allow_missing_specs: bool,
 ) -> bool:
     payload = item.result
     if isinstance(payload, DetailsResult):
@@ -341,23 +365,29 @@ def _catalog(
             continue
         if _STOCK.search(need.clause) and product.in_stock is None:
             continue
-        specs = " ".join(
-            f"{k} {v}"
-            for k, v in product.specifications.items()
-            if v not in (None, "", [], {})
-        )
+        # NVMe is also a product constraint. A matching price cannot prove it.
+        if "nvme" in _attributes(need.clause):
+            content = " ".join([product.name, *(f"{k} {v}" for k, v in
+                product.specifications.items() if v not in (None, False, "", [], {}))])
+            if "nvme" not in _attributes(_fold(content)):
+                continue
         # Match a candidate to a target. Explicit task coverage (including every
         # product and ref in a comparison) is enforced separately by validate_answer.
         requested = _models(need.subject)
         if requested and requested.isdisjoint(_models(_fold(product.name))):
             continue
-        if _attribute_support(need.clause, _fold(product.name + " " + specs), answer, product):
-            return True
+        if not allow_missing_specs and any(
+            product.display_spec(key) is None
+            for key in catalog_fields(need.clause, answer, product)
+        ):
+            continue
+        return True
     return False
 
 
 def _supports(
-    need: EvidenceNeed, item: ToolResult, answer: AnswerCandidate, context: ToolContext
+    need: EvidenceNeed, item: ToolResult, answer: AnswerCandidate, context: ToolContext,
+    allow_missing_specs: bool,
 ) -> bool:
     refs = set(answer.evidence_refs).intersection(item.evidence_refs)
     if (
@@ -367,7 +397,7 @@ def _supports(
     ):
         return False
     if need.tool == ToolName.SEARCH_CATALOG:
-        return _catalog(need, item, refs, context, answer)
+        return _catalog(need, item, refs, context, answer, allow_missing_specs)
     payload = item.result
     models = _models(need.subject)
     if isinstance(payload, CompatibilityCheckResult):
@@ -409,7 +439,7 @@ def _supports(
             continue
         content = _fold(" ".join(quotes))
         identities = _models(content) or _models(_fold(page.title or ""))
-        if not models <= identities or not _attribute_support(
+        if not models <= identities or not _web_attribute_support(
             need.clause, content, answer
         ):
             continue
@@ -431,12 +461,14 @@ def require_evidence(
     context: ToolContext,
     ledger: list[ToolResult],
     answers: list[AnswerCandidate],
+    *,
+    allow_missing_specs: bool = False,
 ) -> None:
     from .outcomes import AnswerValidationError
 
     for need in evidence_needs(message, context):
         if not any(
-            _supports(need, item, answer, context)
+            _supports(need, item, answer, context, allow_missing_specs)
             for item in ledger
             for answer in answers
         ):

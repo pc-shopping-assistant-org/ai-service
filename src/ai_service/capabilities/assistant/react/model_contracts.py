@@ -24,7 +24,7 @@ from ai_service.capabilities.assistant.stateful_contracts import (
     Text,
 )
 
-from .contracts import ProductReview, WebExcerpt
+from .contracts import CatalogFields, ProductReview, WebExcerpt
 from .submissions import ResultSelection, SubmitResults
 
 _QUANTITY_PREDICATES = frozenset(
@@ -176,6 +176,10 @@ class EvidenceResultInput(Contract):
             "tables automatically—do not dump a bare price list or include raw URLs)."
         ),
     )
+    specs: CatalogFields = Field(
+        default_factory=list,
+        description="Select exact specification keys for all refs, or use N:key per product (N is 1-based in refs; N: for missing data). Server renders values instead of prose.",
+    )
     refs: list[Text] = Field(
         default_factory=list,
         max_length=100,
@@ -205,6 +209,7 @@ class ResultInput(EvidenceResultInput):
 
     def selection(self) -> ResultSelection:
         return ResultSelection(
+            specs=self.specs,
             text=self.text or self.explanation or "Submitted",
             evidence_refs=self.refs,
             build_ref=self.build_ref,
@@ -219,6 +224,7 @@ class ResultInput(EvidenceResultInput):
     @classmethod
     def from_selection(cls, selected: ResultSelection) -> "ResultInput":
         return cls(
+            specs=selected.specs,
             text=selected.text,
             refs=selected.evidence_refs,
             build_ref=selected.build_ref,

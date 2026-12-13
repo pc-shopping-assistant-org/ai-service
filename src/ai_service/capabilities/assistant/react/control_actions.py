@@ -360,8 +360,8 @@ def submission_decision(
                             if selection.explanation:
                                 selection.explanation = link.sub(r"\1", selection.explanation)
     if len(submitted.results) == 1 and submitted.results[0].task_index is None:
-        selection, _ = resolve_result_selection(submitted.results[0], records)
-        response = RespondAction.model_validate(selected_answer(selection).model_dump())
+        selection, rows = resolve_result_selection(submitted.results[0], records)
+        response = RespondAction.model_validate(selected_answer(selection, rows).model_dump())
         return FlexibleDecision(action=response, control_call=call)
     return FlexibleDecision(
         action=derive_final_action(submitted, records), control_call=call

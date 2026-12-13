@@ -19,8 +19,11 @@ from .actions import (
     decode_flexible_decision,
 )
 from .contracts import (
+    MAX_CATALOG_KEY_LENGTH,
     AnswerCandidate,
     BuildResult,
+    CatalogBinding,
+    CatalogFields,
     CatalogResult,
     ComparisonResult,
     CompatibilityCheckResult,
@@ -50,6 +53,7 @@ class CatalogChoice:
     call_id: str
     ref: str | None
     label: str
+    keys: tuple[str, ...] = ()
 
 
 _CATEGORY_TERMS = {
@@ -78,7 +82,7 @@ def matches_lookup(
     message: str, record: ToolRecord | None, product: ProductEvidence | None = None
 ) -> bool:
     """Reject conflicting product types and require explicit identifiers to survive lookup."""
-    from .tools import _matches_requested_model
+    from .tools import _matches_requested_model, catalog_model_ids
 
     if record is None and product is None:
         return False
@@ -112,9 +116,17 @@ def matches_lookup(
         return len(types) > 1 or _matches_requested_model(message, product.name, candidate=True)
     if actual - wanted:
         return False
-    words = set(re.findall(r"\w+", text.casefold()))
     if args.get("brand") and str(args["brand"]).casefold() not in message.casefold():
         return False
+    # Normalize category labels on both sides without discarding extra filters.
+    # Equal numeric tokens alone cannot distinguish different model suffixes.
+    if catalog_model_ids(text) - catalog_model_ids(message):
+        return False
+    for code in sorted(types & found):
+        pattern = _CATEGORY_TERMS[code]
+        text = re.sub(pattern, code, text, flags=re.IGNORECASE)
+        message = re.sub(pattern, code, message, flags=re.IGNORECASE)
+    words = set(re.findall(r"\w+", text.casefold()))
     return bool(
         (types and category in types and not words)
         or (words and words <= set(re.findall(r"\w+", message.casefold())))
@@ -186,7 +198,12 @@ def catalog_choices(
                 message, row, product
             ):
                 choices[product.evidence_ref] = CatalogChoice(
-                    row.call.call_id, product.evidence_ref, product.name
+                    row.call.call_id, product.evidence_ref, product.name,
+                    tuple(sorted(
+                        key for key in product.specifications
+                        if key.strip() == key and 0 < len(key) <= MAX_CATALOG_KEY_LENGTH
+                        and product.display_spec(key) is not None
+                    )),
                 )
     return tuple((list(choices.values()) or empty)[:MAX_SUPPORTING_CALL_IDS])
 
@@ -327,6 +344,7 @@ def evidence_requirements(
 
 
 class ResultSelection(Contract):
+    specs: CatalogFields = Field(default_factory=list)
     task_index: StrictInt | None = Field(default=0, ge=0, lt=MAX_TASK_RESULTS)
     text: Text = Field(max_length=8000)
     evidence_refs: list[Text] = Field(default_factory=list, max_length=100)
@@ -344,13 +362,47 @@ class SubmitResults(Contract):
     results: list[ResultSelection] = Field(min_length=1, max_length=MAX_TASK_RESULTS)
 
 
-def selected_answer(selection: ResultSelection) -> AnswerCandidate:
+def _scoped_specs(selection: ResultSelection) -> list[CatalogBinding]:
+    """Resolve positions only against this result's ordered, canonical refs."""
+    bindings: list[CatalogBinding] = []
+    for field in selection.specs:
+        index, sep, key = field.partition(":")
+        if not sep or not index.isdecimal():
+            continue
+        position = int(index)
+        if not 1 <= position <= len(selection.evidence_refs):
+            raise ValueError("Use a 1-based position in submit_result.refs")
+        bindings.append(CatalogBinding(ref=selection.evidence_refs[position - 1], key=key or None))
+    if bindings and len(bindings) != len(selection.specs):
+        raise ValueError("Use N:key for every scoped spec, N: for missing data")
+    return bindings
+
+
+def selected_answer(
+    selection: ResultSelection, records: list[ToolRecord],
+) -> AnswerCandidate:
     explanation_refs = (
         selection.explanation_evidence_refs
         if selection.explanation_evidence_refs
         else selection.evidence_refs
     )
+    bindings = _scoped_specs(selection)
+    if selection.specs and not bindings:
+        keys: set[str] = set()
+        for record in records:
+            payload = record.result.result if record.result else None
+            if isinstance(payload, (CatalogResult, ComparisonResult, DetailsResult)):
+                products = [payload.product] if isinstance(payload, DetailsResult) else payload.products
+                for product in products:
+                    if product.evidence_ref in selection.evidence_refs:
+                        keys.update(product.specifications)
+        if keys and not set(selection.specs) <= keys:
+            raise ValueError(
+                "Unknown specification key. Copy an exact key or use N: for missing data."
+            )
     return AnswerCandidate(
+        specs=[] if bindings else selection.specs,
+        catalog_bindings=bindings,
         text=selection.text,
         evidence_refs=selection.evidence_refs,
         build_ref=selection.build_ref,
@@ -633,7 +685,7 @@ def _derive_part(
             )
             else "INSUFFICIENT_EVIDENCE"
         )
-    candidate = selected_answer(resolved_selection).model_copy(
+    candidate = selected_answer(resolved_selection, selected).model_copy(
         update={"build_ref": build_ref}
     )
     return TaskFinalCandidate(

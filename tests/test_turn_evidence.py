@@ -21,6 +21,7 @@ from ai_service.capabilities.assistant.react.contracts import (
     AnswerCandidate,
     CatalogResult,
     CompletionRequirement,
+    ConsultationExplanation,
     DialogueTurn,
     ReadWebPageResult,
     ToolCall,
@@ -325,6 +326,8 @@ async def test_driver_clarification_revalidated_as_server_question():
     assert "hệ điều hành" in result["response"]["text"]
     question = RespondAction(text="Bạn đang dùng Windows 10 hay Windows 11?")
     assert validate_response(question, ctx, [], [], user_message=message).text == result["response"]["text"]
+    untrusted = RespondAction(text="Windows 11 hỗ trợ driver 999, bạn đã cài chưa?")
+    assert validate_response(untrusted, ctx, [], [], user_message=message).text == result["response"]["text"]
     with pytest.raises(ValueError):
         normalize_control(call, [], message + " trên Windows 11", ctx)
     result["decision"]["action"]["text"] = result["response"]["text"] = "Driver 999 đã phát hành."
@@ -337,19 +340,115 @@ async def test_driver_clarification_revalidated_as_server_question():
 ])
 def test_measured_claims_prefer_structured_specs(name, field, amount, unit):
     from ai_service.capabilities.assistant.react.evidence_requirements import (
-        _attribute_support,
+        _web_attribute_support,
     )
 
     product = Catalog().product
     product.specifications = {field: amount}
     claim = AnswerCandidate(text=f"{name} 999{unit}")
     request = name.casefold()
-    assert not _attribute_support(request, f"{request} {amount}{unit}", claim)
-    assert not _attribute_support(request, f"{request} {amount} other 999{unit}", claim, product)
-    claim.text = f"{name} {amount}{unit}"
-    assert _attribute_support(request, f"{request} {amount}", claim, product)
-    claim.text += f", another component: 999{unit}"
-    assert _attribute_support(request, f"{request} {amount}", claim, product)
+    assert not _web_attribute_support(request, f"{request} {amount}{unit}", claim)
+    row = catalog_record([product])
+    for text in (claim.text, f"{name} {amount}{unit}", f"{name} {amount}{unit}, other 999{unit}"):
+        answer = submit_specs(row, f"Shop cho mình biết {name}?", [], text)
+        assert answer.status == "COMPLETED"
+        assert str(amount) in answer.text and "999" not in answer.text
+
+
+def catalog_record(products):
+    return ToolResult(
+        tool="search_catalog", tool_call_id="lookup", status="COMPLETED",
+        input_hash="a" * 64, constraints_revision=0,
+        result=CatalogResult(products=products),
+        evidence_refs=[p.evidence_ref for p in products],
+    )
+
+
+def submit_specs(row, question, fields, prose, tasks=ANSWER):
+    ctx = context()
+    ctx.completion_requirements = tasks
+    action = FinalAnswerAction(answer=AnswerCandidate(
+        text=prose, evidence_refs=row.evidence_refs, specs=fields,
+        explanation=ConsultationExplanation(text=prose, evidence_refs=row.evidence_refs),
+    ))
+    return validate_final_answer(
+        action, [row], ctx, tasks, PCBuildApplicationService(), user_message=question,
+    )
+
+
+def test_bound_fields_never_publish_unverified_prose_or_cross_product_values():
+    product = Catalog().product
+    product.name = "CPU Ryzen 5 7600"
+    product.specifications = {"tdp_watts": 65, "recommended_psu_w": 550}
+    question = "Shop cho mình biết TDP và nguồn đề xuất của Ryzen 7600?"
+    fields = list(product.specifications)
+    row = catalog_record([product])
+    original = row.model_dump()
+    for prose in ("TDP là 65 kW", "Nguồn nên dùng là 65 W. TDP của chip là 550 W.",
+                  "TDP 65W, tặng kèm tản nhiệt"):
+        answer = submit_specs(row, question, fields, prose)
+        assert answer.status == "COMPLETED" and prose not in answer.text
+        assert "tdp watts: 65" in answer.text and "recommended psu w: 550" in answer.text
+    assert row.model_dump() == original
+    row.constraints_revision += 1
+    with pytest.raises(ValueError, match="revision"):
+        submit_specs(row, question, fields, "test")
+
+
+def test_fields_follow_each_product_and_unknowns_never_echo_model_keys():
+    first = Catalog().product
+    first.name = "Board A"
+    first.specifications = {"ram_slots": 4, "m2_slots": 2}
+    second = first.model_copy(update={
+        "product_id": uuid4(), "name": "Board B", "evidence_ref": "other",
+        "specifications": {"ram_slots": 0, "m2_slots": None},
+    })
+    row = catalog_record([first, second])
+    question = "Shop có mấy khe RAM và M.2 trên từng bo?"
+    tasks = [CompletionRequirement(kind="ANSWER", product_ids=[first.product_id, second.product_id])]
+    answer = submit_specs(row, question, ["ram_slots", "m2_slots"], "Đều có 4 khe", tasks)
+    assert answer.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING"
+    assert answer.status == "UNRESOLVED"
+    a, b = answer.text.split("Board B")
+    assert "ram slots: 4" in a and "m2 slots: 2" in a
+    assert "ram slots: 0" in b and "m2 slots" not in b
+    assert "Đều có" not in answer.text
+    bad = submit_specs(row, question, ["invented"], "invented", tasks)
+    assert bad.status == "UNRESOLVED" and "invented" not in bad.text
+    tasks[0].product_ids.pop()
+    with pytest.raises(AnswerValidationError, match="outside"):
+        submit_specs(row, question, ["ram_slots"], "test", tasks)
+
+
+def test_catalog_exploration_does_not_grant_wrong_subject_evidence():
+    from ai_service.capabilities.assistant.react.contracts import SearchCatalogArgs
+
+    question = "Shop có RTX 4060 không?"
+    assert semantic_feedback(SearchCatalogArgs(query="RTX 5060"), question, context()) is None
+    product = Catalog().product
+    product.name = "RTX 5060"
+    product.specifications = {"vram_gb": 8}
+    with pytest.raises(AnswerValidationError, match="search_catalog"):
+        submit_specs(catalog_record([product]), question, ["vram_gb"], "Có")
+    correct = product.model_copy(update={
+        "product_id": uuid4(), "name": "RTX 4060", "evidence_ref": "correct",
+    })
+    with pytest.raises(AnswerValidationError, match="search_catalog"):
+        submit_specs(catalog_record([correct, product]), question, ["vram_gb"], "Có")
+
+
+def test_negative_lookup_accepts_category_alias_but_not_an_unrequested_filter():
+    from ai_service.capabilities.assistant.react.submissions import matches_lookup
+
+    def matches(query):
+        record = ToolRecord(call=ToolCall(
+            name="search_catalog", call_id="query", arguments={"query": query}
+        ))
+        return matches_lookup("Shop có mainboard B650 không?", record)
+
+    assert matches("motherboard B650")
+    assert not matches("motherboard B650 white")
+    assert not matches("motherboard B550")
 
 
 @pytest.mark.asyncio
@@ -506,3 +605,21 @@ def test_revalidation_rejects_a_catalog_only_answer_for_official_specs():
             PCBuildApplicationService(),
             user_message=INTEL,
         )
+
+    question = "Shop cho biết Intel i5-12400 có bao nhiêu luồng?"
+    action.answer.specs = ["threads"]
+    values["decision"] = FlexibleDecision(action=action).model_dump(mode="json")
+    values["answer"] = validate_final_answer(
+        action, [item], ctx, ANSWER, PCBuildApplicationService(), user_message=question,
+    ).model_dump(mode="json")
+
+    def publish():
+        return prepare_answer_publication(
+            values, base_snapshot(ctx), ctx, ANSWER, PCBuildApplicationService(),
+            user_message=question,
+        )
+
+    assert "threads: 12" in publish().answer.text
+    values["answer"]["text"] = CLAIM
+    with pytest.raises(ValueError, match="revalidated"):
+        publish()

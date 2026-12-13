@@ -261,20 +261,38 @@ def _build_clause(clause: str) -> bool:
     )
 
 
+def request_access(message: str) -> tuple[bool, bool]:
+    """Bind read-only and build guards once, independently of the soft tool offer."""
+    clauses = request_clauses(message)
+    if any(_build_clause(clause) for clause in clauses):
+        return False, True
+    read_only = bool(clauses) and all(
+        (_READ.search(clause) or _store_scope(clause)
+         or official_request(clause) or _independent_software_request(clause)
+         or _FIT.search(clause))
+        and not _WRITE_CLAUSE.search(clause)
+        for clause in clauses
+    )
+    return read_only, False
+
+
 def requests_build(message: str) -> bool:
-    return any(_build_clause(clause) for clause in request_clauses(message))
+    return request_access(message)[1]
 
 
 def official_request(clause: str) -> bool:
     return bool(_MANUFACTURER.search(clause) or _OFFICIAL.search(clause))
 
 
-def _shop_lookup(clause: str) -> bool:
+def _store_scope(clause: str) -> bool:
     return bool(
-        not _build_clause(clause)
-        and (_SHOP.search(clause) or (_PRICE.search(clause) and not _WEB.search(clause)
-                                      and not official_request(clause)))
+        _SHOP.search(clause) or (_PRICE.search(clause) and not _WEB.search(clause)
+                                 and not official_request(clause))
     )
+
+
+def _shop_lookup(clause: str) -> bool:
+    return not _build_clause(clause) and _store_scope(clause)
 
 
 def requires_catalog(message: str) -> bool:
@@ -358,13 +376,7 @@ def requests_build_from_saved_requirements(message: str) -> bool:
 
 
 def is_read_request(message: str) -> bool:
-    clauses = request_clauses(message)
-    return bool(clauses) and all(
-        (_READ.search(clause) or _shop_lookup(clause) or official_request(clause)
-         or _independent_software_request(clause) or _FIT.search(clause))
-        and not _WRITE_CLAUSE.search(clause) and not _build_clause(clause)
-        for clause in clauses
-    )
+    return request_access(message)[0]
 
 
 def _clause_intents(clause: str, context: ToolContext) -> set[RequestIntent]:

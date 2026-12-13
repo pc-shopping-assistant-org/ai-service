@@ -29,11 +29,16 @@ from ai_service.capabilities.assistant.react.actions import (
     action_calls,
 )
 from ai_service.capabilities.assistant.react.contracts import (
+    MAX_CATALOG_FIELDS,
     MAX_NATIVE_TOOL_CALLS,
     TOOL_SCHEMAS,
     AnswerCandidate,
     BuildResult,
+    CatalogBinding,
+    CatalogResult,
+    ComparisonResult,
     ControlRecord,
+    DetailsResult,
     ReactLimits,
     ToolCall,
     ToolContext,
@@ -93,7 +98,7 @@ from ai_service.infrastructure.token_breakdown import (
 )
 
 GEMINI_SIGNATURES_KEY = "__gemini_function_call_thought_signatures__"
-REACT_PROTOCOL_VERSION = "compact-native-tools-v7"
+REACT_PROTOCOL_VERSION = "compact-native-tools-v9"
 logger = logging.getLogger(__name__)
 
 REACT_SYSTEM_PROMPT = (
@@ -198,6 +203,10 @@ def project_model_response(decision: FlexibleDecision, message: str) -> AIMessag
             raise TypeError("Unsupported model interaction label")
         selections = [
             ResultSelection(
+                specs=answer.specs or [
+                    f"{answer.evidence_refs.index(binding.ref) + 1}:{binding.key or ''}"
+                    for binding in answer.catalog_bindings
+                ],
                 task_index=index,
                 text=answer.text,
                 evidence_refs=answer.evidence_refs,
@@ -261,6 +270,14 @@ def _tool_description(name: ToolName) -> str:
     return f"Execute {name.value} using validated arguments."
 
 
+def _has_catalog_evidence(records: list[ToolRecord]) -> bool:
+    return any(
+        row.result and row.result.status == "COMPLETED" and row.result.evidence_refs
+        and isinstance(row.result.result, (CatalogResult, ComparisonResult, DetailsResult))
+        for row in records
+    )
+
+
 def _compact_submission(
     schema: dict[str, Any], records: list[ToolRecord], context: ToolContext
 ) -> None:
@@ -288,6 +305,58 @@ def _compact_submission(
         node["additionalProperties"] = False
 
 
+def _field_menu(
+    choices: tuple[CatalogChoice, ...], limits: ReactLimits,
+) -> dict[int, tuple[int, str | None]]:
+    """One-based field -> (product handle, canonical key). Never truncate a menu."""
+    if not any(choice.keys for choice in choices):
+        return {}
+    menu: dict[int, tuple[int, str | None]] = {}
+    for product, choice in enumerate(choices, 1):
+        if choice.ref:
+            if len(menu) + len(choice.keys) + 1 > limits.max_catalog_field_handles:
+                return {}
+            for key in (*choice.keys, None):
+                menu[len(menu) + 1] = (product, key)
+    if len(json.dumps(menu, ensure_ascii=False).encode()) > limits.max_tool_context_bytes:
+        return {}
+    return menu
+
+
+def _handles(value: object, count: int, *, required: bool = False) -> list[int]:
+    if (
+        not isinstance(value, list) or (required and not value)
+        or any(type(i) is not int or not 1 <= i <= count for i in value)
+        or len(value) != len(set(value))
+    ):
+        raise ValueError("Expected unique handles from this submission menu")
+    return value
+
+
+def _resolve_catalog_selection(
+    result: dict[str, Any],
+    choices: tuple[CatalogChoice, ...],
+    menu: dict[int, tuple[int, str | None]],
+) -> list[CatalogBinding]:
+    indices = _handles(result.pop("evidence", None), len(choices), required=True)
+    selected = [choices[i - 1] for i in indices]
+    result["calls"] = list(dict.fromkeys(c.call_id for c in selected))
+    result["refs"] = [c.ref for c in selected if c.ref]
+    if not menu:
+        return []
+    handles = _handles(result.pop("specs", []), len(menu))
+    if len(handles) > MAX_CATALOG_FIELDS:
+        raise ValueError("Too many selected fields")
+    bindings = []
+    for handle in handles:
+        product, key = menu[handle]
+        ref = choices[product - 1].ref
+        if product not in indices or not ref:
+            raise ValueError("Field outside selected products")
+        bindings.append(CatalogBinding(ref=ref, key=key))
+    return bindings
+
+
 def _build_react_request_internal(
     message: str,
     transcript: list[ToolRecord],
@@ -301,6 +370,7 @@ def _build_react_request_internal(
     include_breakdown: bool = False,
     submission_mode: SubmissionMode = SubmissionMode.NATIVE,
     choices: tuple[CatalogChoice, ...] = (),
+    field_menu: dict[int, tuple[int, str | None]] | None = None,
 ) -> tuple[list[BaseMessage], list[dict[str, Any]], TokenBreakdown | None]:
     """Shared serving/training projection; no internal decision union in the prompt."""
     limits = limits or ReactLimits()
@@ -326,6 +396,8 @@ def _build_react_request_internal(
                 field for field in schema["required"] if field != "kind"
             ]
         description = CONTROL_DESCRIPTIONS[name]
+        if name == ControlName.SUBMIT_RESULT and not _has_catalog_evidence(records):
+            schema["properties"]["results"]["items"]["properties"].pop("specs", None)
         if compact and context is not None and name == ControlName.SUBMIT_RESULT:
             _compact_submission(schema, records, context)
             description = "Submit one grounded answer. Use refs for facts, calls for missing data, exact quotes for web sources."
@@ -348,16 +420,33 @@ def _build_react_request_internal(
             item = schemas[0]["parameters"]["properties"]["results"]["items"]
             item["properties"] = {
                 "explanation": item["properties"]["explanation"],
+                **({"specs": item["properties"]["specs"]} if "specs" in item["properties"] else {}),
                 "evidence": {"type": "array", "minItems": 1, "maxItems": len(choices),
                              "items": {"type": "integer", "enum": list(range(1, len(choices) + 1))}},
             }
             item["required"] = ["explanation", "evidence"]
             menu = {i: c.label for i, c in enumerate(choices, 1)}
             instruction += (
-                " Use only explanation and evidence (array of relevant menu numbers) in results[0]. "
+                " Use explanation and evidence (array of relevant menu numbers) in results[0]. "
                 "If requested specs are missing, identify the products and state the limitation. "
                 "Catalog evidence menu: " + json.dumps(menu, ensure_ascii=False)
             )
+            if field_menu:
+                item["properties"]["specs"] = {
+                    "type": "array", "maxItems": MAX_CATALOG_FIELDS,
+                    "items": {"type": "integer", "minimum": 1, "maximum": len(field_menu)},
+                }
+                instruction += (
+                    " For specs select field numbers only for products in evidence."
+                    " Field number -> [product number, key]. For a missing spec select"
+                    " the number with a null key. "
+                    + json.dumps(field_menu, ensure_ascii=False, separators=(",", ":"))
+                )
+            elif "specs" in item["properties"]:
+                item["properties"]["specs"]["description"] = (
+                    "Use exact specification keys or N:key where N is the position "
+                    "in your evidence array starting at 1. Use N: for missing data."
+                )
     system_prompt_only = REACT_SYSTEM_PROMPT
     repair_feedback_text = ""
     if repair:
@@ -698,6 +787,7 @@ class NativeFlexibleModel:
             choice_scope = (context.run_id, context.requirements.revision, context.task_message,
                             tuple(task.model_dump_json() for task in context.completion_requirements))
             choices = catalog_choices(transcript, context, context.task_message or message)
+        field_menu = _field_menu(choices, self.limits)
         provider_name, model_name, context_window = provider_model_metadata(
             self.provider
         )
@@ -719,6 +809,7 @@ class NativeFlexibleModel:
                 include_breakdown=True,
                 submission_mode=mode,
                 choices=choices,
+                field_menu=field_menu,
             )
         except ValueError as error:
             if str(error) == "REACT_MODEL_INPUT_TOO_LARGE":
@@ -773,7 +864,9 @@ class NativeFlexibleModel:
             token_estimator=breakdown.estimator if breakdown else None,
         )
         emitted_public_text = False
-        sink = self.text_sink
+        # The explanation arrives before the field selection. Never stream
+        # discarded catalog claims while waiting for the trusted rendering.
+        sink = None if _has_catalog_evidence(transcript) else self.text_sink
 
         async def _tracked_sink(text: str, replace: bool) -> None:
             nonlocal emitted_public_text
@@ -815,6 +908,7 @@ class NativeFlexibleModel:
                     or not any(results[0].get(key) for key in ("refs", "calls", "build_ref", "quotes", "evidence"))
                 ):
                     raise ValueError("Invalid submission fields")
+                bindings: list[CatalogBinding] = []
                 if choices:
                     if context is None or choice_scope != (
                         context.run_id, context.requirements.revision, context.task_message,
@@ -823,15 +917,12 @@ class NativeFlexibleModel:
                         transcript, context, context.task_message or message
                     ):
                         raise ValueError("Catalog evidence scope changed")
-                    indices = results[0].pop("evidence")
-                    if (not isinstance(indices, list)
-                            or any(type(i) is not int or not 1 <= i <= len(choices) for i in indices)
-                            or len(indices) != len(set(indices))):
-                        raise ValueError("Invalid catalog evidence handle")
-                    selected = [choices[i - 1] for i in indices]
-                    results[0]["calls"] = list(dict.fromkeys(c.call_id for c in selected))
-                    results[0]["refs"] = [c.ref for c in selected if c.ref]
+                    bindings = _resolve_catalog_selection(results[0], choices, field_menu)
                 submission = submission_decision(raw, transcript, context)
+                if bindings:
+                    if not isinstance(submission.action, FinalAnswerAction):
+                        raise ValueError("Catalog fields require a final answer")
+                    submission.action.answer.catalog_bindings = bindings
                 return submission.model_copy(update={"structured_submission": True})
             except ValueError:
                 self.last_rejection_reason = "Expected one valid submit_result with selected evidence."

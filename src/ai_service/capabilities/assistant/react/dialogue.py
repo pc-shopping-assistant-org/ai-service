@@ -22,7 +22,6 @@ from .contracts import (
 )
 from .evidence_requirements import (
     _os,
-    asks_for_os,
     evidence_needs,
     non_claim,
     require_evidence,
@@ -89,8 +88,15 @@ def validate_response(
     if not context.execution_allowed or not context.read_catalog_allowed:
         raise ValueError("Conversation execution is not authorized")
     current = project_current_tools(records, context)
+    if user_message:
+        context = context.model_copy(update={"task_message": user_message})
+    if (action.specs or action.catalog_bindings) and not action.evidence_refs:
+        raise ValueError("Specification fields require catalog evidence")
+    # Older models can ask about the missing input in plain text. Only the
+    # trusted question is published, so candidate phrasing and numbers are irrelevant.
     if action.clarification_fields or (
-        not current and action == RespondAction(text=action.text) and asks_for_os(action.text)
+        not current and action == RespondAction(text=action.text) and action.text.endswith("?")
+        and _os(action.text.casefold())
     ):
         expected = lookup_clarification(user_message or context.task_message or "", context)
         if expected and not current and (not action.clarification_fields or action == expected):
