@@ -25,8 +25,8 @@ CATALOG_PATH = REPO_ROOT / "benchmark" / "fixtures" / "catalog_snapshot.json"
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from benchmark.runner.adapters.base import AdapterResponse, ModelToolCall  # noqa: E402
-from benchmark.runner.evaluator import BenchmarkEvaluator  # noqa: E402
+from benchmark.runner.adapters.base import AdapterResponse, ModelToolCall
+from benchmark.runner.evaluator import BenchmarkEvaluator
 
 EXPECTED_COMMON_CATEGORIES = {
     "Product Lookup & Specifications": 20,

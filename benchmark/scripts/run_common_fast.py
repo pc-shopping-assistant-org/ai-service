@@ -8,7 +8,6 @@ validate_final_answer, and canonical BenchmarkEvaluator — no duplicated evalua
 from __future__ import annotations
 
 import argparse
-import asyncio
 import json
 import statistics
 import sys
@@ -24,13 +23,13 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from ai_service.capabilities.assistant.react.actions import (  # noqa: E402
+from ai_service.capabilities.assistant.react.actions import (
     ActionKind,
     FinalAnswerAction,
     RepairFeedback,
     RespondAction,
 )
-from ai_service.capabilities.assistant.react.contracts import (  # noqa: E402
+from ai_service.capabilities.assistant.react.contracts import (
     CatalogResult,
     ComparisonResult,
     CompletionRequirement,
@@ -42,20 +41,30 @@ from ai_service.capabilities.assistant.react.contracts import (  # noqa: E402
     ToolRecord,
     ToolResult,
 )
-from ai_service.capabilities.assistant.react.control_actions import submission_decision  # noqa: E402
-from ai_service.capabilities.assistant.react.outcomes import validate_final_answer  # noqa: E402
-from ai_service.capabilities.assistant.react.submissions import catalog_choices  # noqa: E402
-from ai_service.capabilities.assistant.react.tools import call_hash  # noqa: E402
-from ai_service.capabilities.assistant.requirements.contracts import CanonicalRequirementState  # noqa: E402
-from ai_service.capabilities.pc_builder.application.service import PCBuildApplicationService  # noqa: E402
-from ai_service.config.qwen import SubmissionMode  # noqa: E402
-from ai_service.infrastructure.providers.react_model import (  # noqa: E402
+from ai_service.capabilities.assistant.react.control_actions import (
+    submission_decision,
+)
+from ai_service.capabilities.assistant.react.outcomes import (
+    validate_final_answer,
+)
+from ai_service.capabilities.assistant.react.submissions import (
+    catalog_choices,
+)
+from ai_service.capabilities.assistant.react.tools import call_hash
+from ai_service.capabilities.assistant.requirements.contracts import (
+    CanonicalRequirementState,
+)
+from ai_service.capabilities.pc_builder.application.service import (
+    PCBuildApplicationService,
+)
+from ai_service.config.qwen import SubmissionMode
+from ai_service.infrastructure.providers.react_model import (
     _build_react_request_internal,
     _field_menu,
     _resolve_catalog_selection,
 )
-from benchmark.runner.adapters.base import AdapterResponse, ModelToolCall  # noqa: E402
-from benchmark.runner.evaluator import BenchmarkEvaluator  # noqa: E402
+from benchmark.runner.adapters.base import AdapterResponse, ModelToolCall
+from benchmark.runner.evaluator import BenchmarkEvaluator
 
 DATASET_MAP = {
     "smoke": REPO_ROOT / "benchmark" / "dataset" / "smoke_suite.json",
@@ -210,14 +219,14 @@ def run_fast_case(case: dict[str, Any], catalog_by_id: dict[str, dict[str, Any]]
             elif bindings and isinstance(decision.action, RespondAction):
                 decision.action.catalog_bindings = bindings
             if not isinstance(decision.action, FinalAnswerAction):
-                raise ValueError(f"Unexpected action {decision.action.kind}")
+                raise TypeError(f"Unexpected action {decision.action.kind}")
             validated = validate_final_answer(decision.action, [result], ctx, tasks, service, user_message=message)
             accepted = True
             published_text = validated.text
             submitted_refs = list(validated.evidence_refs)
             bound_keys = [b.key for b in decision.action.answer.catalog_bindings]
             break
-        except Exception as exc:
+        except (ValueError, TypeError, KeyError, IndexError, json.JSONDecodeError) as exc:
             last_error = str(exc)
             repair = RepairFeedback(code="MISSING_EVIDENCE", allowed_next_actions=[ActionKind.FINAL_ANSWER])
 
@@ -284,7 +293,7 @@ def main() -> None:
         res = run_fast_case(c, catalog_by_id, base_url=args.base_url, api_key=args.api_key, model=args.model, evaluator=evaluator)
         rows.append(res)
         print(
-            f"  {res['id']} [{res['difficulty']:8}] rt_acc={str(res['runtime_accepted']):5} eval={res['evaluator_outcome']:10} "
+            f"  {res['id']} [{res['difficulty']:8}] rt_acc={res['runtime_accepted']!s:5} eval={res['evaluator_outcome']:10} "
             f"att={res['attempts']} {res['elapsed_s']:5.1f}s tok={res['prompt_tokens']}/{res['completion_tokens']} keys={res['bound_keys']}",
             flush=True,
         )
