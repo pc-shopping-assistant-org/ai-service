@@ -48,18 +48,26 @@ from ai_service.capabilities.assistant.react.control_actions import (
     allowed_controls,
     control_input,
     normalize_control,
+    submission_decision,
 )
 from ai_service.capabilities.assistant.react.model_contracts import (
     RequirementInput,
     RequirementProposalInput,
     ResultInput,
 )
+from ai_service.capabilities.assistant.react.submission_normalization import (
+    grounded_submission_candidate,
+)
 from ai_service.capabilities.assistant.react.submissions import (
+    CatalogChoice,
     ResultSelection,
+    catalog_choices,
+    is_negative_lookup_result,
 )
 from ai_service.capabilities.assistant.source_quotes import (
     project_requirement_draft,
 )
+from ai_service.config.qwen import SubmissionMode
 from ai_service.infrastructure.action_observability import observe_action
 from ai_service.infrastructure.llm_observability import (
     LLMCallContext,
@@ -253,6 +261,31 @@ def _tool_description(name: ToolName) -> str:
     return f"Execute {name.value} using validated arguments."
 
 
+def _compact_submission(
+    schema: dict[str, Any], records: list[ToolRecord], context: ToolContext
+) -> None:
+    """Expose only identifiers available for a single current task."""
+    results = schema["properties"]["results"]
+    results.update(minItems=1, maxItems=1)
+    item = results["items"]
+    fields = item["properties"]
+    fields["explanation"]["description"] = "Answer in the user's language. No URLs."
+    if context.saved_build or any(row.result and row.result.evidence_refs for row in records):
+        fields["refs"]["description"] = "Select evidence_ref values from the observations."
+    else:
+        fields.pop("refs")
+    if not context.saved_build and not any(
+        row.result and isinstance(row.result.result, BuildResult) for row in records
+    ):
+        fields.pop("build_ref")
+    if any(row.result and (not row.result.evidence_refs or is_negative_lookup_result(row.result)) for row in records):
+        fields["calls"]["description"] = "Select supporting tool call IDs, especially for empty results."
+    else:
+        fields.pop("calls")
+    for node in (schema, item):
+        node["additionalProperties"] = False
+
+
 def _build_react_request_internal(
     message: str,
     transcript: list[ToolRecord],
@@ -264,12 +297,14 @@ def _build_react_request_internal(
     limits: ReactLimits | None = None,
     model_name: str | None = None,
     include_breakdown: bool = False,
+    submission_mode: SubmissionMode = SubmissionMode.NATIVE,
+    choices: tuple[CatalogChoice, ...] = (),
 ) -> tuple[list[BaseMessage], list[dict[str, Any]], TokenBreakdown | None]:
     """Shared serving/training projection; no internal decision union in the prompt."""
     limits = limits or ReactLimits()
     records = [ToolRecord.model_validate(item.model_dump()) for item in transcript]
     require_tool_results(records)
-    schemas = [
+    schemas: list[dict[str, Any]] = [
         {
             "name": name.value,
             "description": _tool_description(name),
@@ -277,6 +312,10 @@ def _build_react_request_internal(
         }
         for name in allowed
     ]
+    compact = (
+        submission_mode != SubmissionMode.NATIVE and context is not None
+        and len(context.completion_requirements) <= 1
+    )
     for name in allowed_controls(records, context, repair):
         schema = model_tool_schema(control_input(name, records))
         schema.get("properties", {}).pop("kind", None)
@@ -284,14 +323,39 @@ def _build_react_request_internal(
             schema["required"] = [
                 field for field in schema["required"] if field != "kind"
             ]
+        description = CONTROL_DESCRIPTIONS[name]
+        if compact and context is not None and name == ControlName.SUBMIT_RESULT:
+            _compact_submission(schema, records, context)
+            description = "Submit one grounded answer. Use refs for facts, calls for missing data, exact quotes for web sources."
         schemas.append(
             {
                 "name": name.value,
-                "description": CONTROL_DESCRIPTIONS[name],
+                "description": description,
                 "parameters": schema,
             }
         )
     instruction = REACT_SYSTEM_PROMPT
+    if (
+        compact and submission_mode == SubmissionMode.CONSTRAINED and repair
+        and repair.allowed_next_actions == [ActionKind.FINAL_ANSWER]
+        and any(tool["name"] == ControlName.SUBMIT_RESULT for tool in schemas)
+    ):
+        schemas = [tool for tool in schemas if tool["name"] == ControlName.SUBMIT_RESULT]
+        instruction += " For this submission only, return submit_result arguments as JSON with a results array. Do not emit tool calls."
+        if choices:
+            item = schemas[0]["parameters"]["properties"]["results"]["items"]
+            item["properties"] = {
+                "explanation": item["properties"]["explanation"],
+                "evidence": {"type": "array", "minItems": 1, "maxItems": len(choices),
+                             "items": {"type": "integer", "enum": list(range(1, len(choices) + 1))}},
+            }
+            item["required"] = ["explanation", "evidence"]
+            menu = {i: c.label for i, c in enumerate(choices, 1)}
+            instruction += (
+                " Use only explanation and evidence (array of relevant menu numbers) in results[0]. "
+                "If requested specs are missing, identify the products and state the limitation. "
+                "Catalog evidence menu: " + json.dumps(menu, ensure_ascii=False)
+            )
     system_prompt_only = REACT_SYSTEM_PROMPT
     repair_feedback_text = ""
     if repair:
@@ -539,6 +603,17 @@ def parse_flexible_response(
                 return None
         else:
             decision = FlexibleDecision(action=RespondAction(text=text))
+            if (
+                repair and context is not None
+                and ActionKind.RESPOND not in repair.allowed_next_actions
+                and ControlName.SUBMIT_RESULT in allowed_controls(records, context, repair)
+            ):
+                candidate = grounded_submission_candidate(
+                    text, records, context,
+                    missing_lookup=repair.code == "MISSING_EVIDENCE" and repair.missing_fields == ["submit_result.calls"],
+                )
+                if candidate is not None:
+                    decision = FlexibleDecision(action=candidate)
         kind = (
             ActionKind.CALL_TOOL
             if isinstance(decision.action, CallToolsAction)
@@ -613,6 +688,14 @@ class NativeFlexibleModel:
         context: ToolContext | None = None,
     ) -> FlexibleDecision | None:
         self.last_rejection_reason = None
+        mode = SubmissionMode(getattr(self.provider, "submission_mode", SubmissionMode.NATIVE))
+        choices: tuple[CatalogChoice, ...] = ()
+        choice_scope = None
+        if (mode == SubmissionMode.CONSTRAINED and context and repair
+                and repair.allowed_next_actions == [ActionKind.FINAL_ANSWER]):
+            choice_scope = (context.run_id, context.requirements.revision, context.task_message,
+                            tuple(task.model_dump_json() for task in context.completion_requirements))
+            choices = catalog_choices(transcript, context, context.task_message or message)
         provider_name, model_name, context_window = provider_model_metadata(
             self.provider
         )
@@ -632,6 +715,8 @@ class NativeFlexibleModel:
                 limits=self.limits,
                 model_name=model_name,
                 include_breakdown=True,
+                submission_mode=mode,
+                choices=choices,
             )
         except ValueError as error:
             if str(error) == "REACT_MODEL_INPUT_TOO_LARGE":
@@ -662,10 +747,23 @@ class NativeFlexibleModel:
                 options["tool_choice"] = ControlName.SUBMIT_RESULT.value
             else:
                 options["tool_choice"] = "required"
-        bound = self._model.bind_tools(schemas, **options) if schemas else self._model
+        constrained = (
+            mode == SubmissionMode.CONSTRAINED and context is not None
+            and len(context.completion_requirements) <= 1
+            and options.get("tool_choice") == ControlName.SUBMIT_RESULT
+        )
+        if constrained:
+            bound = self._model.bind_tools([], response_format={
+                "type": "json_schema",
+                "json_schema": {"name": ControlName.SUBMIT_RESULT.value, "schema": schemas[0]["parameters"]},
+            })
+        else:
+            bound = self._model.bind_tools(schemas, **options) if schemas else self._model
         offered_names = [schema["name"] for schema in schemas]
         observe_action(
             "action_schema",
+            submission_mode=mode.value,
+            constrained=constrained,
             tools=[name for name in offered_names if name not in CONTROL_SCHEMAS],
             controls=[name for name in offered_names if name in CONTROL_SCHEMAS],
             schema_bytes=len(json.dumps(schemas, ensure_ascii=False).encode("utf-8")),
@@ -692,12 +790,50 @@ class NativeFlexibleModel:
         response = await invoke_provider(
             lambda: (
                 stream_public_text(bound, messages, _tracked_sink)
-                if sink is not None and isinstance(bound, StreamingModel)
+                if not constrained and sink is not None and isinstance(bound, StreamingModel)
                 else bound.ainvoke(messages)
             ),
             can_retry=lambda: not emitted_public_text,
             call_context=call_context,
         )
+        if constrained:
+            try:
+                if response.invalid_tool_calls or response.tool_calls or response.response_metadata.get("finish_reason") == "length":
+                    raise ValueError("Expected a complete JSON submission")
+                raw = json.loads(_response_text(response))
+                if not isinstance(raw, dict) or set(raw) != {"results"}:
+                    raise ValueError("Expected one submission")
+                results = raw["results"]
+                fields = schemas[0]["parameters"]["properties"]["results"]["items"]["properties"]
+                if (
+                    not isinstance(results, list) or len(results) != 1
+                    or not isinstance(results[0], dict) or not set(results[0]) <= fields.keys()
+                    or not isinstance(results[0].get("explanation"), str)
+                    or not results[0]["explanation"].strip()
+                    or not any(results[0].get(key) for key in ("refs", "calls", "build_ref", "quotes", "evidence"))
+                ):
+                    raise ValueError("Invalid submission fields")
+                if choices:
+                    if context is None or choice_scope != (
+                        context.run_id, context.requirements.revision, context.task_message,
+                        tuple(task.model_dump_json() for task in context.completion_requirements)
+                    ) or choices != catalog_choices(
+                        transcript, context, context.task_message or message
+                    ):
+                        raise ValueError("Catalog evidence scope changed")
+                    indices = results[0].pop("evidence")
+                    if (not isinstance(indices, list)
+                            or any(type(i) is not int or not 1 <= i <= len(choices) for i in indices)
+                            or len(indices) != len(set(indices))):
+                        raise ValueError("Invalid catalog evidence handle")
+                    selected = [choices[i - 1] for i in indices]
+                    results[0]["calls"] = list(dict.fromkeys(c.call_id for c in selected))
+                    results[0]["refs"] = [c.ref for c in selected if c.ref]
+                submission = submission_decision(raw, transcript, context)
+                return submission.model_copy(update={"structured_submission": True})
+            except ValueError:
+                self.last_rejection_reason = "Expected one valid submit_result with selected evidence."
+                return None
         rejections: list[str] = []
         decision = parse_flexible_response(
             response,

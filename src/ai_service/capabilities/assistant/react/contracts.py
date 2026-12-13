@@ -106,17 +106,17 @@ class ToolName(StrEnum):
 
 
 class SearchCatalogArgs(Contract):
-    """Search store products by concise keyword, semantic need, and optional filters."""
+    """Find store products. Search by identity, then read requested specs from results or details."""
 
     query: Text | None = Field(
         default=None,
         max_length=MAX_CATALOG_KEYWORD_CHARS,
-        description="Concise product keyword, model name, or '*' for general catalog listing.",
+        description="Model or identifying capacity only (e.g. '2TB'). Exclude the category and attributes being asked about. '*' lists products.",
     )
     semantic_query: Text | None = Field(
         default=None,
         max_length=1000,
-        description="Natural-language usage description, aesthetic, or feature preferences.",
+        description="Usage or preferences for discovery only. Omit for specific product lookups.",
     )
     brand: Text | None = Field(
         default=None,
@@ -126,7 +126,7 @@ class SearchCatalogArgs(Contract):
     category: Text | None = Field(
         default=None,
         max_length=100,
-        description="Catalog hardware type code (e.g. MONITOR, HEADSET, GPU) or catalog category name. Omit if unsure.",
+        description="Product type (e.g. PSU, MAINBOARD, MONITOR, HEADSET, GPU), not a component inside it. Omit if unsure.",
     )
     min_price: NonNegativeInt | None = Field(
         default=None,

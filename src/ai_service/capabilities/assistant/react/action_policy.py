@@ -14,6 +14,7 @@ from ai_service.capabilities.web_search.research_contracts import (
 from .contracts import (
     CatalogResult,
     CompareProductsArgs,
+    ComparisonResult,
     DetailsResult,
     ToolContext,
     ToolName,
@@ -56,7 +57,8 @@ _COURTESY = re.compile(
 _CLAUSES = re.compile(
     r"[;!?\n]+|\b(?:sau do|dong thoi|roi|and then)\b"
     r"|\b(?:va|and)\b(?=\s+(?:tim|tra cuu|so sanh|kiem tra|build|rap|lap|"
-    r"doi|thay|nang cap|find|compare|research|check|replace|upgrade)\b)"
+    r"doi|thay|nang cap|cho minh|cho toi|tai|lay|gui|tu van|goi y|"
+    r"find|compare|research|check|replace|upgrade|download|send|get)\b)"
 )
 _BUILD = re.compile(
     r"^(?:build|rap|lap|dung|tao|len|assemble|configure)\b"
@@ -67,6 +69,13 @@ _BUILD = re.compile(
     r"|^(?:doi|thay|nang cap|giam|tang|chuyen|replace|upgrade|change)\b"
     r".*\b(?:trong (?:bo|dan|cau hinh)|cau hinh|ngan sach|in (?:my|the) build)\b"
 )
+_SYSTEM_ADVICE = re.compile(
+    r"^(?:tu van|goi y|de xuat|chon|recommend|suggest)\b"
+    r"(?:\s+(?:giup|cho|minh|toi|em|mot|nguyen|tron|me|a|complete|full))*"
+    r"\s+(?:dan pc|bo pc|dan may|bo may tinh|cau hinh pc|pc(?= (?:de|cho|choi|lam|gaming|van phong)\b)|"
+    r"pc hoan chinh|pc tron bo|pc build|gaming pc|desktop pc)\b"
+)
+_SYSTEM_NEED = re.compile(r"^(?:mot|nguyen) (?:bo pc|dan pc|bo may tinh|dan may)\b")
 _READ = re.compile(
     r"^(?:tim|liet ke|xem|search|find|show|so sanh|compare|tra cuu|kiem tra|"
     r"explain|research|check|look up|giai thich|nho giai thich)\b"
@@ -83,7 +92,7 @@ _PART = re.compile(
     r"man hinh|monitor|chuot|ban phim|tai nghe|keyboard|mouse)\b"
 )
 _SAVED_TARGET = re.compile(
-    r"\b(?:(?:cau hinh|dan may|bo pc)(?: nay| cu| cua minh| da luu| truoc)|"
+    r"\b(?:(?:cau hinh(?: pc)?|dan may|dan pc|bo pc)(?: nay| cu| cua minh| da luu| truoc)|"
     r"(?:my|the|saved|previous) build)\b"
 )
 _COMPARE = re.compile(r"^(?:so sanh|compare)\s+.+|\b(?:khac gi|khac nhau the nao)\b")
@@ -106,7 +115,15 @@ _SOFTWARE = re.compile(r"\b(?:driver|firmware|bios|chipset driver)\b")
 _RELEASE = re.compile(
     r"\b(?:moi nhat|phien ban|cap nhat|tai|version|update|download|latest)\b"
 )
-_WEB = re.compile(r"\b(?:hang|nha san xuat|tren web|official|website)\b")
+_WEB = re.compile(
+    r"\b(?:theo hang|tu hang|trang hang|nha san xuat|"
+    r"tren web|chinh thuc|official|website|manufacturer|datasheet)\b"
+)
+_SHOP = re.compile(
+    r"\b(?:shop|gearpc|catalog|tai cua hang|o cua hang|cua hang (?:minh|ban|co)|"
+    r"dang ban|con hang|het hang|ton kho|in stock|out of stock|your store)\b"
+)
+_PRICE = re.compile(r"\b(?:gia ban|bao gia|gia bao nhieu|gia tai shop|shop price)\b")
 _FOLLOWUP_PRICE = re.compile(
     r"^(?:con|mau do|con do|the other|what about)\b.*\b(?:gia|price)\b"
 )
@@ -115,13 +132,15 @@ _BOARD = re.compile(r"\b(?:mainboard|main|bo mach chu|motherboard)\b")
 _VERSION_LOOKUP = re.compile(
     r"\b(?:moi nhat|phien ban nao|tai ve|latest|what version|download)\b"
 )
+_SOFTWARE_REQUEST = re.compile(
+    r"^(?:driver|firmware|bios|tai|lay|gui|cai|nen cai|tu van|goi y|send|get|download|install)\b"
+)
+_CATALOG_READS = frozenset({
+    ToolName.SEARCH_CATALOG, ToolName.GET_PRODUCT_DETAILS, ToolName.COMPARE_PRODUCTS,
+})
 _LANES = {
     RequestIntent.SEARCH: {ToolName.SEARCH_CATALOG, ToolName.GET_PRODUCT_DETAILS},
-    RequestIntent.COMPARE: {
-        ToolName.SEARCH_CATALOG,
-        ToolName.GET_PRODUCT_DETAILS,
-        ToolName.COMPARE_PRODUCTS,
-    },
+    RequestIntent.COMPARE: _CATALOG_READS,
     RequestIntent.HARDWARE: {ToolName.RESEARCH_HARDWARE, ToolName.GET_PRODUCT_DETAILS},
     RequestIntent.COMPATIBILITY: {ToolName.RESEARCH_COMPATIBILITY},
     RequestIntent.WORKLOAD: {ToolName.RESEARCH_WORKLOAD},
@@ -145,13 +164,69 @@ def request_clauses(message: str) -> tuple[str, ...]:
     )
 
 
+def _build_clause(clause: str) -> bool:
+    if _BUILD.search(clause):
+        return True
+    if _SAVED_TARGET.search(clause) or _FIT.search(clause):
+        return False
+    if _SYSTEM_ADVICE.search(clause):
+        return True
+    return bool(
+        _SYSTEM_NEED.search(clause) and not _SHOP.search(clause)
+        and re.search(r"\b(?:ngan sach|tam|duoi|toi da|khoang)\s+\d", clause)
+        and not re.search(r"\b(?:co|khong|nao|gi|sao|bao nhieu)\b", clause)
+    )
+
+
 def requests_build(message: str) -> bool:
-    return any(_BUILD.search(clause) for clause in request_clauses(message))
+    return any(_build_clause(clause) for clause in request_clauses(message))
+
+
+def _shop_lookup(clause: str) -> bool:
+    return bool(
+        not _build_clause(clause)
+        and (_SHOP.search(clause) or (_PRICE.search(clause) and not _WEB.search(clause)))
+    )
+
+
+def requires_catalog(message: str) -> bool:
+    return any(_shop_lookup(clause) for clause in request_clauses(message))
+
+
+def catalog_feedback(
+    message: str, records: list[ToolRecord], refs: list[str],
+    negative_calls: tuple[str, ...] = (),
+) -> str | None:
+    """Only current, selected catalog evidence can establish a shop result."""
+    from .submissions import matches_lookup
+
+    if not requires_catalog(message):
+        return None
+    for row in records:
+        if row.call.name not in _CATALOG_READS or not row.result:
+            continue
+        if row.call.call_id in negative_calls and (
+            row.call.name != ToolName.SEARCH_CATALOG or matches_lookup(message, row)
+        ):
+            # The existing negative-answer validator checks the actual outcome.
+            return None
+        payload = row.result.result
+        if row.result.status == "COMPLETED" and isinstance(
+            payload, (CatalogResult, DetailsResult, ComparisonResult)
+        ):
+            products = [payload.product] if isinstance(payload, DetailsResult) else payload.products
+            if any(
+                p.evidence_ref in refs and p.evidence_ref in row.result.evidence_refs
+                and matches_lookup(message, row, p)
+                for p in products
+            ):
+                return None
+    return "Use search_catalog or get_product_details and cite the shop product. Web sources cannot establish shop price or stock."
 
 
 def requests_build_from_saved_requirements(message: str) -> bool:
     return any(
-        _BUILD.search(clause)
+        _build_clause(clause)
         and re.search(
             r"\b(?:theo yeu cau da xac nhan|using the confirmed requirements)\b", clause
         )
@@ -162,7 +237,9 @@ def requests_build_from_saved_requirements(message: str) -> bool:
 def is_read_request(message: str) -> bool:
     clauses = request_clauses(message)
     return bool(clauses) and all(
-        _READ.search(clause) and not _WRITE_CLAUSE.search(clause) for clause in clauses
+        (_READ.search(clause) or _shop_lookup(clause))
+        and not _WRITE_CLAUSE.search(clause) and not _build_clause(clause)
+        for clause in clauses
     )
 
 
@@ -170,26 +247,25 @@ def _clause_intents(clause: str, context: ToolContext) -> set[RequestIntent]:
     part = _PART.search(clause)
     saved = context.saved_build is not None and _SAVED_TARGET.search(clause)
     intents = set()
-    if _BUILD.search(clause):
+    if _build_clause(clause):
         intents.add(RequestIntent.BUILD)
     if _COMPARE.search(clause) and (part or saved or context.completion_requirements):
         intents.add(RequestIntent.COMPARE)
-    if _SEARCH.search(clause) and part and not _WEB.search(clause):
+    shop = _shop_lookup(clause)
+    if shop or (_SEARCH.search(clause) and part and not _WEB.search(clause)):
         intents.add(RequestIntent.SEARCH)
     fit = bool(_FIT.search(clause) and (part or saved))
     if fit:
         intents.add(RequestIntent.COMPATIBILITY)
     if _WORKLOAD.search(clause) and _BENCHMARK.search(clause):
         intents.add(RequestIntent.WORKLOAD)
-    if _SOFTWARE.search(clause) and (
-        _VERSION_LOOKUP.search(clause)
-        or (not fit and (_RELEASE.search(clause) or _LOOKUP.search(clause)))
-    ):
+    if _independent_software_request(clause):
         intents.add(RequestIntent.DRIVER)
     if (
-        part
-        and _SPECS.search(clause)
-        and (_LOOKUP.search(clause) or _WEB.search(clause))
+        (part or _WEB.search(clause))
+        and (_SPECS.search(clause) or (_WEB.search(clause) and part))
+        and (not shop or _WEB.search(clause))
+        and not _build_clause(clause)
     ):
         intents.add(RequestIntent.HARDWARE)
     if saved and RequestIntent.BUILD not in intents:
@@ -245,18 +321,27 @@ def relevant_offer(
     )
 
 
+def _independent_software_request(clause: str) -> bool:
+    return bool(
+        _SOFTWARE.search(clause)
+        and (
+            _VERSION_LOOKUP.search(clause)
+            or (
+                not _FIT.search(clause)
+                and (
+                    _RELEASE.search(clause)
+                    or _LOOKUP.search(clause)
+                    or _SOFTWARE_REQUEST.search(clause)
+                )
+            )
+        )
+    )
+
+
 def _hardware_pair_question(message: str) -> bool:
-    clauses = request_clauses(message)
     return any(
         _FIT.search(part) and _PROCESSOR.search(part) and _BOARD.search(part)
-        for part in clauses
-    ) and not any(
-        _SOFTWARE.search(part)
-        and (
-            _VERSION_LOOKUP.search(part)
-            or (not _FIT.search(part) and _RELEASE.search(part))
-        )
-        for part in clauses
+        for part in request_clauses(message)
     )
 
 
@@ -280,6 +365,9 @@ def semantic_feedback(args: Contract, message: str, context: ToolContext) -> str
     if (
         isinstance(args, ResearchDriverArgs)
         and _hardware_pair_question(message)
+        and not any(
+            _independent_software_request(clause) for clause in request_clauses(message)
+        )
         and (
             args.software_type != SoftwareType.BIOS_UPDATE
             or not any(_SOFTWARE.search(clause) for clause in request_clauses(message))

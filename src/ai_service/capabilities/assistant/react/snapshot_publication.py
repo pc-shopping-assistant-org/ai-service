@@ -622,7 +622,7 @@ class FlexiblePublicationInput(Contract):
             prepared = prepare_answer_publication(
                 values,
                 self.accepted,
-                context,
+                context.model_copy(update={"task_message": self.task_message}),
                 tasks,
                 service,
                 accepted_proposal=proposal,

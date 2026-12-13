@@ -15,8 +15,10 @@ from ai_service.capabilities.assistant.public_contracts import AgentActivityStag
 from ai_service.capabilities.assistant.react.action_policy import (
     ActionOffer,
     RequestIntent,
+    catalog_feedback,
     relevant_offer,
     required_read,
+    requires_catalog,
     semantic_feedback,
     turn_intents,
 )
@@ -35,21 +37,31 @@ from ai_service.capabilities.assistant.react.actions import (
 )
 from ai_service.capabilities.assistant.react.build_clarification import (
     build_clarification,
+    unsupported_in,
+    unsupported_limitation,
+    unsupported_repair_hints,
+    unsupported_requirements,
 )
 from ai_service.capabilities.assistant.react.contracts import (
     TOOL_SCHEMAS,
     AnswerCandidate,
     BuildResult,
+    CatalogResult,
     ComparisonResult,
     ReadWebPageResult,
     ResearchResult,
+    SearchCatalogArgs,
     ToolCall,
+    ToolContext,
     ToolError,
     ToolName,
     ToolRecord,
     ToolResult,
 )
-from ai_service.capabilities.assistant.react.control_actions import allowed_controls
+from ai_service.capabilities.assistant.react.control_actions import (
+    ControlName,
+    allowed_controls,
+)
 from ai_service.capabilities.assistant.react.dialogue import validate_response
 from ai_service.capabilities.assistant.react.outcomes import (
     AnswerValidationError,
@@ -60,8 +72,12 @@ from ai_service.capabilities.assistant.react.phases import ReActPhase
 from ai_service.capabilities.assistant.react.proposal_resolution import (
     resolve_requirement_proposal,
 )
+from ai_service.capabilities.assistant.react.submission_normalization import (
+    grounded_submission_candidate,
+)
 from ai_service.capabilities.assistant.react.submissions import (
-    is_negative_completed_result,
+    catalog_choices,
+    is_negative_lookup_result,
     is_unavailable_tool_result,
 )
 from ai_service.capabilities.assistant.react.tools import (
@@ -74,11 +90,19 @@ from ai_service.capabilities.assistant.requirements.catalog_policy import (
     build_needs_catalog,
     draft_needs_catalog,
 )
-from ai_service.capabilities.assistant.requirements.compiler import compile_requirements
-from ai_service.capabilities.assistant.requirements.contracts import TextValue
+from ai_service.capabilities.assistant.requirements.compiler import (
+    BUDGET_OPERATORS,
+    compile_requirements,
+)
+from ai_service.capabilities.assistant.requirements.contracts import (
+    QuantityValue,
+    TextValue,
+)
 from ai_service.capabilities.assistant.requirements.pending_resolution import (
     PendingResolution,
 )
+from ai_service.capabilities.assistant.requirements.resolver import DraftItem
+from ai_service.capabilities.assistant.requirements.units import verify_quantity
 from ai_service.capabilities.assistant.requirements.user_admission import (
     UserRequirementReceipt,
     apply_user_receipt,
@@ -105,6 +129,26 @@ _MODEL_DRAFTING_PENDING_REASONS = frozenset(
     }
 )
 logger = logging.getLogger(__name__)
+
+
+def _budget_repair_hint(
+    index: int, item: DraftItem, source: str, quantity_reason: str
+) -> str:
+    value = item.value
+    assert isinstance(value, QuantityValue)
+    quote = source[item.start : item.end]
+    hint = (
+        f"propose_requirements.item[{index}] SETUP.budget {item.operator} "
+        f"{value.amount} {value.unit}, quote={quote[:160]!r}, "
+        f"quantity evidence={quantity_reason}. "
+        f"Supported operators: {', '.join(BUDGET_OPERATORS)}."
+    )
+    if item.operator not in BUDGET_OPERATORS:
+        return (
+            f"{hint} Keep the user's lower bound when stated. Ask whether a spending "
+            "cap is sufficient if the requested bound is unsupported."
+        )
+    return f"{hint} Copy the exact quote that supports the proposed amount and unit."
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,6 +267,51 @@ def build_loop_nodes(
             task_indices=task_indices,
             next_actions=next_actions,
         )
+
+    def ask_unsupported(state: FlexibleState) -> FlexibleState:
+        """Reply to the unsupported-requirement repair was not a faithful re-proposal.
+
+        Only that specific failure ends here; every other validation error keeps
+        its own repair feedback. The user's original requirements stay accepted.
+        """
+        pending = state["unsupported_repair"]
+        assert pending is not None
+        question = AskClarificationAction.model_validate(pending["question"])
+        update = wait_for_build_input(state, question)
+        update.update({
+                "unsupported_repair": None,
+                "working_requirements": pending["requirements"],
+                "user_receipts": [*state.get("user_receipts", []), pending["receipt"]],
+                "requirement_admission_pending": False,
+        })
+        return runtime.acknowledge_control(state, update)
+
+    def promote_plain_text(
+        state: FlexibleState,
+        text: str,
+        transcript: list[ToolRecord],
+        ctx: ToolContext,
+        offer: ActionOffer | None,
+        *,
+        missing_lookup: bool = False,
+    ) -> FlexibleState | None:
+        """Single plain-text path: eligibility first, then grounded derivation."""
+        feedback = (
+            RepairFeedback.model_validate(state["repair_feedback"])
+            if state.get("repair_feedback")
+            else None
+        )
+        if ControlName.SUBMIT_RESULT not in allowed_controls(
+            transcript, ctx, feedback
+        ) or (offer and ControlName.SUBMIT_RESULT not in offer.controls):
+            return None
+        final = grounded_submission_candidate(
+            text, transcript, ctx, missing_lookup=missing_lookup
+        )
+        if final is None:
+            return None
+        observe_action("plain_text_normalized", missing_lookup=missing_lookup)
+        return {"decision": FlexibleDecision(action=final).model_dump(mode="json")}
 
     def wait_for_build_input(
         state: FlexibleState,
@@ -353,6 +442,18 @@ def build_loop_nodes(
             else None
         )
         if not should_build or compilation is None or not compilation.ready:
+            if (
+                compilation is not None
+                and not state.get("unsupported_repair")
+                and ctx.execution_allowed
+                and ctx.read_catalog_allowed
+                and (unsupported := unsupported_in(compilation.mapping))
+                and runtime.has_build_request(state, ctx)
+                and not runtime.unresolved_tasks(state)
+            ):
+                return loaded | wait_for_build_input(
+                    merged, unsupported_limitation(unsupported)
+                )
             if ctx.requirements != runtime.trusted.requirements:
                 preflight = (
                     compilation
@@ -476,7 +577,7 @@ def build_loop_nodes(
             and entry.result.result.receipt.outcome == "BUILT"
             for entry in entries
         )
-        if state.get("tool_calls", 0) >= runtime.limits.max_tool_calls:
+        if state.get("unsupported_repair") or state.get("tool_calls", 0) >= runtime.limits.max_tool_calls:
             exposed: tuple[ToolName, ...] = ()
         elif (
             has_completed_build
@@ -578,10 +679,39 @@ def build_loop_nodes(
             )
         decision = decode_flexible_decision(state["decision"])
         action = decision.action
+        if pending := state.get("unsupported_repair"):
+            if not isinstance(action, ProposeRequirementsAction) or action.source_text:
+                return ask_unsupported(state)
+            original = ProposeRequirementsAction.model_validate(pending["receipt"]["proposed"])
+            remaining = list(action.draft.items)
+            for item in original.draft.items:
+                if item in remaining:
+                    remaining.remove(item)
+                    continue
+                if [item.subject, item.predicate] not in pending["unsupported"]:
+                    return ask_unsupported(state)
+                replacement = next(
+                    (
+                        candidate
+                        for candidate in remaining
+                        if candidate.model_copy(update={"predicate": item.predicate}) == item
+                    ),
+                    None,
+                )
+                if replacement is None:
+                    return ask_unsupported(state)
+                remaining.remove(replacement)
+            if remaining:
+                return ask_unsupported(state)
         ctx = runtime.current(state)
         entries = runtime.records(state)
         offer = runtime.offer(state)
-        if decision.control_call:
+        control_name = decision.control_call.name if decision.control_call else None
+        if decision.structured_submission:
+            if control_name or not isinstance(action, FinalAnswerAction):
+                return repair_or_fallback(state, "INVALID_ACTION")
+            control_name = ControlName.SUBMIT_RESULT
+        if control_name:
             controls = allowed_controls(
                 project_current_tools(entries, ctx),
                 ctx,
@@ -589,8 +719,8 @@ def build_loop_nodes(
                 if state.get("repair_feedback")
                 else None,
             )
-            if decision.control_call.name not in controls or (
-                offer and decision.control_call.name not in offer.controls
+            if control_name not in controls or (
+                offer and control_name not in offer.controls
             ):
                 observe_action("action_rejected", reason="CONTROL_NOT_ELIGIBLE")
                 return repair_or_fallback(state, "INVALID_ACTION")
@@ -730,6 +860,36 @@ def build_loop_nodes(
                     or state.get("requirement_admission_pending", False)
                 ),
             }
+        if isinstance(action, (RespondAction, FinalAnswerAction)) and requires_catalog(state["message"]):
+            transcript = project_current_tools(entries, ctx)
+            refs = (
+                action.evidence_refs if isinstance(action, RespondAction)
+                else action.answer.evidence_refs
+                + [ref for task in action.task_answers for ref in task.answer.evidence_refs]
+            )
+            negative_calls = (
+                tuple(action.supporting_tool_call_ids)
+                if isinstance(action, FinalAnswerAction)
+                and action.outcome in {"INSUFFICIENT_EVIDENCE", "DEPENDENCY_UNAVAILABLE"}
+                else ()
+            )
+            hint = catalog_feedback(state["message"], transcript, refs, negative_calls)
+            if hint:
+                if (
+                    isinstance(action, RespondAction)
+                    and turn_intents(state["message"], ctx, transcript) == {RequestIntent.SEARCH}
+                    and (choices := catalog_choices(transcript, ctx, state["message"]))
+                ):
+                    return repair_or_fallback(
+                        state, "MISSING_EVIDENCE",
+                        ["Select relevant catalog evidence in submit_result. Report missing specs honestly."
+                         if choices[0].ref else "submit_result.calls"],
+                        next_actions=[ActionKind.FINAL_ANSWER],
+                    )
+                return repair_or_fallback(
+                    state, "MISSING_EVIDENCE", [hint],
+                    next_actions=[ActionKind.CALL_TOOL, ActionKind.CALL_TOOLS, ActionKind.FINAL_ANSWER],
+                )
         if isinstance(action, RespondAction):
             continuing = bool(
                 runtime.publication
@@ -799,6 +959,12 @@ def build_loop_nodes(
                     )
                     for entry in transcript
                 ):
+                    if (
+                        promoted := promote_plain_text(
+                            state, action.text, transcript, ctx, offer
+                        )
+                    ) is not None:
+                        return await validate(state | promoted)
                     return repair_or_fallback(
                         state,
                         "TASK_INCOMPLETE",
@@ -810,11 +976,28 @@ def build_loop_nodes(
                 ) and any(
                     entry.result
                     and (
-                        is_negative_completed_result(entry.result)
+                        is_negative_lookup_result(entry.result)
                         or is_unavailable_tool_result(entry.result)
                     )
                     for entry in transcript
                 ):
+                    prior = state.get("repair_feedback") or {}
+                    if (
+                        prior.get("code") == "MISSING_EVIDENCE"
+                        and prior.get("missing_fields") == ["submit_result.calls"]
+                        and (
+                            promoted := promote_plain_text(
+                                state,
+                                action.text,
+                                transcript,
+                                ctx,
+                                offer,
+                                missing_lookup=True,
+                            )
+                        )
+                        is not None
+                    ):
+                        return await validate(state | promoted)
                     return repair_or_fallback(
                         state,
                         "MISSING_EVIDENCE",
@@ -993,21 +1176,55 @@ def build_loop_nodes(
 
     async def execute(state: FlexibleState) -> FlexibleState:
         ctx, entries = runtime.current(state), runtime.records(state)
+        model_step = state.get("model_calls", 0)
         await execute_tool_batch(
             entries,
             ctx,
-            state.get("model_calls", 0),
+            model_step,
             dispatcher,
             attempts,
             runtime.limits,
             activity_sink=activity_sink,
         )
+        update: FlexibleState = {
+            "ledger": [item.model_dump(mode="json") for item in entries],
+            "phase": ReActPhase.TOOL_COMMITTED.code,
+        }
+        if not state.get("repair_feedback"):
+            previous: dict[str, set[str]] = {}
+            for entry in project_current_tools(entries, ctx):
+                if (
+                    entry.call.name != ToolName.SEARCH_CATALOG
+                    or not entry.result
+                    or entry.result.status != "COMPLETED"
+                    or not isinstance(entry.result.result, CatalogResult)
+                ):
+                    continue
+                signature = SearchCatalogArgs.model_validate(
+                    entry.call.arguments
+                ).model_dump_json()
+                refs = set(entry.result.evidence_refs)
+                if entry.model_step is None:
+                    continue
+                if entry.model_step < model_step:
+                    previous.setdefault(signature, set()).update(refs)
+                elif signature in previous and refs <= previous[signature]:
+                    observe_action("lookup_no_progress", action=ToolName.SEARCH_CATALOG)
+                    update["repair_feedback"] = RepairFeedback(
+                        code="TASK_INCOMPLETE",
+                        missing_fields=[
+                            (
+                                "Repeated catalog search did not find new products. "
+                                "Refine the query, or cite the missing lookup by call ID "
+                                "if there is insufficient data to complete the request."
+                            )
+                        ],
+                        allowed_next_actions=list(ActionKind),
+                    ).model_dump(mode="json")
+                    break
         return runtime.bounded(
             state,
-            {
-                "ledger": [item.model_dump(mode="json") for item in entries],
-                "phase": ReActPhase.TOOL_COMMITTED.code,
-            },
+            update,
         )
 
     async def resolve(state: FlexibleState) -> FlexibleState:
@@ -1030,6 +1247,26 @@ def build_loop_nodes(
             return repair_or_fallback(state, "PROPOSAL_CONFIRMATION_REQUIRED")
         if state.get("pending_draft"):
             return repair_or_fallback(state, "INVALID_ACTION", ["pending_draft"])
+        source = action.source_text or state["message"]
+        budget_hints = []
+        for index, item in enumerate(action.draft.items):
+            if (
+                item.operation != "SET"
+                or item.subject != "SETUP"
+                or item.predicate != "budget"
+                or not isinstance(item.value, QuantityValue)
+                or item.operator in BUDGET_OPERATORS
+            ):
+                continue
+            quote = source[item.start : item.end]
+            _, quantity_reason = verify_quantity(quote, item.value)
+            budget_hints.append(
+                _budget_repair_hint(index, item, source, quantity_reason)
+            )
+        if budget_hints:
+            return loaded | repair_or_fallback(
+                state, "INVALID_ACTION", budget_hints[:6]
+            )
         invalid_use_cases = [
             f"{idx}:{item.value.text}"
             for idx, item in enumerate(action.draft.items)
@@ -1081,17 +1318,28 @@ def build_loop_nodes(
                             for i in action.draft.items[:6]
                         ],
                     )
-                    repair_hints = [
-                        "propose_requirements: identity requires HARD + EQ/NEQ with a real catalog part name; omit non-catalog negations or use a supported predicate"
-                        if item.reason == "IDENTITY_SEMANTICS_REQUIRED"
-                        else (
-                            f"propose_requirements.item[{item.item_index}]: quote contains multiple quantities; "
-                            "pass only the shortest exact span for that single item (e.g. '1TB' or '16GB')"
-                        )
-                        if item.reason == "QUANTITY_EVIDENCE_AMBIGUOUS"
-                        else f"propose_requirements.item[{item.item_index}]:{item.reason}"
-                        for item in model_errors[:6]
-                    ]
+                    repair_hints = []
+                    for pending in model_errors[:6]:
+                        index = pending.item_index
+                        item = action.draft.items[index]
+                        if (
+                            item.subject == "SETUP"
+                            and item.predicate == "budget"
+                            and isinstance(item.value, QuantityValue)
+                        ):
+                            hint = _budget_repair_hint(
+                                index, item, source, pending.reason
+                            )
+                        elif pending.reason == "IDENTITY_SEMANTICS_REQUIRED":
+                            hint = "propose_requirements: identity requires HARD + EQ/NEQ with a real catalog part name; omit non-catalog negations or use a supported predicate"
+                        elif pending.reason == "QUANTITY_EVIDENCE_AMBIGUOUS":
+                            hint = (
+                                f"propose_requirements.item[{index}]: quote contains multiple quantities; "
+                                "pass only the shortest exact span for that single item (e.g. '1TB' or '16GB')"
+                            )
+                        else:
+                            hint = f"propose_requirements.item[{index}]:{pending.reason}"
+                        repair_hints.append(hint)
                     return runtime.bounded(
                         state,
                         loaded
@@ -1112,9 +1360,66 @@ def build_loop_nodes(
                     catalog=ctx.catalog,
                     saved_build=ctx.saved_build.snapshot if ctx.saved_build else None,
                 )
+                unsupported = unsupported_requirements(changed, ctx.catalog)
+                if unsupported:
+                    logger.warning(
+                        "[%s] resolve_proposal.unsupported_requirements items=%s",
+                        str(ctx.run_id)[:8],
+                        [
+                            f"{m.subject}.{m.predicate}:{m.reason.value}"
+                            for m in unsupported
+                        ],
+                    )
+                    if (
+                        not state.get("unsupported_repair")
+                        and state.get("repairs", 0) < runtime.limits.max_repairs
+                        and state.get("model_calls", 0) < runtime.limits.max_model_calls
+                    ):
+                        return runtime.bounded(
+                            state,
+                            loaded
+                            | repair_or_fallback(
+                                state,
+                                "INVALID_ACTION",
+                                unsupported_repair_hints(unsupported),
+                                next_actions=[ActionKind.PROPOSE_REQUIREMENTS],
+                            )
+                            | {
+                                "unsupported_repair": {
+                                    "requirements": changed.model_dump(mode="json"),
+                                    "receipt": result.model_dump(mode="json"),
+                                    "unsupported": [
+                                        [m.subject, m.predicate] for m in unsupported
+                                    ],
+                                    "question": unsupported_limitation(
+                                        unsupported
+                                    ).model_dump(mode="json"),
+                                }
+                            },
+                        )
+                    return runtime.bounded(
+                        state,
+                        loaded
+                        | runtime.acknowledge_control(
+                            state,
+                            wait_for_build_input(
+                                state, unsupported_limitation(unsupported)
+                            )
+                            | {
+                                "unsupported_repair": None,
+                                "working_requirements": changed.model_dump(mode="json"),
+                                "requirement_admission_pending": False,
+                                "user_receipts": [
+                                    *state.get("user_receipts", []),
+                                    result.model_dump(mode="json"),
+                                ],
+                            },
+                        ),
+                    )
                 update.update(
                     {
                         "working_requirements": changed.model_dump(mode="json"),
+                        "unsupported_repair": None,
                         "requirement_admission_pending": False,
                         "user_receipts": [
                             *state.get("user_receipts", []),

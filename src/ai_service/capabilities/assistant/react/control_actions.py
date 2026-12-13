@@ -1,5 +1,6 @@
 """Native control contracts; application transitions are not business tool results."""
 
+import re
 from enum import StrEnum
 
 from ai_service.application.ports.web_search import WebPageReadStatus
@@ -24,13 +25,25 @@ from .actions import (
     RepairFeedback,
     RespondAction,
 )
-from .contracts import ToolCall, ToolContext, ToolRecord, result_web_pages
+from .contracts import (
+    ToolCall,
+    ToolContext,
+    ToolName,
+    ToolRecord,
+    result_web_pages,
+)
 from .model_contracts import (
     EvidenceSubmissionInput,
     RequirementProposalInput,
     ResultSubmissionInput,
 )
-from .submissions import derive_final_action, resolve_result_selection, selected_answer
+from .submissions import (
+    derive_final_action,
+    matches_lookup,
+    resolve_result_selection,
+    selected_answer,
+)
+from .tools import matches_source_content, project_current_tools
 
 
 class ControlName(StrEnum):
@@ -242,10 +255,75 @@ def normalize_control(
     if name == ControlName.ASK_CLARIFICATION:
         question = AskClarificationAction.model_validate(call.arguments)
         return FlexibleDecision(action=question, control_call=call)
-    validated = control_input(name, records).model_validate(call.arguments)
+    return submission_decision(call.arguments, records, context, call)
+
+
+def submission_decision(
+    arguments: object, records: list[ToolRecord], context: ToolContext | None,
+    call: ToolCall | None = None,
+) -> FlexibleDecision:
+    """Both native and constrained responses enter the same validation path."""
+    validated = control_input(ControlName.SUBMIT_RESULT, records).model_validate(arguments)
     submitted = ResultSubmissionInput.model_validate(
         validated.model_dump()
     ).submission()
+    if (context and context.task_message and len(submitted.results) == 1
+            and all(task.kind == "ANSWER" for task in context.completion_requirements)):
+        for selection in submitted.results:
+            _, selected = resolve_result_selection(selection, records)
+            for row in selected:
+                if row.call.name != ToolName.SEARCH_CATALOG or not row.result:
+                    continue
+                if not row.result.evidence_refs and not matches_lookup(context.task_message, row):
+                    raise ValueError("Search does not identify the requested product")
+    if (
+        context
+        and context.execution_allowed
+        and context.read_catalog_allowed
+        and any(
+            item.web_excerpts for item in submitted.results
+        )
+    ):
+        current = project_current_tools(records, context)
+        for selection in submitted.results:
+            if not selection.web_excerpts:
+                continue
+            pages = {
+                page.evidence_ref: page
+                for row in current
+                if row.result
+                and row.result.status == "COMPLETED"
+                and row.result.constraints_revision == context.requirements.revision
+                and (
+                    not selection.supporting_tool_call_ids
+                    or row.call.call_id in selection.supporting_tool_call_ids
+                )
+                for page in result_web_pages(row.result.result)
+                if page.status == WebPageReadStatus.READABLE
+                and page.evidence_ref in row.result.evidence_refs
+            }
+            if all(
+                excerpt.evidence_ref in pages
+                and matches_source_content(
+                    excerpt.quote, pages[excerpt.evidence_ref].content or ""
+                )
+                for excerpt in selection.web_excerpts
+            ):
+                quoted_refs = {excerpt.evidence_ref for excerpt in selection.web_excerpts}
+                if not selection.evidence_refs:
+                    selection.evidence_refs = list(dict.fromkeys(
+                        excerpt.evidence_ref for excerpt in selection.web_excerpts
+                    ))
+                if quoted_refs <= set(selection.evidence_refs):
+                    # The server renders canonical citations. Unknown URLs still
+                    # reach the existing rejection path.
+                    for ref in quoted_refs:
+                        url = pages[ref].final_url
+                        if url:
+                            link = re.compile(r"\[([^\]\n]+)\]\(" + re.escape(url) + r"\)")
+                            selection.text = link.sub(r"\1", selection.text)
+                            if selection.explanation:
+                                selection.explanation = link.sub(r"\1", selection.explanation)
     if len(submitted.results) == 1 and submitted.results[0].task_index is None:
         selection, _ = resolve_result_selection(submitted.results[0], records)
         response = RespondAction.model_validate(selected_answer(selection).model_dump())

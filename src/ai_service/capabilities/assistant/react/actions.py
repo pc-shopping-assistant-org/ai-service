@@ -156,6 +156,7 @@ Action = Annotated[
 
 
 class FlexibleDecision(Contract):
+    structured_submission: bool = Field(default=False, exclude_if=lambda value: not value)
     schema_version: StrictInt = Field(default=2, ge=2, le=2)
     action: Action
     control_call: ToolCall | None = Field(

@@ -16,6 +16,7 @@ from ai_service.application.errors import (
     BackendUnavailableError,
     CatalogCategoryUnresolvedError,
 )
+from ai_service.application.ports.catalog import canonical_category
 from ai_service.capabilities.assistant.provenance import canonical_hash
 from ai_service.capabilities.assistant.react.contracts import ProductEvidence
 
@@ -280,7 +281,7 @@ class BackendProductCatalog:
         except (ValidationError, TypeError) as exc:
             raise BackendUnavailableError("Catalog category list is invalid") from exc
         active = [row for row in rows if row.status == "ACTIVE"]
-        term = category.casefold()
+        term = canonical_category(category).casefold()
         matches = {
             row.id for row in active if (row.hardware_type or "").casefold() == term
         }

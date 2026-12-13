@@ -21,6 +21,99 @@ from ai_service.capabilities.pc_builder.application.service import (
 from ai_service.infrastructure.graph.flexible import build_flexible_graph
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("retry", ["omit", "lookup", "repeat"])
+async def test_unsupported_requirement_repair_preserves_user_request(retry):
+    from test_flexible_publication import base_snapshot
+
+    from ai_service.capabilities.assistant.react.contracts import ToolCall
+    from ai_service.capabilities.assistant.react.control_actions import (
+        normalize_control,
+    )
+    from ai_service.capabilities.assistant.react.snapshot_publication import (
+        FlexiblePublicationInput,
+    )
+
+    message = "Build PC chơi game 1440p, màn hình 165Hz, ngân sách 32 triệu"
+    items = [
+        {
+            "target": "GOAL",
+            "subject": "SETUP",
+            "predicate": "budget",
+            "operator": "LTE",
+            "value": 32_000_000,
+            "unit": "VND",
+            "quote": "ngân sách 32 triệu",
+        },
+        {
+            "target": "GOAL",
+            "subject": "WORKLOAD",
+            "predicate": "use_case",
+            "value": "GAMING_1440P",
+            "quote": "chơi game 1440p",
+        },
+        {
+            "target": "GOAL",
+            "subject": "MONITOR",
+            "predicate": "use_case",
+            "value": "165Hz",
+            "quote": "màn hình 165Hz",
+        },
+    ]
+
+    class Model:
+        async def decide(self, message, transcript, allowed, repair, ctx=None):
+            if repair:
+                assert not allowed
+                assert "MONITOR.use_case" in repair.missing_fields[0]
+                if retry == "lookup":
+                    return FlexibleDecision(
+                        action={
+                            "kind": "CALL_TOOL",
+                            "call": {
+                                "call_id": "lookup",
+                                "name": "search_catalog",
+                                "arguments": {"query": "GPU"},
+                            },
+                        }
+                    )
+            return normalize_control(
+                ToolCall(
+                    call_id="retry" if repair else "first",
+                    name="propose_requirements",
+                    arguments={
+                        "items": items[:-1] if repair and retry == "omit" else items
+                    },
+                ),
+                [],
+                message,
+                ctx,
+            )
+
+    trusted = context()
+    catalog = Catalog()
+    compiled = build_flexible_graph(
+        Model(),
+        ToolDispatcher(catalog, PCBuildApplicationService()),
+        trusted,
+        [],
+        Budget(),
+        conversation_revision=0,
+        task_catalog=catalog,
+        publication=FlexiblePublicationInput(
+            accepted=base_snapshot(trusted),
+            task_message_id=uuid4(),
+            task_message=message,
+            request_message=message,
+        ),
+    )
+    result = await compiled.ainvoke({"message": message})
+    assert result["phase"] == "WAITING_INPUT"
+    assert result["model_calls"] == 2 and result["repairs"] == 1
+    assert result["tool_calls"] == catalog.calls == 0
+    assert len(result["accepted_snapshot"]["requirement_state"]["goals"]) == 3
+
+
 class ReadModel:
     def __init__(self, fail_once=False):
         self.fail_once = fail_once

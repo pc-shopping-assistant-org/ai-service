@@ -623,11 +623,14 @@ class BenchmarkEvaluator:
         self.oracle = oracle or CatalogOracle()
 
     def _observations(self, observation: dict[str, Any] | None) -> list[dict[str, Any]]:
-        return [
+        observations = [
             _normalize_observation(item)
             for item in (observation or {}).get("tools_executed") or []
             if isinstance(item, dict)
         ]
+        if observation is not None and "accepted_evidence_refs" in observation:
+            observations.append({"accepted_evidence_refs": observation["accepted_evidence_refs"]})
+        return observations
 
     def _history_observations(
         self, context_history: list[dict[str, Any]]
@@ -678,6 +681,7 @@ class BenchmarkEvaluator:
         arguments: list[dict[str, Any]],
     ) -> tuple[bool, str]:
         pages: dict[str, str] = {}
+        verified_facts: set[str] = set()
         known_non_web_refs: set[str] = set()
         approved_urls: set[str] = set()
         for observation in observations:
@@ -687,8 +691,19 @@ class BenchmarkEvaluator:
                     approved_urls.add(str(url))
                 evidence_ref = item.get("evidence_ref")
                 content = item.get("content")
-                if evidence_ref and isinstance(content, str) and content:
+                if (
+                    evidence_ref
+                    and isinstance(content, str)
+                    and content
+                    and item.get("page_status", item.get("status")) in {None, "READABLE"}
+                ):
                     pages[str(evidence_ref)] = content
+                    verified_facts.update(
+                        str(fact["evidence_ref"])
+                        for fact in item.get("facts") or []
+                        if fact.get("evidence_ref")
+                        and (fact.get("fact") or {}).get("fact_status") == "SUPPORTED"
+                    )
                 elif evidence_ref and not str(evidence_ref).startswith("web:"):
                     known_non_web_refs.add(str(evidence_ref))
                 refs_list = item.get("evidence_refs")
@@ -697,7 +712,17 @@ class BenchmarkEvaluator:
                         ref_text = str(ref)
                         if ref_text and not ref_text.startswith("web:"):
                             known_non_web_refs.add(ref_text)
-        known_non_web_refs -= set(pages)
+        known_non_web_refs.difference_update(pages, verified_facts)
+
+        accepted_refs = next(
+            (item["accepted_evidence_refs"] for item in observations if "accepted_evidence_refs" in item),
+            None,
+        )
+        if accepted_refs is not None:
+            web_refs = {ref for ref in accepted_refs if ref not in known_non_web_refs}
+            if web_refs and web_refs <= (pages.keys() | verified_facts):
+                return True, f"Verified {len(web_refs)} accepted web refs"
+            return False, "Published answer lacks verified fixture web refs"
 
         submitted_refs = self._submitted_refs(arguments)
         submitted_web_refs = {
@@ -1567,7 +1592,7 @@ class BenchmarkEvaluator:
                 f"T{turn_index}_M3_EXPECTED_CALLS",
                 "M3",
                 "expected_tool_calls",
-                True,
+                expected.get("tool_calls_mandatory", True) is not False or bool(invalid_calls),
                 False,
                 evaluation,
             )

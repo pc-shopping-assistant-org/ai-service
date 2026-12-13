@@ -1,9 +1,12 @@
 """Model selects results; application derives outcomes from canonical evidence."""
 
+import re
+from dataclasses import dataclass
 from uuid import UUID
 
 from pydantic import Field, StrictInt
 
+from ai_service.application.ports.catalog import canonical_category
 from ai_service.application.ports.web_search import WebFactStatus, WebPageReadStatus
 from ai_service.capabilities.assistant.stateful_contracts import Contract, Text
 from ai_service.capabilities.web_search.research_contracts import ResearchSourceStatus
@@ -24,6 +27,7 @@ from .contracts import (
     CompletionRequirement,
     ConsultationExplanation,
     DetailsResult,
+    ProductEvidence,
     ProductReview,
     ReadWebPageResult,
     ResearchResult,
@@ -41,8 +45,169 @@ MAX_TASK_RESULTS = 8
 MAX_SUPPORTING_CALL_IDS = 20
 
 
-def is_negative_completed_result(result: ToolResult) -> bool:
-    """Return True for completed lookup results that prove empty or unreadable data."""
+@dataclass(frozen=True)
+class CatalogChoice:
+    call_id: str
+    ref: str | None
+    label: str
+
+
+_CATEGORY_TERMS = {
+    "PSU": r"\b(?:psu|bộ nguồn|nguồn máy tính|power supply)\b",
+    "GPU": r"\b(?:gpu|vga|rtx|gtx|card đồ họa)\b",
+    "MAINBOARD": r"\b(?:mainboard|motherboard|bo mạch chủ)\b",
+    "CPU": r"\b(?:cpu|ryzen|bộ xử lý)\b",
+    "RAM": r"\bram\b",
+    "STORAGE": r"\b(?:ssd|hdd|ổ cứng)\b",
+}
+
+
+def _identifiers(text: str) -> set[str]:
+    # Retain capacities and model numbers, not the metrics being requested.
+    return {
+        re.sub(r"\s+", "", match.casefold())
+        for match in re.findall(
+            r"\b(?:\d+\s*(?:w|gb|tb)|[a-z]{0,6}\d{3,5}(?:ti|xt|x|m|k|f|kf|g|s)?)\b(?!\s*(?:rpm|hz|mm|dba|%))",
+            text,
+            re.IGNORECASE,
+        )
+    }
+
+
+def matches_lookup(
+    message: str, record: ToolRecord, product: ProductEvidence | None = None
+) -> bool:
+    """Reject conflicting product types and require explicit identifiers to survive lookup."""
+    from .tools import _matches_requested_model
+
+    args = record.call.arguments
+    category = canonical_category(str(args.get("category") or "")).upper()
+    types = {
+        code
+        for code, pattern in _CATEGORY_TERMS.items()
+        if re.search(pattern, message, re.IGNORECASE)
+    }
+    if types and category in _CATEGORY_TERMS and category not in types:
+        return False
+    if product:
+        text = product.name
+        if product.specifications.get("wattage"):
+            text += f" {product.specifications['wattage']}W"
+    else:
+        text = str(args.get("query") or args.get("semantic_query") or "")
+    found = {
+        code
+        for code, pattern in _CATEGORY_TERMS.items()
+        if re.search(pattern, text, re.IGNORECASE)
+    }
+    if types and found and types.isdisjoint(found):
+        return False
+    wanted = _identifiers(message)
+    actual = _identifiers(text)
+    if wanted and not wanted.intersection(actual):
+        return False
+    if product:
+        return len(types) > 1 or _matches_requested_model(message, product.name)
+    if actual - wanted:
+        return False
+    words = set(re.findall(r"\w+", text.casefold()))
+    if args.get("brand") and str(args["brand"]).casefold() not in message.casefold():
+        return False
+    return bool(
+        (types and category in types and not words)
+        or (words and words <= set(re.findall(r"\w+", message.casefold())))
+    )
+
+
+def catalog_choices(
+    records: list[ToolRecord], context: ToolContext, message: str
+) -> tuple[CatalogChoice, ...]:
+    """One immutable, one-based menu for this inference only. Persist canonical IDs only."""
+    from .tools import project_current_tools
+
+    tasks = context.completion_requirements
+    if (
+        not context.execution_allowed
+        or not context.read_catalog_allowed
+        or len(tasks) > 1
+        or (tasks and tasks[0].kind != "ANSWER")
+    ):
+        return ()
+    target = set(tasks[0].product_ids) if tasks else set()
+    choices: dict[str, CatalogChoice] = {}
+    empty: list[CatalogChoice] = []
+    for row in project_current_tools(records, context):
+        result = row.result
+        if (
+            not result
+            or result.status != "COMPLETED"
+            or result.constraints_revision != context.requirements.revision
+        ):
+            continue
+        payload = result.result
+        if not isinstance(payload, (CatalogResult, DetailsResult)):
+            return ()
+        products = (
+            [payload.product]
+            if isinstance(payload, DetailsResult)
+            else payload.products
+        )
+        if not products and not target and matches_lookup(message, row):
+            empty.append(
+                CatalogChoice(
+                    row.call.call_id, None, f"No results: {row.call.arguments}"
+                )
+            )
+        for product in products:
+            if target and product.product_id not in target:
+                continue
+            if product.evidence_ref in result.evidence_refs and matches_lookup(
+                message, row, product
+            ):
+                choices[product.evidence_ref] = CatalogChoice(
+                    row.call.call_id, product.evidence_ref, product.name
+                )
+    return tuple((list(choices.values()) or empty)[:MAX_SUPPORTING_CALL_IDS])
+
+
+def _same_lookup(rows: list[ToolRecord]) -> bool:
+    first = rows[0]
+    queries = {str(row.call.arguments.get("query", "")).casefold() for row in rows}
+    longest = max(queries, key=len)
+
+    def key(row: ToolRecord) -> tuple[object, ...]:
+        args = dict(row.call.arguments)
+        if row.call.name == ToolName.SEARCH_CATALOG:
+            query = str(args.get("query") or "").casefold()
+            args["query"] = query
+            if (
+                query.isdecimal()
+                and _identifiers(longest) == {query}
+                and longest.endswith(" " + query)
+            ):
+                args["query"] = longest
+        return (
+            row.origin_run_id,
+            row.call.name,
+            row.result and row.result.constraints_revision,
+            args,
+        )
+
+    return all(key(row) == key(first) for row in rows[1:])
+
+
+def is_missing_comparison_result(result: ToolResult) -> bool:
+    return (
+        result.tool == ToolName.COMPARE_PRODUCTS
+        and result.status == "REJECTED"
+        and result.error == ToolError.PRODUCT_NOT_FOUND
+    )
+
+
+def is_negative_lookup_result(result: ToolResult) -> bool:
+    """Return True for lookup results that support an unresolved answer."""
+    if is_missing_comparison_result(result):
+        return True
     if result.status != "COMPLETED":
         return False
     payload = result.result
@@ -275,11 +440,45 @@ def resolve_result_selection(
                 ),
             )
         ]
-        if len(candidates) == 1:
+        targeted_empty = [
+            row
+            for row in candidates
+            if row.result
+            and isinstance(row.result.result, CatalogResult)
+            and not row.result.result.products
+            and _identifiers(selection.text)
+            and matches_lookup(selection.text, row)
+        ]
+        if len(targeted_empty) == 1 and not any(
+            row.result
+            and isinstance(row.result.result, CatalogResult)
+            and any(
+                matches_lookup(selection.text, row, p)
+                for p in row.result.result.products
+            )
+            for row in candidates
+        ):
+            ids = [targeted_empty[0].call.call_id]
+        elif len(candidates) == 1 and (
+            not _identifiers(selection.text)
+            or not candidates[0].result
+            or not isinstance(candidates[0].result.result, CatalogResult)
+            or candidates[0].result.result.products
+        ):
             ids = [candidates[0].call.call_id]
-        elif not known_refs and not any(
-            record.result and isinstance(record.result.result, BuildResult)
-            for record in records
+        elif (
+            records
+            and _same_lookup(records)
+            and not known_refs
+            and (
+                not _identifiers(selection.text)
+                or targeted_empty
+                or all(row.call.name != ToolName.SEARCH_CATALOG for row in records)
+            )
+            and not any(
+                record.result and isinstance(record.result.result, BuildResult)
+                for record in records
+            )
         ):
             # All lookups returned empty/unreadable data (no positive evidence to
             # disambiguate). Bind the homogeneous negative calls so canonical
@@ -288,7 +487,7 @@ def resolve_result_selection(
             negative_completed = [
                 record.call.call_id
                 for record in records
-                if record.result and is_negative_completed_result(record.result)
+                if record.result and is_negative_lookup_result(record.result)
             ]
             if negative_completed:
                 ids = negative_completed[:MAX_SUPPORTING_CALL_IDS]
@@ -324,9 +523,7 @@ def resolve_result_selection(
         updates["explanation_evidence_refs"] = normalized_explanation_refs
     if resolved_build_ref != selection.build_ref:
         updates["build_ref"] = resolved_build_ref
-    resolved_selection = (
-        selection.model_copy(update=updates) if updates else selection
-    )
+    resolved_selection = selection.model_copy(update=updates) if updates else selection
     if not resolved_selection.evidence_refs and any(
         record.result
         and isinstance(
@@ -406,21 +603,6 @@ def _derive_part(
         ):
             outcome = "INSUFFICIENT_EVIDENCE"
             supporting.append(record.call.call_id)
-    if not selected and outcome == "ANSWERED" and not refs and not supporting and build_ref is None:
-        completed_negative = [
-            record
-            for record in records
-            if record.result and is_negative_completed_result(record.result)
-        ]
-        unavailable_negative = [
-            record
-            for record in records
-            if record.result and is_unavailable_tool_result(record.result)
-        ]
-        fallback_negative = completed_negative or unavailable_negative
-        if fallback_negative:
-            selected = fallback_negative
-            supporting = [record.call.call_id for record in fallback_negative]
     if selected and outcome == "ANSWERED" and supporting and not refs:
         outcome = (
             "DEPENDENCY_UNAVAILABLE"
@@ -504,9 +686,7 @@ def derive_final_action(
                     ),
                 }
             )
-        return FinalAnswerAction.model_validate(
-            part.model_dump(exclude={"task_index"})
-        )
+        return FinalAnswerAction.model_validate(part.model_dump(exclude={"task_index"}))
     return FinalAnswerAction(
         outcome="MULTI_TASK",
         answer=AnswerCandidate(text="Task results"),

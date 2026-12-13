@@ -50,6 +50,34 @@ def test_structured_schema_is_added_once_without_mutating_canonical_input():
 
 
 @pytest.mark.asyncio
+async def test_constrained_submission_sends_schema_to_same_qwen_model():
+    async def respond(request):
+        body = json.loads(request.content)
+        assert body["model"] == "gearpc-adapter"
+        assert "tools" not in body and "tool_choice" not in body
+        assert body["response_format"] == response_format
+        assert body["messages"] == [{"role": "user", "content": "GPU"}]
+        return httpx.Response(200, json={"choices": [{
+            "message": {"role": "assistant", "content": '{"results":[]}'},
+            "finish_reason": "stop"
+        }]})
+
+    response_format = {"type": "json_schema", "json_schema": {
+        "name": "submit_result", "schema": {"type": "object"}
+    }}
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+        provider = QwenModelProvider(
+            Settings(_env_file=None, qwen_base_url="http://qwen.test/v1",
+                     qwen_model_name="gearpc-adapter", qwen_submission_mode="constrained"),
+            client=QwenChatClient("http://qwen.test/v1", client=http),
+        )
+        assert provider.submission_mode == "constrained"
+        model = provider.create_model().bind_tools([], response_format=response_format)
+        response = await model.ainvoke([HumanMessage("GPU")])
+        assert response.content == '{"results":[]}'
+
+
+@pytest.mark.asyncio
 async def test_native_tools_and_structured_heads_route_without_network():
     class Auxiliary(BaseModel):
         selected: bool
@@ -111,6 +139,16 @@ async def test_native_tools_and_structured_heads_route_without_network():
         assert tool.tool_calls[0]["name"] == "search_web"
         assert requests[-1]["parallel_tool_calls"] is False
         assert requests[-1]["chat_template_kwargs"] == {"enable_thinking": False}
+        for choice in ("required", "search_web"):
+            await model.bind_tools(
+                [{"name": "search_web", "parameters": {"type": "object"}}],
+                tool_choice=choice,
+            ).ainvoke([HumanMessage("GPU")])
+            assert requests[-1]["tool_choice"] == (
+                "required"
+                if choice == "required"
+                else {"type": "function", "function": {"name": choice}}
+            )
         requirement = await model.with_structured_output(
             QuotedRequirementDraft, method="json_schema"
         ).ainvoke([("human", "RAM")])
@@ -139,6 +177,8 @@ async def test_native_tools_and_structured_heads_route_without_network():
         )
         assert requests[-1]["model"] == "Qwen/Qwen3-8B"
         assert [request["model"] for request in requests] == [
+            "gearpc-adapter",
+            "gearpc-adapter",
             "gearpc-adapter",
             "gearpc-adapter",
             "gearpc-adapter",

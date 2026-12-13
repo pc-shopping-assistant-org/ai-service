@@ -29,6 +29,115 @@ def clarification():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["native", "compact", "constrained"])
+async def test_qwen_submission_modes_use_same_evidence(mode):
+    trusted = context()
+    call = ToolCall(call_id="lookup", name="search_catalog", arguments={"query": "GPU"})
+    result = await ToolDispatcher(Catalog(), PCBuildApplicationService()).execute(call, trusted)
+    records = [ToolRecord(call=call, result=result, origin_run_id=trusted.run_id)]
+    args = {"results": [{"explanation": "Canonical GPU", "refs": result.evidence_refs}]}
+    if mode == "constrained":
+        args = {"results": [{"explanation": "Canonical GPU", "evidence": [1]}]}
+    provider = Provider(AIMessage(content=json.dumps(args)) if mode == "constrained" else AIMessage(
+        content="", tool_calls=[{"id": "s", "name": "submit_result", "args": args}]
+    ), name="qwen")
+    provider.submission_mode = mode
+    model = NativeFlexibleModel(provider)
+    feedback = RepairFeedback(code="TASK_INCOMPLETE", allowed_next_actions=[ActionKind.FINAL_ANSWER])
+    decision = await model.decide("GPU", records, (ToolName.SEARCH_CATALOG,), feedback, trusted)
+    assert decision.action.answer.evidence_refs == result.evidence_refs
+    if mode == "constrained":
+        assert decision.structured_submission
+        assert not provider.model.tools
+        assert "tool_choice" not in provider.model.options
+        schema = provider.model.options["response_format"]["json_schema"]["schema"]
+        assert schema["properties"]["results"]["items"]["properties"]["evidence"]["items"]["enum"] == [1]
+        for handles in ([], [0], [0, 1], [True], [2], [1, 1]):
+            provider.model.response = AIMessage(content=json.dumps({"results": [{"explanation":"GPU", "evidence":handles}]}))
+            assert await model.decide("GPU", records, (), feedback, trusted) is None
+        for raw in ["plain text", '{"results":[{"explanation":"no evidence"}]}', '{"results":[{"outcome":"BUILT"}]}']:
+            provider.model.response = AIMessage(content=raw)
+            assert await model.decide("GPU", records, (), feedback, trusted) is None
+    else:
+        schema = next(t["parameters"] for t in provider.model.tools if t["name"] == "submit_result")
+    fields = schema["properties"]["results"]["items"]["properties"]
+    assert ("build_ref" in fields) == (mode == "native")
+    assert ("calls" in fields) == (mode == "native")
+
+
+@pytest.mark.asyncio
+async def test_catalog_handles_are_scoped_and_missing_specs_are_unresolved():
+    from ai_service.capabilities.assistant.react.outcomes import validate_final_answer
+    from ai_service.capabilities.assistant.react.submissions import catalog_choices
+
+    trusted = context()
+    trusted.task_message = "Bộ nguồn 850W ở shop có độ ồn bao nhiêu dBA?"
+    trusted.completion_requirements = [CompletionRequirement(kind="ANSWER")]
+    service = PCBuildApplicationService()
+    catalog = Catalog()
+    catalog.product.name = "Bộ nguồn 850W"
+    call = ToolCall(call_id="lookup", name="search_catalog", arguments={"query":"850W"})
+    result = await ToolDispatcher(catalog, service).execute(call, trusted)
+    row = ToolRecord(call=call, result=result, origin_run_id=trusted.run_id)
+    assert not catalog_choices([row], trusted, "Bộ nguồn 650W")
+    assert not catalog_choices([row], trusted, "GPU 850W")
+    old = row.model_copy(deep=True)
+    old.result.constraints_revision += 1
+    assert not catalog_choices([old], trusted, trusted.task_message)
+    trusted.completion_requirements[0].product_ids = [trusted.account_id]
+    assert not catalog_choices([row], trusted, trusted.task_message)
+    trusted.completion_requirements[0].product_ids = []
+    provider = Provider(AIMessage(content=json.dumps({"results":[{"explanation":"Không rõ độ ồn", "evidence":[1]}]})), name="qwen")
+    provider.submission_mode = "constrained"
+    decision = await NativeFlexibleModel(provider).decide(
+        trusted.task_message, [row], (), RepairFeedback(code="TASK_INCOMPLETE",
+        allowed_next_actions=[ActionKind.FINAL_ANSWER]), trusted)
+    answer = validate_final_answer(decision.action, [result], trusted, trusted.completion_requirements, service)
+    assert answer.status == "UNRESOLVED" and answer.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING"
+    assert answer.evidence_refs == result.evidence_refs
+
+
+@pytest.mark.asyncio
+async def test_submission_repair_requires_exact_product_and_limits_refs():
+    from ai_service.infrastructure.providers.react_model import parse_flexible_response
+
+    trusted = context()
+    catalog = Catalog()
+    catalog.product.name = "MSI B650M Gaming Plus"
+    call = ToolCall(
+        call_id="lookup", name="search_catalog", arguments={"query": "B650M"}
+    )
+    result = await ToolDispatcher(catalog, PCBuildApplicationService()).execute(
+        call, trusted
+    )
+    other = catalog.product.model_copy(
+        update={
+            "product_id": trusted.account_id,
+            "name": "ASUS TUF B650M-PLUS",
+            "evidence_ref": "catalog:asus",
+        }
+    )
+    result.result.products.append(other)
+    result.evidence_refs.append(other.evidence_ref)
+    records = [ToolRecord(call=call, result=result, origin_run_id=trusted.run_id)]
+    feedback = RepairFeedback(
+        code="TASK_INCOMPLETE", allowed_next_actions=[ActionKind.FINAL_ANSWER]
+    )
+
+    def decode(text):
+        return parse_flexible_response(
+            AIMessage(content=text), (), feedback, context=trusted, transcript=records
+        )
+
+    assert decode("B650M") is None
+    selected = decode("MSI B650M Gaming Plus")
+    assert selected.action.answer.evidence_refs == [catalog.product.evidence_ref]
+    assert selected.action.supporting_tool_call_ids == ["lookup"]
+    records[0].origin_run_id = trusted.account_id
+    assert decode("MSI B650M Gaming Plus") is None
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("name", ["openai", "gemini"])
 async def test_multi_task_final_is_typed_provider_proposal_not_completion_authority(
     name,

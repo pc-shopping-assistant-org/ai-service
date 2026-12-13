@@ -55,6 +55,261 @@ class EmptyCatalog(Catalog):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "selection", ["quote_only", "explicit_conflict", "bad_quote", "stale_source"]
+)
+async def test_research_submission_recovers_only_authorized_quote_refs(selection):
+    from ai_service.capabilities.assistant.react.control_actions import (
+        normalize_control,
+    )
+
+    trusted = context()
+    content = (
+        "The processor supports this motherboard after the required firmware update."
+    )
+    dispatcher = ToolDispatcher(
+        Catalog(),
+        PCBuildApplicationService(),
+        ScopedSearchClient(),
+        ScopedWebPageReader(content=content),
+    )
+    call = ToolCall(
+        call_id="research", name="research_hardware", arguments={"model": "RTX 5070"}
+    )
+    result = await dispatcher.execute(call, trusted)
+    ref = result.evidence_refs[0]
+    record = ToolRecord(
+        call=call, result=result, origin_run_id=trusted.run_id, model_step=1
+    )
+    arguments = {
+        "quotes": [
+            {
+                "evidence_ref": ref,
+                "quote": "Invented fact." if selection == "bad_quote" else content,
+            }
+        ],
+        "explanation": "Kiểm tra phiên bản firmware.",
+    }
+    if selection == "explicit_conflict":
+        arguments["refs"] = ["web:another-source"]
+    if selection == "stale_source":
+        record = record.model_copy(update={"origin_run_id": trusted.conversation_id})
+    decision = normalize_control(
+        ToolCall(
+            call_id="submit", name="submit_result", arguments={"results": [arguments]}
+        ),
+        [record],
+        "Phiên bản firmware cần thiết?",
+        trusted,
+    )
+    recovered = decision.action.answer.evidence_refs
+    if selection == "quote_only":
+        assert recovered == [ref]
+        assert (
+            validate_final_answer(
+                decision.action,
+                [result],
+                trusted,
+                [CompletionRequirement(kind="ANSWER")],
+                PCBuildApplicationService(),
+            ).status
+            == "COMPLETED"
+        )
+    else:
+        assert ref not in recovered
+        if selection == "explicit_conflict":
+            assert recovered == ["web:another-source"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("near_match", [False, True])
+async def test_missing_comparison_query_can_submit_grounded_negative_result(near_match):
+    class PartialCatalog(Catalog):
+        async def search(self, query, limit):
+            if query == "RX 7600":
+                return [self.product.model_copy(update={"name": "ASUS Radeon RX 7600"})]
+            if near_match:
+                return [
+                    self.product.model_copy(
+                        update={
+                            "name": "ASUS RTX 4060 Ti",
+                            "product_id": trusted.conversation_id,
+                        }
+                    )
+                ]
+            return []
+
+    trusted = context()
+    call = ToolCall(
+        call_id="compare",
+        name="compare_products",
+        arguments={"queries": ["RX 7600", "RTX 4060"]},
+    )
+    service = PCBuildApplicationService()
+    result = await ToolDispatcher(PartialCatalog(), service).execute(call, trusted)
+    record = ToolRecord(
+        call=call, result=result, origin_run_id=trusted.run_id, model_step=1
+    )
+    action = derive_final_action(
+        SubmitResults(
+            results=[
+                ResultSelection(
+                    text="Chưa tìm thấy đủ sản phẩm.",
+                    supporting_tool_call_ids=["compare"],
+                )
+            ]
+        ),
+        [record],
+    )
+    assert action.outcome == "INSUFFICIENT_EVIDENCE"
+    answer = validate_final_answer(
+        action, [result], trusted, [CompletionRequirement(kind="ANSWER")], service
+    )
+    assert answer.status == "UNRESOLVED"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("quote", ["từ 20 đến 25 triệu", "20 triệu"])
+async def test_budget_repair_explains_quantity_evidence_and_supported_operations(quote):
+    from uuid import uuid4
+
+    from test_flexible_publication import base_snapshot
+
+    from ai_service.capabilities.assistant.react.control_actions import (
+        normalize_control,
+    )
+    from ai_service.capabilities.assistant.react.snapshot_publication import (
+        FlexiblePublicationInput,
+    )
+
+    msg = f"Build PC với ngân sách {quote}."
+    trusted = context()
+    seen = []
+
+    class Model:
+        async def decide(self, message, transcript, allowed, repair, ctx):
+            seen.append(ctx.requirements)
+            if repair:
+                hint = " ".join(repair.missing_fields)
+                assert "item[0]" in hint
+                assert quote in hint
+                assert "20000000 VND" in hint
+                assert "GTE" in hint and "EQ" in hint and "LTE" in hint
+                assert "lower bound" in hint
+                raise TimeoutError("Stop after inspecting budget repair")
+            return normalize_control(
+                ToolCall(
+                    call_id="budget",
+                    name="propose_requirements",
+                    arguments={
+                        "items": [
+                            {
+                                "target": "GOAL",
+                                "subject": "SETUP",
+                                "predicate": "budget",
+                                "operator": "GTE",
+                                "quote": quote,
+                                "value": 20_000_000,
+                                "unit": "VND",
+                            }
+                        ],
+                    },
+                ),
+                transcript,
+                message,
+                ctx,
+            )
+
+    binding = FlexiblePublicationInput(
+        accepted=base_snapshot(trusted),
+        task_message_id=uuid4(),
+        task_message=msg,
+        request_message=msg,
+    )
+    graph = build_flexible_graph(
+        Model(),
+        ToolDispatcher(Catalog(), PCBuildApplicationService()),
+        trusted,
+        [],
+        Budget(),
+        conversation_revision=0,
+        publication=binding,
+    )
+    with pytest.raises(TimeoutError, match="inspecting budget repair"):
+        await graph.ainvoke({"message": msg})
+    assert seen == [trusted.requirements, trusted.requirements]
+
+
+@pytest.mark.asyncio
+async def test_identical_completed_search_advises_without_blocking_valid_retry():
+    class CatalogRetry(EmptyCatalog):
+        async def search(self, query, limit, **kwargs):
+            if self.calls:
+                return await Catalog.search(self, query, limit, **kwargs)
+            return await super().search(query, limit, **kwargs)
+
+    # Empty results with the same filters confirm lack of progress. A broader
+    # query must remain available, so the advisory does not spend repair budget.
+    async def run(catalog, expect_hint):
+        seen = []
+
+        class Model:
+            async def decide(self, message, transcript, allowed, repair, ctx):
+                seen.append(repair)
+                if len(transcript) == 2:
+                    assert "search_catalog" in allowed
+                    if expect_hint:
+                        assert repair and "did not find new products" in " ".join(
+                            repair.missing_fields
+                        )
+                    else:
+                        assert repair is None
+                    raise TimeoutError("Stop after lookup retry")
+                return FlexibleDecision(
+                    action={
+                        "kind": "CALL_TOOL",
+                        "call": {
+                            "call_id": f"search-{len(transcript)}",
+                            "name": "search_catalog",
+                            "arguments": {"query": "RX 7600"},
+                        },
+                    }
+                )
+
+        graph = build_flexible_graph(
+            Model(),
+            ToolDispatcher(catalog, PCBuildApplicationService()),
+            context(),
+            [CompletionRequirement(kind="ANSWER")],
+            Budget(),
+            conversation_revision=0,
+        )
+        with pytest.raises(TimeoutError, match="after lookup retry"):
+            await graph.ainvoke({"message": "Tìm RX 7600"})
+        assert catalog.calls == 2
+
+    await run(EmptyCatalog(), True)
+    await run(CatalogRetry(), False)
+
+
+@pytest.mark.asyncio
+async def test_empty_lookup_cannot_prove_a_different_shop_request():
+    from ai_service.capabilities.assistant.react.control_actions import (
+        submission_decision,
+    )
+
+    trusted = context()
+    trusted.task_message = "Shop có RTX 4080 không?"
+    dispatcher = ToolDispatcher(EmptyCatalog(), PCBuildApplicationService())
+    call = ToolCall(call_id="other", name="search_catalog", arguments={"query": "RTX 4060"})
+    result = await dispatcher.execute(call, trusted)
+    row = ToolRecord(call=call, result=result, origin_run_id=trusted.run_id)
+    for ids in ([], ["other"]):
+        with pytest.raises(ValueError, match="requested product"):
+            submission_decision({"results": [{"explanation": "Không thấy sản phẩm", "calls": ids}]}, [row], trusted)
+
+
+@pytest.mark.asyncio
 async def test_multiple_empty_catalog_searches_auto_bind_to_insufficient_evidence():
     trusted = context()
     dispatcher = ToolDispatcher(EmptyCatalog(), PCBuildApplicationService())

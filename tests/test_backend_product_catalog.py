@@ -361,6 +361,8 @@ def test_rrf_fuse_by_product_id_boosts_items_matching_both_bm25_and_knn():
         ("MONITOR", "Màn hình", True),
         ("HEADSET", "Tai nghe", False),
         ("GPU", "Card đồ họa", True),
+        ("POWER_SUPPLY", "Nguồn máy tính", True),
+        ("MOTHERBOARD", "Mainboard", True),
     ],
 )
 async def test_model_category_code_uses_catalog_ids(
@@ -371,13 +373,13 @@ async def test_model_category_code_uses_catalog_ids(
         {
             "id": category_id,
             "name": display_name,
-            "hardwareType": code,
+            "hardwareType": {"POWER_SUPPLY": "PSU", "MOTHERBOARD": "MAINBOARD"}.get(code, code),
             "status": "ACTIVE",
         },
         {
             "id": second_id,
             "name": f"{display_name} gaming",
-            "hardwareType": code,
+            "hardwareType": {"POWER_SUPPLY": "PSU", "MOTHERBOARD": "MAINBOARD"}.get(code, code),
             "status": "ACTIVE",
         },
     ]

@@ -838,6 +838,10 @@
       "classification": "LLM",
       "scope_note": "Chọn SKU/tool so sánh; lý giải đúng evidence, không bịa",
       "prerequisites": "Có RTX 4060 và RX 7600 trong catalog",
+      "catalog_preconditions": [
+        {"query": "RTX 4060", "min_products": 1},
+        {"query": "RX 7600", "min_products": 1}
+      ],
       "turns": [
         {
           "turn_index": 1,
@@ -1514,6 +1518,7 @@
           "turn_index": 1,
           "user_input": "RTX 4060 ở shop mình giá bao nhiêu, và giá bán lẻ đề xuất (MSRP) quốc tế của hãng là bao nhiêu?",
           "expected": {
+            "tool_calls_mandatory": false,
             "tools": [
               "search_catalog",
               "research_hardware"

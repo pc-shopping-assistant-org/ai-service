@@ -7,6 +7,8 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
+from ai_service.application.ports.catalog import canonical_category
+
 
 def _fold(value: Any) -> str:
     text = unicodedata.normalize("NFKD", str(value or "").casefold())
@@ -34,7 +36,7 @@ CATEGORY_ALIASES = {
     "man hinh": "man hinh",
     "mouse": "chuot",
     "keyboard": "ban phim",
-    "headphone": "tai nghe",
+    "headset": "tai nghe",
 }
 
 
@@ -128,9 +130,8 @@ class MockToolEngine:
             query = ""
         semantic = _fold(args.get("semantic_query"))
         brand = _fold(args.get("brand"))
-        category = CATEGORY_ALIASES.get(
-            _fold(args.get("category")), _fold(args.get("category"))
-        )
+        category = _fold(canonical_category(args.get("category") or ""))
+        category = CATEGORY_ALIASES.get(category, category)
         min_price = args.get("min_price")
         max_price = args.get("max_price")
         limit = max(1, min(int(args.get("limit", 10)), 20))
@@ -250,7 +251,8 @@ class MockToolEngine:
         }
 
     def _category(self, name: str) -> list[dict[str, Any]]:
-        folded = CATEGORY_ALIASES.get(_fold(name), _fold(name))
+        folded = _fold(canonical_category(name))
+        folded = CATEGORY_ALIASES.get(folded, folded)
         return sorted(
             [item for item in self.products if folded in _fold(item["category_name"])],
             key=lambda item: (item["price"], item["name"]),

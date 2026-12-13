@@ -54,7 +54,11 @@ from .actions import (
     ProposeRequirementsAction,
     decode_flexible_decision,
 )
-from .build_clarification import build_clarification
+from .build_clarification import (
+    build_clarification,
+    unsupported_limitation,
+    unsupported_requirements,
+)
 from .contracts import CompletionRequirement, ToolContext
 from .outcomes import TaskOutcome
 from .phases import ReActPhase
@@ -385,6 +389,10 @@ def prepare_waiting_publication(
             catalog_ready=context.catalog_ready,
             selected_reasons=set(checked.missing_fields),
         )
+        if canonical is None:
+            unsupported = unsupported_requirements(state, context.catalog)
+            if unsupported and checked == unsupported_limitation(unsupported):
+                canonical = checked
         if (
             checked != action
             or not any(task.kind == "BUILD" for task in tasks)

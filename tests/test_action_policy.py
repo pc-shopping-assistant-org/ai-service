@@ -11,6 +11,7 @@ from test_requirement_pipeline import rows
 from test_saved_build_explanation import saved_context
 
 from ai_service.capabilities.assistant.react.actions import (
+    ActionKind,
     FlexibleDecision,
     RespondAction,
 )
@@ -122,6 +123,57 @@ async def test_grounded_product_lookup_leaves_pending_build_resolution_intact():
     assert revalidated.model_dump(mode="json") == result["accepted_snapshot"]
 
 
+@pytest.mark.parametrize("message", [
+    "Tư vấn giúp mình dàn PC chơi game, tầm 25 triệu",
+    "Gợi ý cho em một bộ PC làm đồ họa",
+    "Mình cần một bộ PC chơi game dưới 20 triệu",
+    "Tư vấn PC để học lập trình",
+    "Đề xuất cấu hình PC văn phòng",
+    "Recommend a full gaming PC",
+])
+def test_whole_system_advice_is_a_build_request(message):
+    from ai_service.capabilities.assistant.react.action_policy import (
+        RequestIntent,
+        is_read_request,
+        requests_build,
+        turn_intents,
+    )
+
+    assert requests_build(message)
+    assert not is_read_request(message)
+    assert RequestIntent.BUILD in turn_intents(message, saved_context(), [])
+
+
+@pytest.mark.parametrize("message", [
+    "Tư vấn nguồn cho dàn PC 25 triệu",
+    "Tư vấn giúp mình dàn PC đã lưu có chạy được game này không?",
+    "Gợi ý bộ PC này cần cập nhật BIOS không?",
+    "Tìm GPU cho cấu hình PC gaming",
+    "Tìm dàn PC có sẵn tại shop",
+    "Dàn PC chơi game này có nâng cấp được không?",
+])
+def test_advice_about_parts_or_existing_machine_does_not_start_build(message):
+    from ai_service.capabilities.assistant.react.action_policy import requests_build
+
+    assert not requests_build(message)
+
+
+@pytest.mark.asyncio
+async def test_shop_question_needs_selected_catalog_evidence():
+    from ai_service.capabilities.assistant.react.action_policy import catalog_feedback
+    from ai_service.capabilities.assistant.react.contracts import ToolCall, ToolRecord
+
+    ctx = context()
+    catalog = Catalog()
+    call = ToolCall(call_id="lookup", name="search_catalog", arguments={"query": "GPU"})
+    result = await ToolDispatcher(catalog, PCBuildApplicationService()).execute(call, ctx)
+    records = [ToolRecord(call=call, result=result, origin_run_id=ctx.run_id)]
+    question = "GPU ở shop giá bao nhiêu và tra cứu thông số theo hãng?"
+    assert catalog_feedback(question, records, ["web:page"])
+    assert catalog_feedback(question, records, result.evidence_refs + ["web:page"]) is None
+    assert catalog_feedback("Thông số GPU theo hãng?", [], ["web:page"]) is None
+
+
 def test_saved_build_and_history_provide_references_without_locking_the_turn():
     from ai_service.capabilities.assistant.react.action_policy import (
         RequestIntent,
@@ -201,6 +253,7 @@ async def test_known_tool_missing_from_offer_cannot_run_after_build(realistic_ca
     ("message", "expected"),
     [
         ("Tìm tản AM5 dưới 1 triệu", {"search_catalog", "get_product_details"}),
+        ("Thông số GPU RTX 5070", {"research_hardware", "get_product_details"}),
         (
             "So sánh RTX 4060 và RTX 4070",
             {"search_catalog", "get_product_details", "compare_products"},
@@ -213,6 +266,14 @@ async def test_known_tool_missing_from_offer_cannot_run_after_build(realistic_ca
         (
             "CPU Ryzen 9800X3D gắn lên mainboard B650 có chạy được luôn không hay cần cập nhật BIOS?",
             {"research_compatibility"},
+        ),
+        (
+            "CPU Ryzen 7600 có tương thích với mainboard B650 không? Cho mình driver chipset cho main này.",
+            {"research_compatibility", "research_driver"},
+        ),
+        (
+            "Kiểm tra CPU Ryzen 7600 tương thích với mainboard B650 và cho mình driver chipset.",
+            {"research_compatibility", "research_driver"},
         ),
     ],
 )
@@ -247,6 +308,71 @@ async def test_soft_routing_narrows_without_losing_multi_intent(message, expecte
         action_policy=ActionPolicyConfig(soft_routing=True),
     )
     await graph.ainvoke({"message": message})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("message", "web"), [
+    ("Quạt của bộ nguồn 650W đang bán ở shop quay bao nhiêu RPM?", False),
+    ("Shop còn hàng GPU này không?", False),
+    ("GPU tại shop giá bao nhiêu và tra cứu thông số theo hãng?", True),
+])
+async def test_shop_scope_routes_catalog_and_preserves_explicit_web_task(message, web):
+    from ai_service.capabilities.assistant.react.action_policy import ActionPolicyConfig
+
+    class Model(ReadModel):
+        async def decide(self, message, transcript, allowed, repair, context=None):
+            assert "search_catalog" in allowed
+            assert ("research_hardware" in allowed) == web
+            if repair is None and not transcript:
+                return FlexibleDecision(action=RespondAction(text="Shop còn hàng."))
+            if not transcript:
+                assert repair.code == "MISSING_EVIDENCE"
+            return await super().decide(message, transcript, allowed, repair, context)
+
+    catalog = Catalog()
+    if "650W" in message:
+        catalog.product.name = "Nguồn máy tính 650W"
+    graph = build_flexible_graph(
+        Model(), ToolDispatcher(catalog, PCBuildApplicationService()), context(),
+        [CompletionRequirement(kind="ANSWER")],
+        Budget(), conversation_revision=0, action_policy=ActionPolicyConfig(soft_routing=True),
+    )
+    result = await graph.ainvoke({"message": message})
+    assert result["phase"] == "READY_TO_PUBLISH"
+    assert catalog.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_plain_store_response_with_matching_products_repairs_submission_only():
+    class Model(ReadModel):
+        async def decide(self, message, transcript, allowed, repair, context=None):
+            if transcript and repair is None:
+                return FlexibleDecision(action=RespondAction(text="Chưa thấy thông số."))
+            if repair:
+                assert repair.allowed_next_actions == [ActionKind.FINAL_ANSWER]
+            return await super().decide(message, transcript, allowed, repair, context)
+
+    catalog = Catalog()
+    graph = build_flexible_graph(
+        Model(), ToolDispatcher(catalog, PCBuildApplicationService()), context(),
+        [CompletionRequirement(kind="ANSWER")], Budget(), conversation_revision=0,
+    )
+    result = await graph.ainvoke({"message": "Shop có GPU nào?"})
+    assert result["repairs"] == 1 and catalog.calls == 1
+
+
+def test_explicit_chipset_driver_request_is_eligible_in_a_mixed_turn():
+    from ai_service.capabilities.assistant.react.action_policy import (
+        required_read,
+        semantic_feedback,
+    )
+    from ai_service.capabilities.assistant.react.contracts import ToolName
+    from ai_service.capabilities.web_search.research_contracts import ResearchDriverArgs
+
+    args = ResearchDriverArgs(component_name="B650", software_type="CHIPSET_DRIVER")
+    message = "CPU Ryzen 7600 có tương thích với mainboard B650 không? Cho mình driver chipset cho main này."
+    assert semantic_feedback(args, message, context()) is None
+    assert required_read(ToolName.RESEARCH_COMPATIBILITY, message, context(), [])
 
 
 @pytest.mark.asyncio

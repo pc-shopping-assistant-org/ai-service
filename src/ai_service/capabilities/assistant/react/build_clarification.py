@@ -5,10 +5,17 @@ from ai_service.capabilities.assistant.provenance import CatalogRowV1
 from ai_service.capabilities.assistant.requirements.catalog_policy import (
     build_clarification_items,
 )
+from ai_service.capabilities.assistant.requirements.compiler import (
+    Mapping,
+    compile_requirements,
+)
 from ai_service.capabilities.assistant.requirements.contracts import (
     CanonicalRequirementState,
 )
-from ai_service.capabilities.assistant.requirements.diagnostics import CompilationReason
+from ai_service.capabilities.assistant.requirements.diagnostics import (
+    CompilationReason,
+    CompilationStatus,
+)
 
 from .actions import AskClarificationAction
 
@@ -39,6 +46,47 @@ CHOICE_QUESTIONS: dict[CompilationReason, str] = {
     ),
     CompilationReason.UNRESOLVED_REQUIREMENTS: "Bạn có thể nói rõ hơn phần yêu cầu còn thiếu giúp mình không?",
 }
+
+
+def unsupported_in(mapping: list[Mapping]) -> list[Mapping]:
+    """Requirements the compiler can never apply, independent of catalog contents."""
+    return [item for item in mapping if item.status == CompilationStatus.UNSUPPORTED]
+
+
+def unsupported_requirements(
+    state: CanonicalRequirementState, catalog: list[CatalogRowV1]
+) -> list[Mapping]:
+    """Admission-time check; the only caller that has no compilation yet."""
+    return unsupported_in(compile_requirements(state, catalog).mapping)
+
+
+def _label(item: Mapping) -> str:
+    return f"{item.subject}.{item.predicate}"
+
+
+def unsupported_repair_hints(items: list[Mapping]) -> list[str]:
+    return [
+        (
+            f"propose_requirements: {_label(item)} cannot be applied by the PC builder "
+            f"({item.reason.value}). Call propose_requirements again with every item "
+            "and its original quote preserved. Change only this item's predicate, and "
+            "only if the user's wording maps to a supported one; if none does, repeat "
+            "it unchanged and the user will be asked."
+        )
+        for item in items[:6]
+    ]
+
+
+def unsupported_limitation(items: list[Mapping]) -> AskClarificationAction:
+    labels = ", ".join(dict.fromkeys(_label(item) for item in items))
+    return AskClarificationAction(
+        question=(
+            f"Hiện mình chưa hỗ trợ ràng buộc sau khi dựng cấu hình: {labels}. "
+            "Bạn muốn bỏ yêu cầu này hay diễn đạt lại theo cách khác "
+            "(ví dụ chọn một phụ kiện cụ thể hoặc để mình gợi ý)?"
+        ),
+        missing_fields=sorted({item.reason.value for item in items}),
+    )
 
 
 def build_clarification(

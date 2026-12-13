@@ -40,3 +40,5 @@ training_workspace_2/
 
 # Local exports, captured responses, evaluation reports and trained artifacts
 training/artifacts/
+benchmark/optimization/gepa/results/
+final_adapter_v2-20261212T163037Z-1-001.zip

@@ -111,6 +111,7 @@ class FlexibleState(TypedDict, total=False):
     model_calls: int
     tool_calls: int
     repairs: int
+    unsupported_repair: dict[str, Any] | None
     repair_feedback: dict[str, Any] | None
     phase: ReActPhaseCode
     answer: dict[str, Any]
@@ -527,6 +528,7 @@ class FlexibleRuntime:
             "model_calls": 0,
             "tool_calls": 0,
             "repairs": 0,
+            "unsupported_repair": None,
             "repair_feedback": None,
             "decision": None,
             "model_offer": None,

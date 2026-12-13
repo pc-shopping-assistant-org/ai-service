@@ -11,6 +11,19 @@ from typing import Any, Protocol
 from uuid import UUID
 
 
+def canonical_category(value: str) -> str:
+    """Normalize code aliases before either catalog resolves its own category IDs."""
+    code = "_".join(value.upper().replace("-", " ").replace("_", " ").split())
+    return {
+        "POWER_SUPPLY": "PSU",
+        "MOTHERBOARD": "MAINBOARD",
+        "MAIN_BOARD": "MAINBOARD",
+        "VGA": "GPU",
+        "GRAPHICS_CARD": "GPU",
+        "HEADPHONE": "HEADSET",
+    }.get(code, value.strip())
+
+
 @dataclass(frozen=True, slots=True)
 class CatalogPage:
     """Cursor page returned by the canonical backend catalog endpoint."""
@@ -23,7 +36,9 @@ class CatalogPage:
 class CatalogClient(Protocol):
     """Minimum catalog gateway needed by assistant use cases."""
 
-    async def search_products(self, query: str, limit: int = 10) -> list[dict[str, Any]]:
+    async def search_products(
+        self, query: str, limit: int = 10
+    ) -> list[dict[str, Any]]:
         """Search the canonical backend catalog."""
 
     async def get_product(self, product_id: UUID) -> dict[str, Any] | None:
@@ -45,7 +60,9 @@ class CatalogPageClient(Protocol):
 class BackendCatalogClient(Protocol):
     """Small client surface required by the backend keyword retriever."""
 
-    async def search_products(self, query: str, limit: int = 10) -> list[dict[str, Any]]:
+    async def search_products(
+        self, query: str, limit: int = 10
+    ) -> list[dict[str, Any]]:
         """Search products through the canonical backend API."""
 
 

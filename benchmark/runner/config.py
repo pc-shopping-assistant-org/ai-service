@@ -29,6 +29,7 @@ class BenchmarkConfig:
     qwen_model: str = "Qwen/Qwen3.5-9B"
     qwen_base_url: str = "http://localhost:8000/v1"
     qwen_api_key: str = "EMPTY"
+    qwen_submission_mode: str = "native"
 
     temperature: float = 0.0
     top_p: float = 0.95

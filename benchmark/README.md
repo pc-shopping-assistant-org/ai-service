@@ -388,3 +388,39 @@ provider errors.
 
 See [the Gemini smoke experiment](action-policy-evaluation.md) for the
 five-case A–D results.
+
+The current runner builds tasks from the request and accepted conversation.
+Manifest expectations and assertions are used for scoring only. A manifest can
+set `expected.tool_calls_mandatory: false` when its separate outcome assertions
+measure task completion. The M3 call/argument result remains visible and M4
+uses the references actually published by the graph.
+
+The interrupted Gemini experiment under
+`results/runs/gemini-full-abcd-20261212/` was run with runner commit `ce51866`
+and the versions in its `experiment-metadata.json`. Resume that experiment only
+from those versions in a separate checkout. Use a new run directory for the
+current runner and compare A–D with the same runner and fixture versions.
+
+### Qwen submission comparison
+
+Keep the same action policy, model, case IDs, inference settings and fixtures.
+Use a distinct run ID for each `--qwen-submission-mode` value.
+
+| Mode | Single-task submission | Final-answer-only repair |
+| --- | --- | --- |
+| `native` (default) | Existing tool contract | Native tool call |
+| `compact` | Omit unused evidence fields | Native tool call |
+| `constrained` | Compact contract | OpenAI-compatible JSON Schema without tools |
+
+The service setting is `AI_QWEN_SUBMISSION_MODE`. Multi-task submissions keep
+the native contract. Check `action_schema.constrained` and the model response's
+`structured_output` before attributing a result to constrained decoding.
+Schema bytes from replay measure request size only. Compare actual tokens,
+latency and success rates using independent live runs.
+
+For a shop-only answer with relevant catalog evidence, a plain response
+without selected evidence triggers submission-only repair. Constrained mode
+then exposes a one-based menu tied to this call, task and requirement revision.
+The provider returns `evidence` indices. The runtime resolves canonical IDs
+before validation. A passing uncertainty test can end in `UNRESOLVED` when
+the requested measurement is absent from the product specifications.

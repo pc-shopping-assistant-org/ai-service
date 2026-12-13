@@ -20,11 +20,13 @@ from ai_service.config.qwen import (
     QWEN_MAX_CONTEXT,
     QWEN_MODEL_ID,
     QWEN_REQUEST_TIMEOUT_SECONDS,
+    SubmissionMode,
 )
 from ai_service.config.settings import Settings
 from ai_service.infrastructure.providers.qwen_protocol import prepare_qwen_request
 
 ADAPTER_STRUCTURED_SCHEMAS = frozenset({QuotedRequirementDraft, QuotedTaskBatch})
+_TOOL_CHOICE_MODES = frozenset({"auto", "required", "none"})
 
 
 class QwenChatClient:
@@ -47,10 +49,11 @@ class QwenChatClient:
         *,
         model: str,
         decoding: dict[str, Any] | None = None,
+        native_schema: bool = False,
         enable_thinking: bool = False,
     ) -> dict[str, Any]:
         payload = {
-            **prepare_qwen_request(request),
+            **(request if "response_format" in request and native_schema else prepare_qwen_request(request)),
             **(decoding or {}),
             "model": model,
             "chat_template_kwargs": {"enable_thinking": enable_thinking},
@@ -128,12 +131,16 @@ class QwenChatModel:
         include_raw: bool = False,
         parallel_tool_calls: bool = False,
         enable_thinking: bool = False,
+        tool_choice: str | None = None,
+        response_format: dict[str, Any] | None = None,
     ):
         self.client, self.model_name, self.max_tokens = client, model_name, max_tokens
         self.tools, self.schema = tools, schema
         self.include_raw = include_raw
         self.parallel_tool_calls = parallel_tool_calls
         self.enable_thinking = enable_thinking
+        self.tool_choice = tool_choice
+        self.response_format = response_format
 
     def bind_tools(self, tools: list[dict[str, Any]], **kwargs: Any) -> "QwenChatModel":
         return QwenChatModel(
@@ -143,6 +150,8 @@ class QwenChatModel:
             tools=tools,
             parallel_tool_calls=kwargs.get("parallel_tool_calls", False),
             enable_thinking=self.enable_thinking,
+            tool_choice=kwargs.get("tool_choice"),
+            response_format=kwargs.get("response_format"),
         )
 
     def with_structured_output(
@@ -166,7 +175,9 @@ class QwenChatModel:
         request: dict[str, Any] = {
             "messages": convert_to_openai_messages(convert_to_messages(input))
         }
-        if self.tools:
+        if self.response_format:
+            request["response_format"] = self.response_format
+        elif self.tools:
             request["parallel_tool_calls"] = self.parallel_tool_calls
             request["tools"] = [
                 tool
@@ -174,6 +185,12 @@ class QwenChatModel:
                 else {"type": "function", "function": tool}
                 for tool in self.tools
             ]
+            if self.tool_choice is not None:
+                request["tool_choice"] = (
+                    self.tool_choice
+                    if self.tool_choice in _TOOL_CHOICE_MODES
+                    else {"type": "function", "function": {"name": self.tool_choice}}
+                )
         if self.schema is not None:
             request["response_format"] = {
                 "type": "json_schema",
@@ -186,6 +203,7 @@ class QwenChatModel:
             request,
             model=self.model_name,
             decoding={"max_tokens": self.max_tokens, "temperature": 0},
+            native_schema=self.response_format is not None,
             enable_thinking=self.enable_thinking,
         )
         message = dict(result["choices"][0]["message"])
@@ -246,6 +264,7 @@ class QwenModelProvider:
         timeout: float | None = None,
         enable_thinking: bool = False,
     ):
+        self.submission_mode = settings.qwen_submission_mode if settings else SubmissionMode.NATIVE
         if settings is not None:
             if settings.qwen_base_url is None and not base_url:
                 raise ValueError("AI_QWEN_BASE_URL is required")

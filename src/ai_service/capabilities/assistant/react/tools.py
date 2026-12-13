@@ -335,7 +335,12 @@ class ToolDispatcher:
                     ) != len(matches):
                         raise ValueError("Invalid canonical search projection")
                     chosen = next(
-                        (p for p in matches if p.product_id not in seen_ids),
+                        (
+                            p
+                            for p in matches
+                            if p.product_id not in seen_ids
+                            and _matches_requested_model(query, p.name)
+                        ),
                         None,
                     )
                     if chosen is None:
@@ -618,6 +623,18 @@ def _extract_slot_model_tokens(
     return tokens
 
 
+def _matches_requested_model(query: str, product_name: str) -> bool:
+    for category, pattern in _BUILD_SLOT_MODEL_PATTERNS:
+        if category not in {ComponentCategory.CPU, ComponentCategory.GPU}:
+            continue
+        requested = {model.replace(" ", "") for model in _extract_slot_model_tokens(query, pattern)}
+        if requested and not requested <= {
+            model.replace(" ", "") for model in _extract_slot_model_tokens(product_name, pattern)
+        }:
+            return False
+    return True
+
+
 def _part_grounding_text(part: ComponentSpec) -> str:
     return " ".join(
         str(v)
@@ -694,7 +711,7 @@ def _verify_build_explanation_grounding(
             )
 
 
-def _matches_source_content(quote: str, content: str) -> bool:
+def matches_source_content(quote: str, content: str) -> bool:
     """Verify a web excerpt is verbatim in source content, allowing ordered ellipsis splits."""
     stripped = quote.strip()
     if not stripped or not content:
@@ -900,7 +917,7 @@ def validate_answer(
     for excerpt in candidate.web_excerpts:
         page = pages_by_ref.get(excerpt.evidence_ref)
         content = (page.content or "") if page is not None else ""
-        matched = _matches_source_content(excerpt.quote, content)
+        matched = matches_source_content(excerpt.quote, content)
         if page is None or excerpt.evidence_ref not in selected or not matched:
             raise AnswerValidationError(
                 "Web excerpt must match selected source content",

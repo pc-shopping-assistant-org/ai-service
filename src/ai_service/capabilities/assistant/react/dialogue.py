@@ -20,7 +20,7 @@ from .contracts import (
     ToolRecord,
 )
 from .published_state import FlexiblePublishedState
-from .submissions import is_negative_completed_result, is_unavailable_tool_result
+from .submissions import is_negative_lookup_result, is_unavailable_tool_result
 from .task_resolution import public_task_options
 from .tools import project_current_tools, validate_answer
 
@@ -79,10 +79,10 @@ def validate_response(
         row.result is not None
         and (
             (
-                is_negative_completed_result(row.result)
-                and isinstance(
-                    row.result.result,
-                    (ResearchResult, ReadWebPageResult, SearchWebResult),
+                is_negative_lookup_result(row.result)
+                and (
+                    isinstance(row.result.result, (ResearchResult, ReadWebPageResult, SearchWebResult))
+                    or row.result.result is None
                 )
             )
             or is_unavailable_tool_result(row.result)

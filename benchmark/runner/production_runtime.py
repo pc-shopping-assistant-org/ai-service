@@ -8,11 +8,11 @@ the frozen catalog/web ports and the OpenAI-compatible HTTP transport.
 from __future__ import annotations
 
 import asyncio
+import copy
 import hashlib
 import json
 import re
 import time
-import unicodedata
 from collections import Counter
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -464,6 +464,17 @@ class FrozenProductCatalog:
             return None
         return self._product_evidence(product)
 
+    async def resolve(self, mention: str) -> list[ProductEvidence]:
+        normalized = " ".join(mention.casefold().split())
+        if not normalized:
+            return []
+        candidates = [
+            await self.get(UUID(product_id))
+            for product_id, item in self.by_product_id.items()
+            if normalized in " ".join(item["product_name"].casefold().split())
+        ]
+        return [product for product in candidates if product is not None]
+
 
 @lru_cache(maxsize=4)
 def _frozen_catalog(path: str) -> FrozenProductCatalog:
@@ -770,12 +781,14 @@ class BenchmarkNativeChatModel:
         self.events: list[dict[str, Any]] = []
 
     def bind_tools(self, tools: list[dict[str, Any]], **kwargs: Any):
-        self.tools = tools
-        self.options = kwargs
-        return self
+        bound = copy.copy(self)
+        bound.tools = tools
+        bound.options = kwargs
+        return bound
 
     async def ainvoke(self, messages: list[BaseMessage]) -> AIMessage:
-        return await self._invoke(messages, self.tools, self.options)
+        schema = self.options.get("response_format", {}).get("json_schema", {})
+        return await self._invoke(messages, self.tools, self.options, structured_output=schema.get("name"))
 
     def with_structured_output(
         self, schema: type[BaseModel], *, method: str, include_raw: bool = False
@@ -995,6 +1008,7 @@ class BenchmarkNativeChatModel:
 class BenchmarkProductionProvider:
     def __init__(self, adapter: OpenAICompatibleAdapter) -> None:
         self.name = "gemini" if "gemini" in adapter.model_name.casefold() else "qwen"
+        self.submission_mode = adapter.kwargs.get("submission_mode", "native")
         self.model_name = adapter.model_name
         self.model = BenchmarkNativeChatModel(
             model_name=adapter.model_name,
@@ -1011,48 +1025,6 @@ class BenchmarkProductionProvider:
 
     async def aclose(self) -> None:
         await self.model.aclose()
-
-
-def _completion_requirements(
-    turn: dict[str, Any], revision: int
-) -> list[CompletionRequirement]:
-    tools = {
-        canonical_tool_name(name)
-        for name in (turn.get("expected") or {}).get("tools", [])
-    }
-    tasks = set((turn.get("expected") or {}).get("tasks") or [])
-    message = unicodedata.normalize(
-        "NFKD", str(turn.get("user_input") or "").casefold()
-    )
-    message = "".join(
-        character for character in message if not unicodedata.combining(character)
-    ).replace("đ", "d")
-    explicitly_requests_build = bool(
-        re.search(r"\b(?:build|rap)\b", message)
-        or re.search(r"\bmuon mua\b.{0,30}\bbo pc\b", message)
-    )
-    requirements: list[CompletionRequirement] = []
-    if "BUILD" in tasks or explicitly_requests_build:
-        requirements.append(
-            CompletionRequirement(kind="BUILD", constraints_revision=revision)
-        )
-    business = tools - {
-        "build_pc",
-        "propose_requirements",
-        "submit_result",
-    }
-    expected_tasks = 0
-    for assertion in turn.get("assertions") or []:
-        if assertion.get("metric") == "M10":
-            expected_tasks = max(
-                expected_tasks,
-                int((assertion.get("params") or {}).get("subtasks_expected", 0)),
-            )
-    answer_count = max(expected_tasks - len(requirements), int(bool(business)))
-    requirements.extend(
-        CompletionRequirement(kind="ANSWER") for _ in range(answer_count)
-    )
-    return requirements
 
 
 def _public_product(value: dict[str, Any]) -> dict[str, Any]:
@@ -1246,7 +1218,7 @@ class ProductionAgentRuntime:
         user_input = turn.get("user_input", "")
         run_id = uuid4()
         requirements = self.accepted.requirement_state or CanonicalRequirementState()
-        tasks = _completion_requirements(turn, requirements.revision)
+        tasks: list[CompletionRequirement] = []
         pending = self.accepted.flexible
         if (
             pending is not None
@@ -1310,6 +1282,7 @@ class ProductionAgentRuntime:
                 conversation_revision=self.revision,
                 limits=self.limits,
                 publication=publication,
+                task_catalog=None if tasks else self.catalog,
                 clarifier=requirement_extractor,
                 unit_clarifier=requirement_extractor,
                 amender=requirement_extractor,
@@ -1382,6 +1355,11 @@ class ProductionAgentRuntime:
             stage = "final_text"
             text = _final_text(terminal, accepted)
             agent_state = _agent_state(accepted, self.accepted)
+            published = (
+                accepted.flexible.response or accepted.flexible.answer
+                if accepted.flexible
+                else None
+            )
             trace.append({"event": "agent_state", **agent_state})
             usage: Counter[str] = Counter()
             for event in events:
@@ -1394,7 +1372,8 @@ class ProductionAgentRuntime:
                     "ASK_CLARIFICATION"
                     if agent_state.get("status") == "WAITING_INPUT"
                     else "FINAL_ANSWER"
-                    if any(call.name == "submit_result" for call in calls)
+                    if (terminal.get("decision") or {}).get("structured_submission")
+                    or any(call.name == "submit_result" for call in calls)
                     else "CALL_TOOLS"
                     if len(calls) > 1
                     else "CALL_TOOL"
@@ -1475,6 +1454,7 @@ class ProductionAgentRuntime:
                 "status": "SUCCESS",
                 "tools_executed": observations,
                 "agent_state": agent_state,
+                "accepted_evidence_refs": published.evidence_refs if published else [],
             },
             trace,
         )

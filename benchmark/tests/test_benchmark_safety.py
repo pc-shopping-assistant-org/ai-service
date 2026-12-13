@@ -17,6 +17,15 @@ from benchmark.runner.mock_engine import MockToolEngine
 from benchmark.runner.runner import BenchmarkRunner, _evaluation_from_dict
 
 
+@pytest.mark.parametrize(("alias","code"), [("POWER_SUPPLY","PSU"), ("motherboard","MAINBOARD")])
+def test_category_alias_keeps_frozen_keyword_filters(alias, code):
+    engine = MockToolEngine(BENCHMARK_ROOT / "fixtures/catalog_snapshot.json")
+    expected = engine.search_catalog({"category": code})
+    assert expected["products"]
+    assert engine.search_catalog({"category": alias}) == expected
+    assert not engine.search_catalog({"category": alias, "query": "unknown-model-987654"})["products"]
+
+
 class ScriptedAdapter(BaseModelAdapter):
     def __init__(self, responses: list[AdapterResponse]) -> None:
         super().__init__("scripted")
@@ -229,17 +238,98 @@ def test_m9_rejects_unrelated_plain_text_response() -> None:
     assert result.outcome == "FAIL"
 
 
-def test_build_intent_registers_task_before_any_build_tool_is_expected() -> None:
-    from benchmark.runner.production_runtime import _completion_requirements
+@pytest.mark.asyncio
+async def test_benchmark_runtime_cannot_read_answer_labels_for_completion(
+    monkeypatch,
+) -> None:
+    from benchmark.runner import production_runtime as runtime_module
+    from benchmark.runner.adapters.gemini_adapter import GeminiAdapter
+    from benchmark.runner.config import BenchmarkConfig
 
-    tasks = _completion_requirements(
+    def capture_graph(model, dispatcher, context, required, attempts, **kwargs):
+        assert required == context.completion_requirements == []
+        assert kwargs["task_catalog"] is dispatcher.catalog
+        captured.append(context)
+        raise RuntimeError("Stop after capturing graph inputs")
+
+    captured = []
+    monkeypatch.setattr(runtime_module, "build_flexible_graph", capture_graph)
+    runtime = runtime_module.ProductionAgentRuntime(
+        GeminiAdapter("gemini-test", "http://unused.test", "test"),
+        BenchmarkConfig().catalog_path,
+        max_model_calls=4,
+    )
+    await runtime.run_turn(
         {
             "user_input": "Ráp giúp mình một bộ PC nhé.",
-            "expected": {"tools": [], "tool_call_mode": "none"},
-        },
-        revision=0,
+            "expected": {"tasks": ["BUILD"], "tools": ["compare_products"]},
+            "assertions": [{"metric": "M10", "params": {"subtasks_expected": 3}}],
+        }
     )
-    assert [task.kind for task in tasks] == ["BUILD"]
+    assert len(captured) == 1
+
+
+def test_evidence_assertion_owns_completion_when_tool_arguments_are_advisory() -> None:
+    turn = {
+        "turn_index": 1,
+        "expected": {
+            "tool_calls_mandatory": False,
+            "tool_calls": [
+                {"name": "research_hardware", "arguments": {"question": "launch MSRP"}}
+            ],
+        },
+        "assertions": [],
+    }
+    response = AdapterResponse(
+        tool_calls=[ModelToolCall("lookup", "research_hardware", {"model": "RTX 4060"})]
+    )
+    result = BenchmarkEvaluator().evaluate_turn(
+        turn, response, {"tools_executed": []}, []
+    )
+    m3 = next(a for a in result.assertion_results if a.metric == "M3")
+    assert m3.status == "FAIL"
+    assert not m3.mandatory
+    assert result.outcome == "PASS"
+
+
+def test_web_evidence_uses_published_refs_after_deterministic_repair() -> None:
+    evaluator = BenchmarkEvaluator()
+    observations = [
+        {"accepted_evidence_refs": ["web:approved"]},
+        {
+            "tool": "research_hardware",
+            "pages": [
+                {
+                    "status": "READABLE",
+                    "evidence_ref": "web:approved",
+                    "content": "Official launch price is 299 USD.",
+                }
+            ],
+        },
+    ]
+    attempts = [
+        {"results": [{"refs": ["web:bad-attempt"]}]},
+        {
+            "results": [
+                {
+                    "quotes": [
+                        {
+                            "quote": "Official launch price is 299 USD.",
+                            "evidence_ref": "web:approved",
+                        }
+                    ]
+                }
+            ]
+        },
+    ]
+    assert evaluator._web_evidence(observations, attempts)[0]
+    observations[1]["pages"][0]["facts"] = [
+        {"evidence_ref": "fact:approved", "fact": {"fact_status": "SUPPORTED"}}
+    ]
+    observations[0]["accepted_evidence_refs"] = ["fact:approved"]
+    assert evaluator._web_evidence(observations, attempts)[0]
+    observations[0]["accepted_evidence_refs"] = ["web:outside"]
+    assert not evaluator._web_evidence(observations, attempts)[0]
 
 
 def test_m9_accepts_server_resolution_for_unit_evidence_mismatch() -> None:

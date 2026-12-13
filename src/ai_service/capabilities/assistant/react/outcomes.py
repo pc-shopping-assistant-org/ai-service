@@ -1,5 +1,6 @@
 """V2 result completion. Negative tool outcomes never prove absent PC builds."""
 
+import re
 from collections.abc import Sequence
 from typing import Literal
 from uuid import UUID
@@ -19,6 +20,7 @@ from .contracts import (
     BuildResult,
     CatalogResult,
     CompletionRequirement,
+    DetailsResult,
     ReadWebPageResult,
     ResearchResult,
     SearchWebResult,
@@ -29,9 +31,11 @@ from .contracts import (
     result_web_pages,
 )
 from .search_evidence import BuildSearchEvidence
+from .submissions import is_missing_comparison_result
 
 type AnswerReason = Literal[
     "NO_RESULTS",
+    "PRODUCT_FOUND_BUT_SPEC_MISSING",
     "SOURCE_UNAVAILABLE",
     "DEPENDENCY_UNAVAILABLE",
     "SCOPED_EXHAUSTION",
@@ -304,6 +308,9 @@ def validate_negative_answer(
         reasons = []
         for item in selected:
             payload = item.result
+            if is_missing_comparison_result(item):
+                reasons.append("NO_RESULTS")
+                continue
             if item.status != "COMPLETED":
                 raise ValueError("Insufficient evidence requires a typed data outcome")
             if (isinstance(payload, CatalogResult) and not payload.products) or (
@@ -335,6 +342,8 @@ def validate_negative_answer(
         text = (
             "Chưa đọc được nội dung nguồn đã chọn. Yêu cầu chưa hoàn thành."
             if reason == "SOURCE_UNAVAILABLE"
+            else "Chưa xác định được đủ sản phẩm trong catalog để hoàn thành so sánh."
+            if all(is_missing_comparison_result(item) for item in selected)
             else "Lượt tìm kiếm đã chọn không trả kết quả. Chưa đủ dữ liệu để hoàn thành yêu cầu; điều này không chứng minh không có cấu hình phù hợp."
         )
     else:
@@ -467,6 +476,49 @@ def validate_search_answer(
     )
 
 
+_MEASUREMENTS = {
+    "RPM": (r"\brpm\b|tốc độ quạt", r"rpm|fan.speed|tốc độ quạt"),
+    "dBA": (r"\bdba?\b|độ ồn", r"\bdba?\b|noise|độ ồn"),
+}
+
+
+def _missing_measurements(
+    message: str, selected: set[str], ledger: list[ToolResult]
+) -> list[str]:
+    requested = {
+        unit: pattern
+        for unit, (ask, pattern) in _MEASUREMENTS.items()
+        if re.search(ask, message, re.IGNORECASE)
+    }
+    if not requested:
+        return []
+    products = {
+        p.evidence_ref: p
+        for item in ledger
+        if isinstance(item.result, (CatalogResult, DetailsResult))
+        for p in (
+            [item.result.product]
+            if isinstance(item.result, DetailsResult)
+            else item.result.products
+        )
+        if p.evidence_ref in selected
+    }
+    if not products or products.keys() != selected:
+        return []
+    return [
+        unit
+        for unit, pattern in requested.items()
+        if any(
+            not any(
+                value not in (None, "", [], {})
+                and re.search(pattern, key.replace("_", " "), re.IGNORECASE)
+                for key, value in product.specifications.items()
+            )
+            for product in products.values()
+        )
+    ]
+
+
 def validate_final_answer(
     action: FinalAnswerAction,
     ledger: list[ToolResult],
@@ -517,6 +569,21 @@ def validate_final_answer(
             missing_fields=["submit_result.build_ref"],
         )
     validated = validate_answer(action.answer, ledger, context, required)
+    if len(required) == 1 and required[0].kind == "ANSWER" and not validated.build_ref:
+        missing = _missing_measurements(
+            context.task_message or "", set(validated.evidence_refs), ledger
+        )
+        if missing:
+            return FlexibleAnswer(
+                text="Đã tìm thấy sản phẩm trong catalog. Dữ liệu hiện có chưa đủ để xác nhận "
+                + ", ".join(missing)
+                + ".",
+                status="UNRESOLVED",
+                outcome="INSUFFICIENT_EVIDENCE",
+                reason="PRODUCT_FOUND_BUT_SPEC_MISSING",
+                evidence_refs=validated.evidence_refs,
+                task_outcomes=[TaskOutcome(task=required[0], status="UNRESOLVED")],
+            )
     return completed_answer(validated, required)
 
 

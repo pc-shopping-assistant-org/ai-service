@@ -282,6 +282,7 @@ class BenchmarkRunner:
                 self.config.qwen_model,
                 self.config.qwen_base_url,
                 self.config.qwen_api_key,
+                submission_mode=self.config.qwen_submission_mode,
                 **common,
             )
         raise ValueError(f"Unsupported model key: {model_key}")
@@ -1072,6 +1073,7 @@ class BenchmarkRunner:
                     "models": models,
                     "repetitions": self.config.repetitions,
                     "action_policy_mode": self.config.action_policy_mode,
+                    "qwen_submission_mode": self.config.qwen_submission_mode,
                     "temperature": self.config.temperature,
                     "top_p": self.config.top_p,
                     "max_tokens": self.config.max_tokens,
@@ -1347,6 +1349,7 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--preflight", action="store_true")
     parser.add_argument("--repetitions", type=int)
+    parser.add_argument("--qwen-submission-mode", choices=["native", "compact", "constrained"], default="native")
     parser.add_argument("--action-policy", choices=["A", "B", "C", "D"], default="B",
                         help="Use the observer-only source for A. B–D use the current source.")
     parser.add_argument("--output-dir", type=Path)
@@ -1378,6 +1381,7 @@ def main() -> None:
     config = load_config()
     config.target_models = args.models
     config.action_policy_mode = args.action_policy
+    config.qwen_submission_mode = args.qwen_submission_mode
     if (
         config.action_policy_mode == "A"
         and not args.dry_run

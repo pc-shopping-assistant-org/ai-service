@@ -41,6 +41,7 @@ from .diagnostics import CompilationReason, CompilationStatus
 from .setup import SetupPlan, compile_setup
 
 COMPILER_VERSION: Literal["requirements-v2"] = "requirements-v2"
+BUDGET_OPERATORS = ("EQ", "LTE")
 
 
 class Mapping(Contract):
@@ -529,7 +530,7 @@ def compile_requirements(
         elif (
             r.subject == "SETUP"
             and r.predicate == "budget"
-            and r.operator in ("LTE", "EQ")
+            and r.operator in BUDGET_OPERATORS
             and isinstance(v, QuantityValue)
             and v.unit == "VND"
         ):

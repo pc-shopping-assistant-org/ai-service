@@ -10,7 +10,11 @@ from ai_service.config.enums import (
     LogLevel,
     RetrievalBackend,
 )
-from ai_service.config.qwen import QWEN_MODEL_ID, QWEN_REQUEST_TIMEOUT_SECONDS
+from ai_service.config.qwen import (
+    QWEN_MODEL_ID,
+    QWEN_REQUEST_TIMEOUT_SECONDS,
+    SubmissionMode,
+)
 
 
 class Settings(BaseSettings):
@@ -106,6 +110,7 @@ class Settings(BaseSettings):
     gemini_max_output_tokens: int = Field(default=2048, ge=1)
     gemini_reasoning_effort: Literal["minimal", "low", "medium", "high"] = "low"
     qwen_base_url: HttpUrl | None = None
+    qwen_submission_mode: SubmissionMode = SubmissionMode.NATIVE
     qwen_model_name: str = Field(default=QWEN_MODEL_ID, min_length=1)
     qwen_api_key: SecretStr | None = None
     qwen_max_tokens: int = Field(default=2048, ge=1)
