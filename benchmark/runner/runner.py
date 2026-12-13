@@ -294,13 +294,19 @@ class BenchmarkRunner:
         suite: str = "core",
         case_ids: list[str] | None = None,
     ) -> list[dict[str, Any]]:
-        if suite not in {"core", "build_pc", "all"}:
+        if suite not in {"core", "build_pc", "all", "smoke", "common", "unseen_holdout"}:
             raise ValueError(f"Unsupported benchmark suite: {suite}")
         self.active_suite = suite
         if suite == "core":
             manifest_paths = [self.config.core_manifest_path]
         elif suite == "build_pc":
             manifest_paths = [self.config.build_pc_manifest_path]
+        elif suite == "smoke":
+            manifest_paths = [self.config.smoke_manifest_path]
+        elif suite == "common":
+            manifest_paths = [self.config.common_manifest_path]
+        elif suite == "unseen_holdout":
+            manifest_paths = [self.config.unseen_holdout_manifest_path]
         else:
             manifest_paths = [
                 self.config.core_manifest_path,
@@ -1334,9 +1340,9 @@ def main() -> None:
     parser.add_argument("--models", nargs="+", default=["gemini", "qwen"])
     parser.add_argument(
         "--suite",
-        choices=["core", "build_pc", "all"],
+        choices=["core", "build_pc", "all", "smoke", "common", "unseen_holdout"],
         default="core",
-        help="Run the curated 40-case core suite (default), standalone 16-case build_pc suite, or all.",
+        help="Official suites (core, build_pc, all=60 cases) or independent regression suites (smoke=16, common=100, unseen_holdout=30).",
     )
     parser.add_argument(
         "--groups",
@@ -1377,7 +1383,7 @@ def main() -> None:
     if args.groups is None:
         args.groups = (
             [f"S{index}" for index in range(1, 9)]
-            if args.suite in {"core", "build_pc", "all"}
+            if args.suite in {"core", "build_pc", "all", "smoke", "common", "unseen_holdout"}
             else list("ABCDEFGHIJKLM")
         )
 
