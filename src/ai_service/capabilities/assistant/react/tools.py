@@ -53,6 +53,7 @@ from ai_service.capabilities.web_search.source_policy import ResearchSourcePolic
 from .contracts import (
     MAX_SELECTED_PRODUCTS,
     TOOL_SCHEMAS,
+    TOP_LEVEL_CATALOG_KEYS,
     AnswerCandidate,
     BuildResult,
     CatalogResult,
@@ -1094,7 +1095,8 @@ def validate_answer(
                 if value is None:
                     incomplete = True
                     continue
-                lines.append(f"  - {field.replace('_', ' ')}: {value}")
+                if field not in TOP_LEVEL_CATALOG_KEYS:
+                    lines.append(f"  - {field.replace('_', ' ')}: {value}")
             if incomplete:
                 missing_specs = True
                 lines.append("  - Catalog chưa đủ dữ liệu để xác nhận toàn bộ thông số yêu cầu.")

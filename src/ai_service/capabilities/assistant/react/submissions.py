@@ -19,7 +19,6 @@ from .actions import (
     decode_flexible_decision,
 )
 from .contracts import (
-    MAX_CATALOG_KEY_LENGTH,
     AnswerCandidate,
     BuildResult,
     CatalogBinding,

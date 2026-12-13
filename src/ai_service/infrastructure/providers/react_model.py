@@ -206,6 +206,7 @@ def project_model_response(decision: FlexibleDecision, message: str) -> AIMessag
                 specs=answer.specs or [
                     f"{answer.evidence_refs.index(binding.ref) + 1}:{binding.key or ''}"
                     for binding in answer.catalog_bindings
+                    if binding.ref in answer.evidence_refs
                 ],
                 task_index=index,
                 text=answer.text,
@@ -344,7 +345,8 @@ def _resolve_catalog_selection(
     result["refs"] = [c.ref for c in selected if c.ref]
     if not menu:
         return []
-    handles = _handles(result.pop("specs", []), len(menu))
+    has_selected_product = any(c.ref and c.keys for c in selected)
+    handles = _handles(result.pop("specs", []), len(menu), required=has_selected_product)
     if len(handles) > MAX_CATALOG_FIELDS:
         raise ValueError("Too many selected fields")
     bindings = []
@@ -418,9 +420,15 @@ def _build_react_request_internal(
         instruction += " For this submission only, return submit_result arguments as JSON with a results array. Do not emit tool calls."
         if choices:
             item = schemas[0]["parameters"]["properties"]["results"]["items"]
+            has_products = any(c.ref is not None for c in choices)
+            all_products = all(c.ref is not None for c in choices)
             item["properties"] = {
                 "explanation": item["properties"]["explanation"],
-                **({"specs": item["properties"]["specs"]} if "specs" in item["properties"] else {}),
+                **(
+                    {"specs": item["properties"]["specs"]}
+                    if has_products and "specs" in item["properties"]
+                    else {}
+                ),
                 "evidence": {"type": "array", "minItems": 1, "maxItems": len(choices),
                              "items": {"type": "integer", "enum": list(range(1, len(choices) + 1))}},
             }
@@ -431,18 +439,22 @@ def _build_react_request_internal(
                 "If requested specs are missing, identify the products and state the limitation. "
                 "Catalog evidence menu: " + json.dumps(menu, ensure_ascii=False)
             )
-            if field_menu:
+            if field_menu and has_products:
                 item["properties"]["specs"] = {
-                    "type": "array", "maxItems": MAX_CATALOG_FIELDS,
+                    "type": "array",
+                    "minItems": 1 if all_products else 0,
+                    "maxItems": MAX_CATALOG_FIELDS,
                     "items": {"type": "integer", "minimum": 1, "maximum": len(field_menu)},
                 }
+                if all_products:
+                    item["required"] = ["explanation", "evidence", "specs"]
                 instruction += (
                     " For specs select field numbers only for products in evidence."
                     " Field number -> [product number, key]. For a missing spec select"
                     " the number with a null key. "
                     + json.dumps(field_menu, ensure_ascii=False, separators=(",", ":"))
                 )
-            elif "specs" in item["properties"]:
+            elif has_products and "specs" in item["properties"]:
                 item["properties"]["specs"]["description"] = (
                     "Use exact specification keys or N:key where N is the position "
                     "in your evidence array starting at 1. Use N: for missing data."
@@ -920,9 +932,14 @@ class NativeFlexibleModel:
                     bindings = _resolve_catalog_selection(results[0], choices, field_menu)
                 submission = submission_decision(raw, transcript, context)
                 if bindings:
-                    if not isinstance(submission.action, FinalAnswerAction):
-                        raise ValueError("Catalog fields require a final answer")
-                    submission.action.answer.catalog_bindings = bindings
+                    if isinstance(submission.action, FinalAnswerAction):
+                        submission.action.answer.catalog_bindings = bindings
+                        if len(submission.action.task_answers) == 1:
+                            submission.action.task_answers[0].answer.catalog_bindings = bindings
+                    elif isinstance(submission.action, RespondAction):
+                        submission.action.catalog_bindings = bindings
+                    else:
+                        raise ValueError("Catalog fields require a final answer or response")
                 return submission.model_copy(update={"structured_submission": True})
             except ValueError:
                 self.last_rejection_reason = "Expected one valid submit_result with selected evidence."

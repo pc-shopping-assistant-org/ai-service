@@ -5,7 +5,11 @@ from langchain_core.messages import AIMessage
 from test_native_react_model import Provider
 from test_react_tools import Catalog, context
 
-from ai_service.capabilities.assistant.react.actions import ActionKind, RepairFeedback
+from ai_service.capabilities.assistant.react.actions import (
+    ActionKind,
+    RepairFeedback,
+    RespondAction,
+)
 from ai_service.capabilities.assistant.react.contracts import (
     CompletionRequirement,
     ToolCall,
@@ -32,13 +36,14 @@ def clarification():
 @pytest.mark.parametrize("mode", ["native", "compact", "constrained"])
 async def test_qwen_submission_modes_use_same_evidence(mode):
     trusted = context()
+    catalog = Catalog()
+    catalog.product.specifications = {"ram_slots": 4}
     call = ToolCall(call_id="lookup", name="search_catalog", arguments={"query": "GPU"})
-    result = await ToolDispatcher(Catalog(), PCBuildApplicationService()).execute(call, trusted)
+    result = await ToolDispatcher(catalog, PCBuildApplicationService()).execute(call, trusted)
     records = [ToolRecord(call=call, result=result, origin_run_id=trusted.run_id)]
-    args = {"results": [{"explanation": "Canonical GPU", "refs": result.evidence_refs}]}
+    args = {"results": [{"explanation": "Canonical GPU", "refs": result.evidence_refs, "specs": ["ram_slots"]}]}
     if mode == "constrained":
-        args = {"results": [{"explanation": "Canonical GPU", "evidence": [1]}]}
-    args["results"][0]["specs"] = ["ram_slots"]
+        args = {"results": [{"explanation": "Canonical GPU", "evidence": [1], "specs": [1]}]}
     provider = Provider(AIMessage(content=json.dumps(args)) if mode == "constrained" else AIMessage(
         content="", tool_calls=[{"id": "s", "name": "submit_result", "args": args}]
     ), name="qwen")
@@ -55,7 +60,12 @@ async def test_qwen_submission_modes_use_same_evidence(mode):
     feedback = RepairFeedback(code="TASK_INCOMPLETE", allowed_next_actions=[ActionKind.FINAL_ANSWER])
     decision = await model.decide("GPU", records, (ToolName.SEARCH_CATALOG,), feedback, trusted)
     assert decision.action.answer.evidence_refs == result.evidence_refs
-    assert decision.action.answer.specs == ["ram_slots"]
+    if mode == "constrained":
+        assert [(b.ref, b.key) for b in decision.action.answer.catalog_bindings] == [
+            (result.evidence_refs[0], "ram_slots")
+        ]
+    else:
+        assert decision.action.answer.specs == ["ram_slots"]
     if mode == "constrained":
         assert decision.structured_submission
         assert not provider.model.tools
@@ -174,10 +184,12 @@ async def test_spec_handles_bind_to_one_product_and_survive_revalidation():
             decision.action, [row.result], ctx, ctx.completion_requirements, service
         )
 
-    decision = await decide([1, 2], [1, 2, 4])
+    decision = await decide([1, 2], [1, 2, 5])
     schema = provider.model.options["response_format"]["json_schema"]["schema"]
     fields = schema["properties"]["results"]["items"]["properties"]
-    assert fields["specs"]["items"] == {"type": "integer", "minimum": 1, "maximum": 5}
+    assert fields["specs"]["items"] == {"type": "integer", "minimum": 1, "maximum": 7}
+    assert fields["specs"]["minItems"] == 1
+    assert "specs" in schema["properties"]["results"]["items"]["required"]
     stored = FlexibleDecision.model_validate_json(decision.model_dump_json())
     assert [(b.ref, b.key) for b in stored.action.answer.catalog_bindings] == [
         (catalog.product.evidence_ref, "memory"), (catalog.product.evidence_ref, "wifi"),
@@ -190,16 +202,16 @@ async def test_spec_handles_bind_to_one_product_and_survive_revalidation():
     assert "1x16-pin" in second and "DDR" not in second
     single = validate(await decide([1, 2], [1]))
     assert "DDR4" in single.text and "Second GPU" not in single.text
-    partial = validate(await decide([1], [1, 3]))
+    partial = validate(await decide([1], [1, 4]))
     assert partial.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING" and "DDR4" in partial.text
-    for invalid in ([0], [True], [1, 1], [4], [6], ["memory"]):
+    for invalid in ([], [0], [True], [1, 1], [5], [8], ["memory"]):
         assert await decide([1], invalid) is None
     assert row.model_dump() == original
     stored.action.answer.catalog_bindings[0].key = "power_connectors"
     with pytest.raises(AnswerValidationError, match="snapshot"):
         validate(stored)
 
-    model.limits.max_catalog_field_handles = 4
+    model.limits.max_catalog_field_handles = 6
     fallback = await decide([2, 1], ["1:power_connectors", "2:memory"])
     assert "DDR4" in validate(fallback).text
     assert fallback.action.answer.catalog_bindings[0].ref == other.evidence_ref
@@ -274,7 +286,7 @@ async def test_catalog_handles_are_scoped_and_missing_specs_are_unresolved():
     trusted.completion_requirements[0].product_ids = [trusted.account_id]
     assert not catalog_choices([row], trusted, trusted.task_message)
     trusted.completion_requirements[0].product_ids = []
-    provider = Provider(AIMessage(content=json.dumps({"results":[{"explanation":"Không rõ độ ồn", "evidence":[1]}]})), name="qwen")
+    provider = Provider(AIMessage(content=json.dumps({"results":[{"explanation":"Không rõ độ ồn", "evidence":[1], "specs":[2]}]})), name="qwen")
     provider.submission_mode = "constrained"
     decision = await NativeFlexibleModel(provider).decide(
         trusted.task_message, [row], (), RepairFeedback(code="TASK_INCOMPLETE",
@@ -282,6 +294,159 @@ async def test_catalog_handles_are_scoped_and_missing_specs_are_unresolved():
     answer = validate_final_answer(decision.action, [result], trusted, trusted.completion_requirements, service)
     assert answer.status == "UNRESOLVED" and answer.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING"
     assert answer.evidence_refs == result.evidence_refs
+
+
+@pytest.mark.asyncio
+async def test_phase2_comparison_handles_minimal_schema_and_respond_bindings():
+    from uuid import uuid4
+
+    from ai_service.capabilities.assistant.react.contracts import (
+        CatalogResult,
+        ComparisonResult,
+        ToolResult,
+    )
+    from ai_service.capabilities.assistant.react.dialogue import validate_response
+    from ai_service.capabilities.assistant.react.outcomes import validate_final_answer
+    from ai_service.capabilities.assistant.react.submissions import catalog_choices
+    from ai_service.capabilities.assistant.react.tools import call_hash
+    from ai_service.infrastructure.providers.react_model import _field_menu
+
+    service = PCBuildApplicationService()
+    catalog = Catalog()
+    p1 = catalog.product.model_copy(update={
+        "product_id": uuid4(), "name": "GPU Alpha 8GB", "evidence_ref": "catalog:p1",
+        "price_vnd": 7_990_000, "in_stock": True, "specifications": {"vram_gb": 8, "tdp_watts": 165},
+    })
+    p2 = catalog.product.model_copy(update={
+        "product_id": uuid4(), "name": "GPU Beta 12GB", "evidence_ref": "catalog:p2",
+        "price_vnd": 10_990_000, "in_stock": False, "specifications": {"vram_gb": 12, "tdp_watts": 170},
+    })
+
+    # B1: ComparisonResult + COMPARE task produces Short Handles & Minimal Schema
+    ctx = context()
+    ctx.task_message = "So sánh VRAM và TDP giữa GPU Alpha và GPU Beta"
+    ctx.completion_requirements = [CompletionRequirement(kind="COMPARE", product_ids=[p1.product_id, p2.product_id])]
+    comp_call = ToolCall(call_id="cmp1", name="compare_products", arguments={"queries": ["GPU Alpha", "GPU Beta"]})
+    comp_res = ToolResult(
+        tool="compare_products", tool_call_id="cmp1", status="COMPLETED",
+        input_hash=call_hash(comp_call, ctx), constraints_revision=0,
+        result=ComparisonResult(products=[p1, p2]),
+        evidence_refs=[p1.evidence_ref, p2.evidence_ref],
+    )
+    comp_row = ToolRecord(call=comp_call, result=comp_res, origin_run_id=ctx.run_id)
+    choices = catalog_choices([comp_row], ctx, ctx.task_message)
+    assert len(choices) == 2
+    assert "price_vnd" in choices[0].keys and "in_stock" in choices[0].keys
+
+    # Menu per product: tdp_watts(1), vram_gb(2), price_vnd(3), in_stock(4), None(5)
+    # Product 2:        tdp_watts(6), vram_gb(7), price_vnd(8), in_stock(9), None(10)
+    provider = Provider(
+        AIMessage(content=json.dumps({
+            "results": [{
+                "explanation": "Bịa thêm 200 FPS ở 4K không được lọt ra ngoài",
+                "evidence": [1, 2],
+                "specs": [1, 2, 6, 7],
+            }]
+        })),
+        name="qwen",
+    )
+    provider.submission_mode = "constrained"
+    model = NativeFlexibleModel(provider)
+    decision = await model.decide(
+        ctx.task_message, [comp_row], (),
+        RepairFeedback(code="TASK_INCOMPLETE", allowed_next_actions=[ActionKind.FINAL_ANSWER]),
+        ctx,
+    )
+    assert decision is not None
+    schema = provider.model.options["response_format"]["json_schema"]["schema"]
+    item_schema = schema["properties"]["results"]["items"]
+    assert set(item_schema["properties"]) == {"explanation", "evidence", "specs"}
+    assert set(item_schema["required"]) == {"explanation", "evidence", "specs"}
+    answer = validate_final_answer(decision.action, [comp_res], ctx, ctx.completion_requirements, service)
+    assert answer.status == "COMPLETED"
+    assert "165" in answer.text and "170" in answer.text and "200 FPS" not in answer.text
+
+    # B4: Reject empty specs=[] (no bypass), accept price_vnd/in_stock top-level binding cleanly
+    provider.model.response = AIMessage(content=json.dumps({
+        "results": [{"explanation": "Bịa 200 FPS", "evidence": [1, 2], "specs": []}]
+    }))
+    assert await model.decide(
+        ctx.task_message, [comp_row], (),
+        RepairFeedback(code="TASK_INCOMPLETE", allowed_next_actions=[ActionKind.FINAL_ANSWER]),
+        ctx,
+    ) is None
+
+    # B2: 8 products x 12 specs (120 handles > old 64 limit) does NOT collapse _field_menu
+    many_choices = tuple(
+        choices[0].__class__(
+            call_id="s1", ref=f"catalog:m{i}", label=f"GPU {i}",
+            keys=tuple(f"spec_{j}" for j in range(12)) + ("price_vnd", "in_stock"),
+        )
+        for i in range(8)
+    )
+    large_menu = _field_menu(many_choices, model.limits)
+    assert len(large_menu) == 8 * 15  # 120 handles
+
+    # B3 + B4: top-level price_vnd/in_stock binding suppresses unverified prose and works on RespondAction
+    chat_ctx = context()
+    chat_ctx.task_message = "GPU Alpha giá bao nhiêu và còn hàng không?"
+    chat_ctx.completion_requirements = [CompletionRequirement(kind="ANSWER")]
+    search_call = ToolCall(call_id="s_alpha", name="search_catalog", arguments={"query": "GPU Alpha"})
+    search_res = ToolResult(
+        tool="search_catalog", tool_call_id="s_alpha", status="COMPLETED",
+        input_hash=call_hash(search_call, chat_ctx), constraints_revision=0,
+        result=CatalogResult(products=[p1]),
+        evidence_refs=[p1.evidence_ref],
+    )
+    search_row = ToolRecord(call=search_call, result=search_res, origin_run_id=chat_ctx.run_id)
+    provider.model.response = AIMessage(content=json.dumps({
+        "results": [{"explanation": "Bịa FPS +15%", "evidence": [1], "specs": [3, 4]}]
+    }))
+    chat_decision = await model.decide(
+        chat_ctx.task_message, [search_row], (),
+        RepairFeedback(code="TASK_INCOMPLETE", allowed_next_actions=[ActionKind.FINAL_ANSWER]),
+        chat_ctx,
+    )
+    assert chat_decision is not None
+    assert [(b.ref, b.key) for b in chat_decision.action.answer.catalog_bindings] == [
+        (p1.evidence_ref, "price_vnd"), (p1.evidence_ref, "in_stock")
+    ]
+    chat_ans = validate_final_answer(chat_decision.action, [search_res], chat_ctx, chat_ctx.completion_requirements, service)
+    assert "7,990,000 VND" in chat_ans.text and "Còn hàng" in chat_ans.text
+    assert "FPS" not in chat_ans.text and "price vnd" not in chat_ans.text
+    respond_action = RespondAction(
+        text="Bịa FPS +15%",
+        evidence_refs=[p1.evidence_ref],
+        catalog_bindings=chat_decision.action.answer.catalog_bindings,
+    )
+    chat_reply = validate_response(respond_action, chat_ctx, [], [search_row], user_message=chat_ctx.task_message)
+    assert "7,990,000 VND" in chat_reply.text and "Còn hàng" in chat_reply.text
+    assert "FPS" not in chat_reply.text and "price vnd" not in chat_reply.text
+
+    # Minimal schema on negative-only lookup omits specs completely
+    neg_ctx = context()
+    neg_ctx.task_message = "Shop có RTX 5060 bản thường không?"
+    neg_ctx.completion_requirements = [CompletionRequirement(kind="ANSWER")]
+    wrong_gpu = p1.model_copy(update={"name": "RTX 5060 Ti 16GB"})
+    neg_call = ToolCall(call_id="s_neg", name="search_catalog", arguments={"query": "RTX 5060"})
+    neg_res = ToolResult(
+        tool="search_catalog", tool_call_id="s_neg", status="COMPLETED",
+        input_hash=call_hash(neg_call, neg_ctx), constraints_revision=0,
+        result=CatalogResult(products=[wrong_gpu]),
+        evidence_refs=[wrong_gpu.evidence_ref],
+    )
+    neg_row = ToolRecord(call=neg_call, result=neg_res, origin_run_id=neg_ctx.run_id)
+    provider.model.response = AIMessage(content=json.dumps({
+        "results": [{"explanation": "Không có bản thường", "evidence": [1]}]
+    }))
+    neg_decision = await model.decide(
+        neg_ctx.task_message, [neg_row], (),
+        RepairFeedback(code="MISSING_EVIDENCE", allowed_next_actions=[ActionKind.FINAL_ANSWER]),
+        neg_ctx,
+    )
+    assert neg_decision is not None
+    neg_schema = provider.model.options["response_format"]["json_schema"]["schema"]
+    assert "specs" not in neg_schema["properties"]["results"]["items"]["properties"]
 
 
 @pytest.mark.asyncio
