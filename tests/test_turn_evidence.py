@@ -296,6 +296,37 @@ def test_stock_is_not_product_visibility_and_nvme_is_not_any_ssd():
     assert "Hết hàng" in submit().text
 
 
+@pytest.mark.parametrize(
+    ("request_text", "version", "valid"),
+    [
+        ("driver mới nhất", "latest", True),
+        ("driver moi nhat", None, True),
+        ("latest driver", "LATEST", True),
+        ("driver mới nhất", "531.64", False),
+        ("driver phiên bản 531.64", "531.64", True),
+        ("driver v531.64", "531.64", True),
+        ("driver 531.64", "531.64.0", False),
+        ("driver 531.64", "latest", False),
+        ("driver 531.64", None, False),
+        ("driver", None, True),
+        ("driver", "latest", False),
+        ("driver", "4070", False),
+        ("driver", "11", False),
+        ("driver", "531.64", False),
+        ("Tìm game mới nhất. Tìm driver", "latest", False),
+    ],
+)
+def test_driver_version_semantics(request_text, version, valid):
+    from ai_service.capabilities.assistant.react.web_research import research_requests
+
+    msg = f"{request_text} cho RTX 4070 trên Windows 11"
+    args = ResearchDriverArgs(component_name="RTX 4070", version=version)
+    assert (semantic_feedback(args, msg, context()) is None) is valid
+    if valid:
+        query = research_requests(args, {}, {})[0].query.query
+        assert query.endswith(version or "latest")
+
+
 def test_argument_conflicts_and_independent_driver():
     ctx = context()
     q = "Theo AMD, TDP của Ryzen 7600 là bao nhiêu?"

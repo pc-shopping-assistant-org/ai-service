@@ -895,6 +895,7 @@ class BenchmarkNativeChatModel:
                 payload=payload,
                 headers=headers,
                 events=self.events,
+                **({"max_retries": 0} if structured_output == "TurnRoute" else {}),
             )
             data = response.json()
         latency_ms = (time.perf_counter() - started) * 1000
@@ -1178,9 +1179,11 @@ class ProductionAgentRuntime:
         web_evidence_path: Path | None = None,
         scenario_id: str = "",
         action_policy_mode: str = "B",
+        routing_mode: str | None = None,
     ) -> None:
         self.provider = provider or BenchmarkProductionProvider(adapter)
         self.action_policy_mode = action_policy_mode
+        self.routing_mode = routing_mode
         self.catalog = _frozen_catalog(str(catalog_path.resolve()))
         if web_evidence_path is not None:
             fixture = _fixed_web_evidence(str(web_evidence_path.resolve()))
@@ -1265,11 +1268,14 @@ class ProductionAgentRuntime:
             attempts = InMemoryAttemptBoundary()
             requirement_extractor = NativeRequirementExtractor(self.provider, attempts)
             policy_kwargs: dict[str, Any] = {}
-            if self.action_policy_mode in {"C", "D"}:
+            if self.action_policy_mode in {"C", "D"} or self.routing_mode:
                 from ai_service.capabilities.assistant.react.action_policy import ActionPolicyConfig
+                from ai_service.infrastructure.providers.task_extractor import NativeTaskExtractor
 
+                policy_kwargs["router"] = NativeTaskExtractor(self.provider, attempts)
                 policy_kwargs["action_policy"] = ActionPolicyConfig(
-                    soft_routing=True,
+                    soft_routing=self.action_policy_mode in {"C", "D"},
+                    routing_mode=self.routing_mode,
                     routing_recovery=self.action_policy_mode == "D",
                     semantic_repair=self.action_policy_mode == "D",
                 )
@@ -1364,7 +1370,7 @@ class ProductionAgentRuntime:
             usage: Counter[str] = Counter()
             for event in events:
                 usage.update(event.get("usage") or {})
-            first = events[0] if events else {}
+            first = next((e for e in events if e.get("structured_output") != "TurnRoute"), {})
             response = AdapterResponse(
                 raw_text=text,
                 tool_calls=calls,
@@ -1429,6 +1435,7 @@ class ProductionAgentRuntime:
                 [
                     *events,
                     *action_events,
+                    action_turn_measurement(turn.get("expected", {}), action_events, events, elapsed),
                     {
                         "event": "production_graph_error",
                         "graph_version": FLEXIBLE_GRAPH_VERSION,

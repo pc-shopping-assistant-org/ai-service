@@ -127,6 +127,36 @@ def _subject(clause: str, context: ToolContext) -> str:
     return clause
 
 
+_LATEST_RELEASE = re.compile(r"\b(?:moi nhat|latest|newest|most recent)\b")
+_PINNED_RELEASE = re.compile(
+    r"\b(?:(?:driver|bios|firmware|version|phien ban|ban)\s+v?([a-z]*\d[\w.-]*)"
+    r"|v?(\d+(?:\.\d+)+))\b"
+)
+
+
+def _driver_version_conflict(version: str | None, clauses: tuple[str, ...]) -> str | None:
+    # The query preset defaults to latest. Never silently drop an explicit pin.
+    text = _OS.sub(" ", _MODEL.sub(" ", " ".join(clauses)))
+    pins = {a or b for a, b in _PINNED_RELEASE.findall(text)}
+    latest = _LATEST_RELEASE.search(text)
+    if version is None:
+        if pins and not latest:
+            return "Include the exact driver release requested by the user."
+        return None
+    value = version.casefold()
+    if value == "latest":
+        if latest:
+            return None
+        return "Use latest only for a newest-release request, otherwise copy the release or omit version."
+    if pins and value.removeprefix("v") in pins:
+        return None
+    if not pins and any(c.isdigit() for c in value) and re.search(
+        rf"(?<![\w.]){re.escape(value)}(?![\w.])", text
+    ):
+        return None
+    return "Copy the requested driver release, use latest for the newest release or omit version."
+
+
 def argument_conflict(args: Contract, message: str, context: ToolContext) -> str | None:
     clauses = request_clauses(message)
     if isinstance(args, ResearchDriverArgs):
@@ -140,10 +170,11 @@ def argument_conflict(args: Contract, message: str, context: ToolContext) -> str
                 known = _os(_fold(context.history[-1].user_text))
             if not known.intersection(_os(_fold(args.operating_system))):
                 return "Use the requested operating system or omit operating_system when unspecified."
-        if args.version and not re.search(
-            rf"(?<![\w.]){re.escape(args.version)}(?![\w.])", message, re.IGNORECASE
-        ):
-            return "Omit version unless the user specified a release."
+        # Keep decimal release numbers intact while separating unrelated sentences.
+        sentences = tuple(s for c in clauses for s in re.split(r"\.\s+", c))
+        software = tuple(s for s in sentences if _independent_software_request(s))
+        if conflict := _driver_version_conflict(args.version, software or clauses):
+            return conflict
     elif isinstance(args, ResearchHardwareArgs):
         clauses = tuple(c for c in clauses if official_request(c)) or clauses
         supplied = args.model

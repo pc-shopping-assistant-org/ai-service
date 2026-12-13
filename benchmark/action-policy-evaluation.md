@@ -1,5 +1,37 @@
 # Action Policy smoke experiment
 
+## Qwen routing comparison · 2026-12-13
+
+One repetition per mode with Policy D, constrained submission, local Ollama
+`qwen3:8b-16k`, frozen catalog and web fixtures. Results are in
+`benchmark/results/runs/joint-20261213-084208-{mode}/`. Calls and tokens
+include routing. Latency is end-to-end wall time.
+
+| Mode | Case | Result | Calls | Provider tokens | Seconds | Semantic repairs |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| off | CORE-S1-08 | PASS | 2 | 4,772 | 59.8 | 0 |
+| rule_based | CORE-S1-08 | Model limit | 12 | 23,318 | 345.5 | 0 |
+| llm | CORE-S1-08 | PASS | 3 | 3,526 | 88.5 | 0 |
+| off | CORE-S4-03 | Validation exhausted | 5 | 14,288 | 184.0 | 1 |
+| rule_based | CORE-S4-03 | Validation exhausted | 4 | 5,820 | 126.9 | 3 |
+| llm | CORE-S4-03 | Validation exhausted | 5 | 8,303 | 222.2 | 2 |
+
+All modes retained and selected the required first tool in both cases.
+Micro precision over the initial business tools rose from 2/14 to 2/3
+in both filtered modes. Estimated first-call schema tokens fell from
+3,228 to 521 across the pair. The router used 612 and 709 tokens and
+33.65 and 31.32 seconds respectively, with no fallback.
+
+The SSD rule-based run repeatedly varied the catalog query without submitting.
+Both filtered modes offered the same first tools. One trial cannot establish
+the cause of this difference. All modes failed the driver grounding check
+(M4 0/1 each). Semantic validation rejected the first version argument
+`latest` for Vietnamese “mới nhất”. The frozen source also lacks an explicit
+RTX 4070 match. Keep LLM routing experimental. The smaller schemas did not
+improve TSR over off and combined latency increased by 66.9 seconds.
+
+## Earlier Gemini comparison
+
 Gemini 3.5 Flash-Lite, five shared cases, one scored execution per arm. The production graph used the benchmark catalog and web fixtures. Initial HTTP 429 cases were rerun and received a scored outcome. The comparison predates the PostgreSQL follow-up fix for carrying a build clarification across turns.
 
 | Arm | TSR | First-tool accuracy | False exclusions | Schema tokens per call (estimated) | Provider tokens per case | Graph latency p50 / p95 |

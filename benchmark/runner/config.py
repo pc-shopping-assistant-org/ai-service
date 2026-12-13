@@ -39,6 +39,7 @@ class BenchmarkConfig:
     max_react_turns: int = 12
     repetitions: int = 1
     action_policy_mode: str = "B"
+    routing_mode: str | None = None
 
     dataset_dir: Path = BENCHMARK_ROOT / "dataset"
     core_manifest_path: Path = BENCHMARK_ROOT / "dataset" / "core_suite.json"

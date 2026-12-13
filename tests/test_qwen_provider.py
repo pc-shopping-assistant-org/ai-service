@@ -50,6 +50,32 @@ def test_structured_schema_is_added_once_without_mutating_canonical_input():
 
 
 @pytest.mark.asyncio
+async def test_turn_router_uses_configured_model_and_native_schema():
+    from ai_service.capabilities.assistant.react.action_policy import TurnRoute
+
+    async def respond(request):
+        body = json.loads(request.content)
+        assert body["model"] == "qwen3:8b-16k"
+        assert body["response_format"]["json_schema"]["schema"] == TurnRoute.model_json_schema()
+        assert "tools" not in body
+        return httpx.Response(200, json={"choices": [{
+            "message": {"role": "assistant", "content": json.dumps({
+                "intents": ["GENERAL"], "slots": [], "sources": [],
+                "mutation_intent": False, "requires_clarification": False,
+            })},
+            "finish_reason": "stop"
+        }]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+        provider = QwenModelProvider(
+            base_url="http://qwen.test/v1", model_name="qwen3:8b-16k",
+            client=QwenChatClient("http://qwen.test/v1", client=http),
+        )
+        model = provider.create_model().with_structured_output(TurnRoute)
+        assert (await model.ainvoke([HumanMessage("TDP là gì?")])).intents == ["GENERAL"]
+
+
+@pytest.mark.asyncio
 async def test_constrained_submission_sends_schema_to_same_qwen_model():
     async def respond(request):
         body = json.loads(request.content)

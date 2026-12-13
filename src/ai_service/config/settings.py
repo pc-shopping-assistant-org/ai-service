@@ -9,6 +9,7 @@ from ai_service.config.enums import (
     EmbeddingProviderKind,
     LogLevel,
     RetrievalBackend,
+    RoutingMode,
 )
 from ai_service.config.qwen import (
     QWEN_MODEL_ID,
@@ -44,6 +45,7 @@ class Settings(BaseSettings):
     web_research_sources: dict[str, JsonValue] | None = None
     otlp_endpoint: HttpUrl | None = None
     action_soft_routing: bool = False
+    action_routing_mode: RoutingMode | None = None
     action_routing_recovery: bool = False
     action_semantic_repair: bool = False
     log_level: LogLevel = LogLevel.INFO

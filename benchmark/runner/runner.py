@@ -707,6 +707,7 @@ class BenchmarkRunner:
                 ),
                 scenario_id=case_data.get("source_id", case_data["id"]),
                 action_policy_mode=self.config.action_policy_mode,
+                routing_mode=self.config.routing_mode,
             )
         turns = case_data.get("turns", [])
         published_builds: set[int] = set()
@@ -1073,6 +1074,7 @@ class BenchmarkRunner:
                     "models": models,
                     "repetitions": self.config.repetitions,
                     "action_policy_mode": self.config.action_policy_mode,
+                    "routing_mode": self.config.routing_mode,
                     "qwen_submission_mode": self.config.qwen_submission_mode,
                     "temperature": self.config.temperature,
                     "top_p": self.config.top_p,
@@ -1350,6 +1352,7 @@ def main() -> None:
     parser.add_argument("--preflight", action="store_true")
     parser.add_argument("--repetitions", type=int)
     parser.add_argument("--qwen-submission-mode", choices=["native", "compact", "constrained"], default="native")
+    parser.add_argument("--routing-mode", choices=["off", "rule_based", "llm"])
     parser.add_argument("--action-policy", choices=["A", "B", "C", "D"], default="B",
                         help="Use the observer-only source for A. B–D use the current source.")
     parser.add_argument("--output-dir", type=Path)
@@ -1381,6 +1384,9 @@ def main() -> None:
     config = load_config()
     config.target_models = args.models
     config.action_policy_mode = args.action_policy
+    if args.routing_mode and args.action_policy == "A":
+        parser.error("A requires the unmodified observer-only runtime")
+    config.routing_mode = args.routing_mode
     config.qwen_submission_mode = args.qwen_submission_mode
     if (
         config.action_policy_mode == "A"

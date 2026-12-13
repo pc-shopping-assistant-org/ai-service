@@ -1,3 +1,6 @@
+import httpx
+import pytest
+
 from benchmark.runner.action_policy_metrics import (
     action_policy_summary,
     action_turn_measurement,
@@ -48,3 +51,67 @@ def test_false_exclusion_counts_only_independently_required_eligible_actions():
     assert report["required_but_ineligible"] == 1
     assert report["mean_estimated_schema_tokens"] == 20
     assert report["semantic_repairs"] == 1 and report["routing_recoveries"] == 0
+
+
+def test_router_is_metered_but_never_counts_as_the_first_tool_decision():
+    expected = {"tools": ["search_catalog"], "tool_call_mode": "single"}
+    schema = {
+        "event": "action_schema",
+        "tools": ["search_catalog", "get_product_details"],
+        "controls": [],
+        "schema_bytes": 50,
+        "schema_tokens": 12,
+    }
+    router = {
+        "event": "model_response",
+        "structured_output": "TurnRoute",
+        "usage": {"total_tokens": 15},
+    }
+    react = {"event": "model_response", "tool_calls": [{"name": "search_catalog"}]}
+    measurement = action_turn_measurement(expected, [schema], [router, react], 20)
+    row = CaseEvaluation(
+        run_id="D",
+        trace_id="trace",
+        case_id="case",
+        group="test",
+        classification="LLM",
+        model_name="fake",
+        outcome="PASS",
+        trace=[router, react, schema, measurement],
+        usage={"total_tokens": 115},
+    )
+    summary = action_policy_summary([row], mode="D", model="fake")
+    assert summary["routing_recall"] == summary["first_tool_selection_accuracy"] == 1
+    assert summary["routing_precision"] == 0.5
+    assert summary["router_tokens"] == 15
+    assert summary["scenario_usage"][0]["provider_tokens"] == 115
+
+
+@pytest.mark.asyncio
+async def test_benchmark_transport_does_not_retry_router(monkeypatch):
+    from ai_service.capabilities.assistant.react.action_policy import TurnRoute
+    from benchmark.runner.production_runtime import BenchmarkNativeChatModel
+
+    calls = []
+
+    async def fail(client, url, **kwargs):
+        calls.append(kwargs["json"])
+        return httpx.Response(503, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fail)
+    model = BenchmarkNativeChatModel(
+        model_name="qwen",
+        base_url="https://fake.invalid",
+        api_key="",
+        timeout=1,
+        temperature=0,
+        top_p=1,
+        max_tokens=64,
+    )
+    with pytest.raises(httpx.HTTPStatusError):
+        await model.with_structured_output(TurnRoute, method="json_schema").ainvoke(
+            [("human", "Test")]
+        )
+    assert len(calls) == 1
+    assert not model.events
+    assert calls[0]["response_format"]["json_schema"]["name"] == "TurnRoute"

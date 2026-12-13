@@ -6,13 +6,26 @@ never raw request dictionaries.
 
 from __future__ import annotations
 
+from time import perf_counter
+
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
 from ai_service.application.activity import ActivitySink
-from ai_service.application.call_attempts import AttemptBoundary
-from ai_service.capabilities.assistant.react.action_policy import ActionPolicyConfig
+from ai_service.application.call_attempts import (
+    ROUTER_OPERATION,
+    AttemptBoundary,
+    AttemptKind,
+    RouteAlreadyAttempted,
+)
+from ai_service.capabilities.assistant.provenance import canonical_hash
+from ai_service.capabilities.assistant.react.action_policy import (
+    ActionPolicyConfig,
+    RouteInput,
+    TurnRoute,
+    TurnRouter,
+)
 from ai_service.capabilities.assistant.react.contracts import (
     CompletionRequirement,
     ReactLimits,
@@ -36,6 +49,8 @@ from ai_service.capabilities.assistant.requirements.build import (
 from ai_service.capabilities.assistant.requirements.quantity_clarification import (
     UnitClarificationExtractor,
 )
+from ai_service.config.enums import RoutingMode
+from ai_service.infrastructure.action_observability import observe_action
 from ai_service.infrastructure.graph.flexible_clarification import (
     build_clarification_nodes,
 )
@@ -47,6 +62,10 @@ from ai_service.infrastructure.graph.flexible_state import (
     FlexibleState,
 )
 from ai_service.infrastructure.observability import observed_async, observed_sync
+
+
+class _RouterFailure(Exception):
+    """Only inference and schema errors may degrade to a broad offer."""
 
 
 def build_flexible_graph(
@@ -69,6 +88,7 @@ def build_flexible_graph(
     catalog_loader: RequirementCatalog | None = None,
     activity_sink: ActivitySink | None = None,
     action_policy: ActionPolicyConfig | None = None,
+    router: TurnRouter | None = None,
 ) -> CompiledStateGraph:
     trusted = ToolContext.model_validate(context.model_dump())
     if publication and publication.read_only_turn:
@@ -150,7 +170,71 @@ def build_flexible_graph(
     def begin(state: FlexibleState) -> FlexibleState:
         return runtime.initialize(state, runtime.turn_input)
 
+    def before_agent(state: FlexibleState) -> str:
+        if (
+            runtime.policy(state).mode == RoutingMode.LLM
+            and state.get("turn_route") is None
+        ):
+            return "route_turn"
+        return "agent"
+
+    async def route_turn(state: FlexibleState) -> FlexibleState:
+        policy = runtime.policy(state)
+        started = perf_counter()
+        trusted_context = runtime.base_context(state)
+        trusted_context.pending = runtime.current(state).pending
+        request = RouteInput.from_turn(state["message"], trusted_context)
+        data = request.model_dump(mode="json")
+        result = None
+        reason = "unavailable"
+        attempted = False
+
+        if (
+            router is not None
+            and state.get("model_calls", 0) + 1 < runtime.limits.max_model_calls
+        ):
+            # Catch provider faults only. Admission, cancellation and ledger errors
+            # must not be converted into successful routing fallbacks.
+            async def dispatch() -> TurnRoute:
+                try:
+                    return request.check(
+                        TurnRoute.model_validate(await router.route(data))
+                    )
+                except Exception as exc:
+                    raise _RouterFailure(type(exc).__name__) from exc
+
+            attempted = True
+            try:
+                result = await attempts.invoke(
+                    AttemptKind.MODEL,
+                    ROUTER_OPERATION,
+                    canonical_hash({"version": policy.router_version, "input": data}),
+                    dispatch,
+                )
+                reason = "classified" if result.relevant() else "unclear"
+            except RouteAlreadyAttempted:
+                reason = "already_reserved"
+            except _RouterFailure as exc:
+                reason = str(exc)
+        observe_action(
+            "turn_route",
+            version=policy.router_version,
+            reason=reason,
+            fallback=not result or not result.relevant(),
+            latency_ms=(perf_counter() - started) * 1000,
+        )
+        # Empty dict is a durable broad fallback, distinct from not attempted.
+        return runtime.bounded(
+            state,
+            {
+                "turn_route": result.model_dump(mode="json") if result else {},
+                "model_calls": state.get("model_calls", 0) + int(attempted),
+            },
+        )
+
     builder = StateGraph(FlexibleState)
+    builder.add_node("route_turn", observed_async("route_turn", route_turn))
+    builder.add_edge("route_turn", "agent")
     builder.add_node("begin_turn", observed_sync("begin_turn", begin))
     builder.add_node("agent", observed_async("agent", loop.agent))
     builder.add_node(
@@ -196,11 +280,12 @@ def build_flexible_graph(
         lambda s: (
             s["phase"]
             if s["phase"] in {ReActPhase.DECIDED.code, ReActPhase.WAITING_INPUT.code}
-            else "ready"
+            else before_agent(s)
         ),
         {
             ReActPhase.DECIDED.code: "validate_action",
-            "ready": "agent",
+            "agent": "agent",
+            "route_turn": "route_turn",
             ReActPhase.WAITING_INPUT.code: terminal,
         },
     )
@@ -298,21 +383,27 @@ def build_flexible_graph(
     )
     builder.add_conditional_edges(
         "validate_action",
-        lambda s: s["phase"],
+        lambda s: (
+            before_agent(s) if s["phase"] == ReActPhase.REPAIR.code else s["phase"]
+        ),
         {
-            ReActPhase.REPAIR.code: "agent",
+            "route_turn": "route_turn",
+            "agent": "agent",
             ReActPhase.TOOL_PENDING.code: "execute_tool",
             ReActPhase.RESOLVE_PROPOSAL.code: "resolve_proposal",
             ReActPhase.WAITING_INPUT.code: terminal,
             ReActPhase.READY_TO_PUBLISH.code: terminal,
         },
     )
-    builder.add_edge("execute_tool", "agent")
+    builder.add_conditional_edges("execute_tool", before_agent, ["agent", "route_turn"])
     builder.add_conditional_edges(
         "resolve_proposal",
-        lambda s: s["phase"],
+        lambda s: (
+            before_agent(s) if s["phase"] == ReActPhase.REPAIR.code else s["phase"]
+        ),
         {
-            ReActPhase.REPAIR.code: "agent",
+            "route_turn": "route_turn",
+            "agent": "agent",
             ReActPhase.WAITING_INPUT.code: terminal,
             ReActPhase.READY_TO_PUBLISH.code: terminal,
             ReActPhase.REQUIREMENTS_UNCHANGED.code: "prepare_agent",

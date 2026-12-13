@@ -10,6 +10,7 @@ from langchain_core.messages import (
 )
 from pydantic import BaseModel
 
+from ai_service.capabilities.assistant.react.action_policy import TurnRoute
 from ai_service.capabilities.assistant.source_quotes import (
     QuotedRequirementDraft,
     QuotedTaskBatch,
@@ -157,10 +158,10 @@ class QwenChatModel:
     def with_structured_output(
         self, schema: type[BaseModel], **kwargs: Any
     ) -> "QwenChatModel":
-        # Only trained heads use the adapter. Auxiliary choice/amendment heads
-        # keep the original base weights until they have their own quality gate.
+        # Routing uses the selected endpoint's model and native JSON schema.
+        # Auxiliary choice/amendment heads continue to use base weights.
         model = (
-            self.model_name if schema in ADAPTER_STRUCTURED_SCHEMAS else QWEN_MODEL_ID
+            self.model_name if schema is TurnRoute or schema in ADAPTER_STRUCTURED_SCHEMAS else QWEN_MODEL_ID
         )
         return QwenChatModel(
             self.client,
@@ -203,7 +204,7 @@ class QwenChatModel:
             request,
             model=self.model_name,
             decoding={"max_tokens": self.max_tokens, "temperature": 0},
-            native_schema=self.response_format is not None,
+            native_schema=self.response_format is not None or self.schema is TurnRoute,
             enable_thinking=self.enable_thinking,
         )
         message = dict(result["choices"][0]["message"])

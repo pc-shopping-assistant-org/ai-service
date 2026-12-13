@@ -3,7 +3,9 @@
 import re
 import unicodedata
 from enum import StrEnum
-from typing import Literal
+from typing import Literal, Protocol
+
+from pydantic import Field, JsonValue, StrictBool
 
 from ai_service.capabilities.assistant.stateful_contracts import Contract
 from ai_service.capabilities.web_search.research_contracts import (
@@ -11,6 +13,7 @@ from ai_service.capabilities.web_search.research_contracts import (
     SoftwareType,
 )
 from ai_service.capabilities.web_search.source_policy import DEFAULT_MANUFACTURERS
+from ai_service.config.enums import RoutingMode
 
 from .contracts import (
     CatalogResult,
@@ -38,6 +41,13 @@ class ActionPolicyConfig(Contract):
     soft_routing: bool = False
     routing_recovery: bool = False
     semantic_repair: bool = False
+    routing_mode: RoutingMode | None = Field(default=None, exclude_if=lambda v: v is None)
+    router_version: Literal["joint-v1"] = "joint-v1"
+
+    @property
+    def mode(self) -> RoutingMode:
+        # Old checkpoints and settings only carry the soft-routing switch.
+        return self.routing_mode or (RoutingMode.RULE_BASED if self.soft_routing else RoutingMode.OFF)
 
 
 class RequestIntent(StrEnum):
@@ -49,6 +59,69 @@ class RequestIntent(StrEnum):
     DRIVER = "DRIVER"
     BUILD = "BUILD"
     SAVED_BUILD = "SAVED_BUILD"
+    GENERAL = "GENERAL"
+    UNCLEAR = "UNCLEAR"
+
+
+class RouteSlot(Contract):
+    kind: Literal["PRODUCT", "CATEGORY", "ATTRIBUTE", "QUANTITY", "OS", "WORKLOAD"]
+    quote: str = Field(min_length=1, max_length=120)
+
+
+class TurnRoute(Contract):
+    """Advisory projection. Slots are verbatim spans, never executable arguments."""
+
+    intents: list[RequestIntent] = Field(min_length=1, max_length=10)
+    slots: list[RouteSlot] = Field(max_length=16)
+    sources: list[Literal["STORE", "MANUFACTURER", "WEB"]] = Field(max_length=3)
+    mutation_intent: StrictBool
+    requires_clarification: StrictBool
+
+    def relevant(self) -> frozenset[RequestIntent]:
+        intents = set(self.intents)
+        if (self.requires_clarification or RequestIntent.UNCLEAR in intents
+                or self.mutation_intent != (RequestIntent.BUILD in intents)):
+            return frozenset()
+        if "STORE" in self.sources:
+            intents.add(RequestIntent.SEARCH)
+        if set(self.sources).intersection({"MANUFACTURER", "WEB"}) and not intents.intersection({
+            RequestIntent.DRIVER, RequestIntent.COMPATIBILITY, RequestIntent.WORKLOAD,
+        }):
+            intents.add(RequestIntent.HARDWARE)
+        return frozenset(intents)
+
+
+class RouteInput(Contract):
+    user_message: str
+    recent_requests: list[str]
+    saved_parts: list[str]
+    accepted_quotes: list[str]
+    pending_question: str | None
+
+    @classmethod
+    def from_turn(cls, message: str, context: ToolContext) -> "RouteInput":
+        requirements = context.requirements
+        accepted = [*requirements.goals.values(), *requirements.requirements.values()]
+        return cls(
+            user_message=message,
+            recent_requests=[t.user_text[:500] for t in context.history[-2:]],
+            saved_parts=[p.name for p in context.saved_build.snapshot.parts] if context.saved_build else [],
+            accepted_quotes=list(dict.fromkeys(r.evidence.quote[:120] for r in accepted))[:12],
+            pending_question=context.pending.question[:300] if context.pending else None,
+        )
+
+    def check(self, route: TurnRoute) -> TurnRoute:
+        for slot in route.slots:
+            sources = [self.user_message, *self.recent_requests, *self.accepted_quotes]
+            if slot.kind == "PRODUCT":
+                sources.extend(self.saved_parts)
+            if not slot.quote.strip() or not any(slot.quote in text for text in sources):
+                raise ValueError("Unbound routing slot")
+        return route
+
+
+class TurnRouter(Protocol):
+    async def route(self, payload: dict[str, JsonValue]) -> TurnRoute: ...
 
 
 _COURTESY = re.compile(
@@ -147,6 +220,7 @@ _CATALOG_READS = frozenset({
     ToolName.SEARCH_CATALOG, ToolName.GET_PRODUCT_DETAILS, ToolName.COMPARE_PRODUCTS,
 })
 _LANES = {
+    RequestIntent.GENERAL: set[ToolName](),
     RequestIntent.SEARCH: {ToolName.SEARCH_CATALOG, ToolName.GET_PRODUCT_DETAILS},
     RequestIntent.COMPARE: _CATALOG_READS,
     RequestIntent.HARDWARE: {ToolName.RESEARCH_HARDWARE, ToolName.GET_PRODUCT_DETAILS},

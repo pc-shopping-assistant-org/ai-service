@@ -15,6 +15,7 @@ from ai_service.capabilities.assistant.public_contracts import AgentActivityStag
 from ai_service.capabilities.assistant.react.action_policy import (
     ActionOffer,
     RequestIntent,
+    TurnRoute,
     catalog_feedback,
     relevant_offer,
     required_read,
@@ -109,6 +110,7 @@ from ai_service.capabilities.assistant.requirements.user_admission import (
     apply_user_receipt,
 )
 from ai_service.capabilities.pc_builder.schemas import UseCaseProfile
+from ai_service.config.enums import RoutingMode
 from ai_service.infrastructure.action_observability import observe_action
 from ai_service.infrastructure.graph.flexible_state import (
     FLEXIBLE_GRAPH_VERSION,
@@ -561,11 +563,15 @@ def build_loop_nodes(
             else None
         )
         policy = runtime.policy(state)
-        intents = (
-            turn_intents(state["message"], ctx, transcript)
-            if policy.soft_routing
-            else frozenset()
-        )
+        intents: frozenset[RequestIntent] = frozenset()
+        if policy.mode == RoutingMode.RULE_BASED:
+            intents = turn_intents(state["message"], ctx, transcript)
+        elif policy.mode == RoutingMode.LLM and state.get("turn_route"):
+            intents = TurnRoute.model_validate(state["turn_route"]).relevant()
+            if feedback and feedback.code == "MISSING_EVIDENCE" and policy.routing_recovery:
+                # Independent validation can contradict even a well-formed route.
+                # Only widen within this step's hard offer.
+                intents = frozenset()
         # Proactively stop exposing tools once the tool call budget is exhausted, or
         # lock post-build synthesis to build inspection on pure-build turns so the
         # model grounds its prose on the rendered Build Card instead of shopping
@@ -589,7 +595,7 @@ def build_loop_nodes(
         elif (
             has_completed_build
             and (not tasks_for_turn or build_only_tasks)
-            and not (intents - {RequestIntent.BUILD})
+            and not (policy.mode == RoutingMode.RULE_BASED and intents - {RequestIntent.BUILD})
         ):
             exposed = (
                 (ToolName.RESEARCH_PC_BUILD,)
@@ -604,6 +610,10 @@ def build_loop_nodes(
             controls=allowed_controls(transcript, ctx, feedback),
         )
         relevant = relevant_offer(eligible, intents)
+        if (policy.mode == RoutingMode.LLM and eligible.tools and not relevant.tools
+                and intents != {RequestIntent.GENERAL}):
+            relevant = eligible
+            intents = frozenset()
         offered_tools = tuple(
             name
             for name in eligible.tools
@@ -626,7 +636,8 @@ def build_loop_nodes(
             tools=offer.tools,
             controls=offer.controls,
             intents=sorted(intents),
-            broad_fallback=policy.soft_routing and not intents,
+            routing_mode=policy.mode.value,
+            broad_fallback=policy.mode != RoutingMode.OFF and not intents,
         )
         ctx.offered_controls = tuple(name.value for name in offer.controls)
         payload: dict[str, JsonValue] = {

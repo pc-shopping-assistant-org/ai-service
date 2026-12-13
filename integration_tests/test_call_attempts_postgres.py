@@ -9,9 +9,11 @@ from sqlalchemy import delete, insert, select
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from ai_service.application.call_attempts import (
+    ROUTER_OPERATION,
     AttemptKind,
     AttemptRejected,
     ExecutionClaim,
+    RouteAlreadyAttempted,
 )
 from ai_service.infrastructure.persistence.call_attempts import PostgresAttemptLedger
 from ai_service.infrastructure.persistence.schema import (
@@ -23,7 +25,8 @@ from ai_service.infrastructure.persistence.schema import (
 
 
 @pytest.mark.asyncio
-async def test_reservations_serialize_and_remain_counted_after_reopen(postgres_dsn):
+@pytest.mark.parametrize("operation", ["extract", ROUTER_OPERATION])
+async def test_reservations_serialize_and_remain_counted_after_reopen(postgres_dsn, operation):
     dsn = postgres_dsn
     engine = create_async_engine(
         dsn.replace("postgresql://", "postgresql+psycopg://", 1),
@@ -74,7 +77,7 @@ async def test_reservations_serialize_and_remain_counted_after_reopen(postgres_d
             await connection.execute(
                 insert(agent_call_budgets).values(
                     run_id=owner.run_id,
-                    model_limit=1,
+                    model_limit=2 if operation == ROUTER_OPERATION else 1,
                     tool_io_limit=1,
                     deadline=deadline,
                 )
@@ -83,7 +86,7 @@ async def test_reservations_serialize_and_remain_counted_after_reopen(postgres_d
         ledger = PostgresAttemptLedger(engine)
         results = await asyncio.gather(
             *[
-                ledger.reserve(owner, AttemptKind.MODEL, "extract", "0" * 64)
+                ledger.reserve(owner, AttemptKind.MODEL, operation, "0" * 64)
                 for _ in range(2)
             ],
             return_exceptions=True,
@@ -91,9 +94,11 @@ async def test_reservations_serialize_and_remain_counted_after_reopen(postgres_d
         assert sum(isinstance(result, AttemptRejected) for result in results) == 1
         await engine.dispose()
         # Prior call might have reached a provider. RESERVED still consumes cap.
-        with pytest.raises(AttemptRejected, match="CALL_BUDGET_EXHAUSTED"):
+        routing = operation == ROUTER_OPERATION
+        with pytest.raises(RouteAlreadyAttempted if routing else AttemptRejected,
+                           match=ROUTER_OPERATION if routing else "CALL_BUDGET_EXHAUSTED"):
             await PostgresAttemptLedger(engine).reserve(
-                owner, AttemptKind.MODEL, "extract", "0" * 64
+                owner, AttemptKind.MODEL, operation, "0" * 64
             )
         with pytest.raises(AttemptRejected, match="STALE_EXECUTION"):
             await ledger.reserve(

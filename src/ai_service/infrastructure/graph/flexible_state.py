@@ -105,6 +105,7 @@ class FlexibleState(TypedDict, total=False):
     decision: dict[str, Any] | None
     model_offer: dict[str, Any] | None
     action_policy: dict[str, Any]
+    turn_route: dict[str, Any] | None
     routing_recovery_tool: str | None
     side_read: bool
     last_rejection_reason: str | None
@@ -533,6 +534,7 @@ class FlexibleRuntime:
             "decision": None,
             "model_offer": None,
             "action_policy": self.action_policy.model_dump(mode="json"),
+            "turn_route": None,
             "routing_recovery_tool": None,
             "side_read": bool(
                 self.publication

@@ -377,6 +377,23 @@ other arm and run ID. A and B have optimization flags off. C enables Soft
 Routing. D adds Routing Recovery and Semantic Repair. Select a shared subset
 with `--case-ids` for a smoke experiment.
 
+To isolate routing, hold the repair flags fixed with `--action-policy D`.
+Use a separate run ID for each mode and keep the model and fixtures fixed.
+
+```bash
+python -m benchmark.runner.runner --models qwen --suite core \
+  --case-ids CORE-S1-08 CORE-S4-03 --repetitions 1 \
+  --action-policy D --routing-mode llm --qwen-submission-mode constrained
+```
+
+Repeat with `--routing-mode off` and `--routing-mode rule_based`. Router tokens
+are part of scenario usage. The separate router subtotal is for attribution.
+The provider need not supply currency pricing, so compare billable token counts
+and provider time. Compare schema tokens to the matching off run. Routing
+recall and precision are micro-averages for the first decision with explicit
+eligible targets. Precision measures agreement with the manifest, which may
+omit useful alternative actions. The evaluator never supplies labels to the router.
+
 `action-policy-metrics.json` reports first native tool selection for turns with
 an independently declared single or parallel requirement. False exclusions
 count required actions that were hard eligible at the evaluated step and absent

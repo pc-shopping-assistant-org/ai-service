@@ -20,6 +20,8 @@ from ai_service.capabilities.assistant.stateful_contracts import (
     Text,
 )
 
+ROUTER_OPERATION = "flexible:route"
+
 
 class AttemptKind(StrEnum):
     MODEL = "MODEL"
@@ -35,6 +37,10 @@ class AttemptStatus(StrEnum):
 
 class AttemptRejected(ValueError):
     """No permission to dispatch an external attempt."""
+
+
+class RouteAlreadyAttempted(AttemptRejected):
+    """The previous execution reserved routing but did not checkpoint its result."""
 
 
 class ExecutionClaim(ExecutionIdentityV1):

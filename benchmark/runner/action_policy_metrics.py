@@ -50,6 +50,8 @@ def action_turn_measurement(
     measurement.update(
         required_actions=len(tools),
         eligible_required_actions=len(eligible),
+        exposed_actions=len(exposed) if eligible else 0,
+        relevant_exposed_actions=len(eligible & exposed),
         needed_actions_filtered=len(eligible - exposed),
     )
     if first is not None and eligible == tools:
@@ -70,6 +72,13 @@ def action_policy_summary(
     measurements = [event for event in events if event["event"] == "action_measurement"]
     eligible = sum(row.get("eligible_required_actions", 0) for row in measurements)
     filtered = sum(row.get("needed_actions_filtered", 0) for row in measurements)
+    exposed = sum(row.get("exposed_actions", 0) for row in measurements)
+    relevant = sum(row.get("relevant_exposed_actions", 0) for row in measurements)
+    routes = [e for e in events if e["event"] == "turn_route"]
+    router_responses = [e for e in events if e.get("structured_output") == "TurnRoute"
+                        and e["event"] == "model_response"]
+    grounding = [int(a.passed) for row in scored for turn in row.turn_evaluations
+                 for a in turn.assertion_results if a.metric == "M4" and a.passed is not None]
     selection = [
         row["correct_first_selection"]
         for row in measurements
@@ -109,6 +118,24 @@ def action_policy_summary(
         )
         - eligible,
         "false_exclusion_rate": filtered / eligible if eligible else None,
+        "routing_modes": sorted({e["routing_mode"] for e in offers if "routing_mode" in e}),
+        "routing_recall": relevant / eligible if eligible else None,
+        "routing_precision": relevant / exposed if exposed else None,
+        "router_fallbacks": sum(e["fallback"] for e in routes),
+        "router_responses": len(router_responses),
+        "router_latency_ms": sum(e["latency_ms"] for e in routes),
+        "router_tokens": sum(e["usage"]["total_tokens"] for e in router_responses)
+            if all("total_tokens" in e.get("usage", {}) for e in router_responses) else None,
+        "grounding_m4": average(grounding),
+        "scenario_usage": [
+            {"case": row.case_id, "repetition": row.repetition, "outcome": row.outcome,
+             "provider_tokens": row.usage.get("total_tokens"),
+             "schema_tokens": sum(e.get("schema_tokens") or 0 for e in row.trace
+                                  if e["event"] == "action_schema"),
+             "provider_ms": sum(e.get("latency_ms") or 0 for e in row.trace
+                                if e["event"] == "model_response")}
+            for row in results
+        ],
         "expected_eligible_actions": eligible,
         "false_exclusions": filtered,
         "model_requests_observed": len(schemas),

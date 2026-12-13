@@ -61,6 +61,7 @@ class UsageStatus(StrEnum):
 
 
 class LLMOperation(StrEnum):
+    ACTION_ROUTE = "action_route"
     REACT_DECIDE = "react_decide"
     REACT_REPAIR = "react_repair"
     REQUIREMENT_EXTRACT = "requirement_extract"

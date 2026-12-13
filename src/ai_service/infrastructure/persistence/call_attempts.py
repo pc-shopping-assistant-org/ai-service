@@ -8,12 +8,14 @@ from sqlalchemy import func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from ai_service.application.call_attempts import (
+    ROUTER_OPERATION,
     AttemptKind,
     AttemptRejected,
     AttemptReservation,
     AttemptStatus,
     CallBudget,
     ExecutionClaim,
+    RouteAlreadyAttempted,
     require_attempt_admission,
 )
 from ai_service.capabilities.assistant.recovery_policy import (
@@ -148,6 +150,8 @@ class PostgresAttemptLedger:
                     )
                 )
             ).scalar_one()
+            if prior and operation_key == ROUTER_OPERATION:
+                raise RouteAlreadyAttempted(operation_key)
             receipt = receipt.model_copy(update={"attempt_number": (prior or 0) + 1})
             await connection.execute(
                 insert(agent_call_attempts).values(
