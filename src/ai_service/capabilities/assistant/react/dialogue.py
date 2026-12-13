@@ -19,6 +19,7 @@ from .contracts import (
     ToolContext,
     ToolRecord,
 )
+from .evidence_requirements import non_claim, require_evidence
 from .published_state import FlexiblePublishedState
 from .submissions import is_negative_lookup_result, is_unavailable_tool_result
 from .task_resolution import public_task_options
@@ -58,6 +59,7 @@ def validate_response(
     records: list[ToolRecord],
     *,
     continuing_pending: bool = False,
+    user_message: str | None = None,
 ) -> ConversationResponse:
     action = RespondAction.model_validate(action.model_dump())
     if required and not continuing_pending:
@@ -65,6 +67,11 @@ def validate_response(
     if not context.execution_allowed or not context.read_catalog_allowed:
         raise ValueError("Conversation execution is not authorized")
     current = project_current_tools(records, context)
+    if action.evidence_refs or not non_claim(action.text):
+        require_evidence(
+            user_message or context.task_message or "", context,
+            [row.result for row in current if row.result], [action],
+        )
     has_structured_lookup_evidence = any(
         row.result is not None
         and row.result.status == "COMPLETED"

@@ -63,6 +63,7 @@ from ai_service.capabilities.assistant.react.control_actions import (
     allowed_controls,
 )
 from ai_service.capabilities.assistant.react.dialogue import validate_response
+from ai_service.capabilities.assistant.react.evidence_requirements import non_claim
 from ai_service.capabilities.assistant.react.outcomes import (
     AnswerValidationError,
     InvalidTaskAnswer,
@@ -176,6 +177,11 @@ def build_loop_nodes(
         if activity_sink is not None:
             activity_sink(stage, tool, detail)
 
+    def evidence_message(state: FlexibleState) -> str:
+        if runtime.publication:
+            return runtime.publication.evidence_message(side_read=state.get("side_read", False))
+        return state["message"]
+
     def _canonical_build_fallback(state: FlexibleState) -> FlexibleState | None:
         if state.get("repairs", 0) < runtime.limits.max_repairs:
             return None
@@ -226,6 +232,7 @@ def build_loop_nodes(
                 ctx,
                 ctx.completion_requirements,
                 dispatcher.service,
+                user_message=evidence_message(state),
             )
         except (ValueError, InvalidTaskAnswer):
             return None
@@ -860,7 +867,8 @@ def build_loop_nodes(
                     or state.get("requirement_admission_pending", False)
                 ),
             }
-        if isinstance(action, (RespondAction, FinalAnswerAction)) and requires_catalog(state["message"]):
+        if (isinstance(action, (RespondAction, FinalAnswerAction)) and requires_catalog(state["message"])
+                and not (isinstance(action, RespondAction) and non_claim(action.text))):
             transcript = project_current_tools(entries, ctx)
             refs = (
                 action.evidence_refs if isinstance(action, RespondAction)
@@ -943,7 +951,10 @@ def build_loop_nodes(
                     ctx.completion_requirements,
                     entries,
                     continuing_pending=continuing and not state.get("side_read"),
+                    user_message=runtime.publication.request_message if runtime.publication else state["message"],
                 )
+            except AnswerValidationError as exc:
+                return repair_or_fallback(state, exc.repair_code, exc.missing_fields)
             except ValueError:
                 transcript = project_current_tools(entries, ctx)
                 if any(
@@ -1110,6 +1121,7 @@ def build_loop_nodes(
                 ctx,
                 ctx.completion_requirements,
                 dispatcher.service,
+                user_message=evidence_message(state),
             )
         except InvalidTaskAnswer as exc:
             return repair_or_fallback(

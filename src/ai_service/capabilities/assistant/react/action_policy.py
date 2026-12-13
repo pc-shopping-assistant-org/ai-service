@@ -10,6 +10,7 @@ from ai_service.capabilities.web_search.research_contracts import (
     ResearchDriverArgs,
     SoftwareType,
 )
+from ai_service.capabilities.web_search.source_policy import DEFAULT_MANUFACTURERS
 
 from .contracts import (
     CatalogResult,
@@ -104,7 +105,7 @@ _SPECS = re.compile(
     r"\b(?:thong so|dac tinh|kich thuoc|specs|specifications|tdp|vram)\b"
 )
 _FIT = re.compile(
-    r"\b(?:tuong thich voi|co lap duoc|co vua|co chay duoc (?:voi|luon)|"
+    r"\b(?:tuong thich (?:voi|khong)|co lap duoc|co vua|co chay duoc (?:voi|luon)|"
     r"compatible with|does .+ fit|will .+ work with)\b"
 )
 _WORKLOAD = re.compile(r"\b(?:choi|chay|game|gaming|workload|fps)\b")
@@ -114,6 +115,13 @@ _BENCHMARK = re.compile(
 _SOFTWARE = re.compile(r"\b(?:driver|firmware|bios|chipset driver)\b")
 _RELEASE = re.compile(
     r"\b(?:moi nhat|phien ban|cap nhat|tai|version|update|download|latest)\b"
+)
+_MANUFACTURER = re.compile(
+    r"\b(?:theo|tu|according to|from)\s+(" +
+    "|".join(map(re.escape, DEFAULT_MANUFACTURERS)) + r")\b"
+)
+_OFFICIAL = re.compile(
+    r"\b(?:theo hang|tu hang|trang hang|nha san xuat|chinh thuc|official|manufacturer|datasheet)\b"
 )
 _WEB = re.compile(
     r"\b(?:theo hang|tu hang|trang hang|nha san xuat|"
@@ -182,10 +190,15 @@ def requests_build(message: str) -> bool:
     return any(_build_clause(clause) for clause in request_clauses(message))
 
 
+def official_request(clause: str) -> bool:
+    return bool(_MANUFACTURER.search(clause) or _OFFICIAL.search(clause))
+
+
 def _shop_lookup(clause: str) -> bool:
     return bool(
         not _build_clause(clause)
-        and (_SHOP.search(clause) or (_PRICE.search(clause) and not _WEB.search(clause)))
+        and (_SHOP.search(clause) or (_PRICE.search(clause) and not _WEB.search(clause)
+                                      and not official_request(clause)))
     )
 
 
@@ -237,7 +250,8 @@ def requests_build_from_saved_requirements(message: str) -> bool:
 def is_read_request(message: str) -> bool:
     clauses = request_clauses(message)
     return bool(clauses) and all(
-        (_READ.search(clause) or _shop_lookup(clause))
+        (_READ.search(clause) or _shop_lookup(clause) or official_request(clause)
+         or _independent_software_request(clause) or _FIT.search(clause))
         and not _WRITE_CLAUSE.search(clause) and not _build_clause(clause)
         for clause in clauses
     )
@@ -252,16 +266,18 @@ def _clause_intents(clause: str, context: ToolContext) -> set[RequestIntent]:
     if _COMPARE.search(clause) and (part or saved or context.completion_requirements):
         intents.add(RequestIntent.COMPARE)
     shop = _shop_lookup(clause)
-    if shop or (_SEARCH.search(clause) and part and not _WEB.search(clause)):
+    driver = _independent_software_request(clause)
+    official = official_request(clause)
+    if shop or (_SEARCH.search(clause) and part and not _WEB.search(clause) and not official and not driver):
         intents.add(RequestIntent.SEARCH)
     fit = bool(_FIT.search(clause) and (part or saved))
     if fit:
         intents.add(RequestIntent.COMPATIBILITY)
     if _WORKLOAD.search(clause) and _BENCHMARK.search(clause):
         intents.add(RequestIntent.WORKLOAD)
-    if _independent_software_request(clause):
+    if driver:
         intents.add(RequestIntent.DRIVER)
-    if (
+    if (official and not fit and not driver) or (
         (part or _WEB.search(clause))
         and (_SPECS.search(clause) or (_WEB.search(clause) and part))
         and (not shop or _WEB.search(clause))
@@ -324,12 +340,14 @@ def relevant_offer(
 def _independent_software_request(clause: str) -> bool:
     return bool(
         _SOFTWARE.search(clause)
+        and not re.fullmatch(r"(?:driver|bios|firmware) la gi|what is (?:a )?(?:driver|bios|firmware)", clause)
         and (
             _VERSION_LOOKUP.search(clause)
             or (
                 not _FIT.search(clause)
                 and (
                     _RELEASE.search(clause)
+                    or _SEARCH.search(clause)
                     or _LOOKUP.search(clause)
                     or _SOFTWARE_REQUEST.search(clause)
                 )
@@ -362,6 +380,10 @@ def required_read(
 
 def semantic_feedback(args: Contract, message: str, context: ToolContext) -> str | None:
     """Use explicit request relations and typed arguments independently of routing."""
+    from .evidence_requirements import argument_conflict
+
+    if conflict := argument_conflict(args, message, context):
+        return conflict
     if (
         isinstance(args, ResearchDriverArgs)
         and _hardware_pair_question(message)

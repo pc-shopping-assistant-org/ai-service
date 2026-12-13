@@ -145,6 +145,7 @@ def prepare_answer_publication(
     conversation_revision: int | None = None,
     user_receipts: list[UserRequirementReceipt] | None = None,
     user_message: str | None = None,
+    evidence_message: str | None = None,
 ) -> PreparedAnswerPublication:
     accepted = AcceptedConversationSnapshot.model_validate(accepted.model_dump())
     context = ToolContext.model_validate(context.model_dump())
@@ -195,6 +196,7 @@ def prepare_answer_publication(
         context,
         required,
         service,
+        user_message=evidence_message or user_message,
     )
     if answer != FlexibleAnswer.model_validate(values.get("answer")):
         raise ValueError(

@@ -75,12 +75,14 @@ def _identifiers(text: str) -> set[str]:
 
 
 def matches_lookup(
-    message: str, record: ToolRecord, product: ProductEvidence | None = None
+    message: str, record: ToolRecord | None, product: ProductEvidence | None = None
 ) -> bool:
     """Reject conflicting product types and require explicit identifiers to survive lookup."""
     from .tools import _matches_requested_model
 
-    args = record.call.arguments
+    if record is None and product is None:
+        return False
+    args = record.call.arguments if record else {}
     category = canonical_category(str(args.get("category") or "")).upper()
     types = {
         code

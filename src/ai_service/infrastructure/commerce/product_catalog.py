@@ -506,6 +506,7 @@ class BackendProductCatalog:
             price,
             row.specifications,
             row.model_dump(mode="json"),
+            in_stock=any(v.quantity > 0 for v in candidate_variants) if candidate_variants else None,
             seo_name=row.seo_name,
             image_url=row.resolved_image_url(),
         )
@@ -563,6 +564,7 @@ class BackendProductCatalog:
                         row.min_price if row.min_price == row.max_price else None,
                         {},
                         row.model_dump(mode="json"),
+                        in_stock=row.total_quantity > 0 if row.total_quantity is not None else None,
                         seo_name=row.seo_name,
                         image_url=row.main_image_url,
                     )
@@ -608,6 +610,7 @@ class BackendProductCatalog:
                                 else None,
                                 {},
                                 row.model_dump(mode="json"),
+                                in_stock=row.total_quantity > 0 if row.total_quantity is not None else None,
                                 seo_name=row.seo_name,
                                 image_url=row.main_image_url,
                             )
@@ -641,6 +644,7 @@ class BackendProductCatalog:
         specifications: dict[str, JsonValue],
         snapshot: dict[str, Any],
         *,
+        in_stock: bool | None,
         seo_name: str | None = None,
         image_url: str | None = None,
     ) -> ProductEvidence:
@@ -648,6 +652,7 @@ class BackendProductCatalog:
             product_id=identifier,
             name=name,
             price_vnd=price,
+            in_stock=in_stock,
             seo_name=seo_name.strip()
             if isinstance(seo_name, str) and seo_name.strip()
             else None,

@@ -332,13 +332,19 @@ async def test_shop_scope_routes_catalog_and_preserves_explicit_web_task(message
     catalog = Catalog()
     if "650W" in message:
         catalog.product.name = "Nguồn máy tính 650W"
+    catalog.product.in_stock = True
     graph = build_flexible_graph(
         Model(), ToolDispatcher(catalog, PCBuildApplicationService()), context(),
         [CompletionRequirement(kind="ANSWER")],
         Budget(), conversation_revision=0, action_policy=ActionPolicyConfig(soft_routing=True),
     )
-    result = await graph.ainvoke({"message": message})
-    assert result["phase"] == "READY_TO_PUBLISH"
+    if web:
+        # The stub cites only catalog data, never the second, manufacturer source.
+        with pytest.raises(ValueError, match="REACT_VALIDATION_EXHAUSTED"):
+            await graph.ainvoke({"message": message})
+    else:
+        result = await graph.ainvoke({"message": message})
+        assert result["phase"] == "READY_TO_PUBLISH"
     assert catalog.calls == 1
 
 

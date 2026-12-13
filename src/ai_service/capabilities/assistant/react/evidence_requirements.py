@@ -1,0 +1,341 @@
+"""Turn evidence obligations. Never infer them from a model action or an offer."""
+
+import re
+from dataclasses import dataclass
+
+from ai_service.application.ports.web_search import WebFactStatus, WebPageReadStatus
+from ai_service.capabilities.assistant.stateful_contracts import Contract
+from ai_service.capabilities.web_search.research_contracts import (
+    ResearchCompatibilityArgs,
+    ResearchDriverArgs,
+    ResearchHardwareArgs,
+)
+from ai_service.capabilities.web_search.source_policy import (
+    ResearchSourcePolicy,
+    within_domains,
+)
+
+from .action_policy import (
+    _FIT,
+    _FOLLOWUP_PRICE,
+    _MANUFACTURER,
+    _PART,
+    _SOFTWARE,
+    _independent_software_request,
+    _shop_lookup,
+    official_request,
+    request_clauses,
+)
+from .contracts import (
+    AnswerCandidate,
+    CatalogResult,
+    ComparisonResult,
+    CompatibilityCheckResult,
+    DetailsResult,
+    ResearchResult,
+    SearchCatalogArgs,
+    ToolContext,
+    ToolName,
+    ToolResult,
+    result_web_pages,
+)
+from .submissions import matches_lookup
+
+_SOURCES = ResearchSourcePolicy()
+_STOCK = re.compile(r"\b(?:con hang|het hang|ton kho|in stock|out of stock)\b")
+_MODEL = re.compile(
+    r"\b(ryzen(?:\s+[3579](?=\s+\d{3}))?|i[3579]|rtx|gtx|rx|[abhxz](?=\d{3}))"
+    r"[\s-]*(\d{3,5}[a-z]*)(?:\s+(ti super|ti|super|xtx?|x3d))?\b"
+)
+_OS = re.compile(
+    r"\b(?:windows|win|ubuntu|linux|macos|debian|fedora)\s*(?:\d+(?:\.\d+)?)?\b"
+)
+_ATTRIBUTES = {
+    "threads": r"(?<!dung )(?<!khoi )\b(?:luong|threads?)\b",
+    "cores": r"(?<!xac )\b(?:nhan|cores?(?!\s+(?:i[3579]|ultra)))\b",
+    "tdp": r"\b(?:tdp|thermal design power)\b",
+    "vram": r"\b(?:vram|graphics memory|video memory)\b",
+    "dimensions": r"\b(?:kich thuoc|dimensions)\b",
+    "nvme": r"\bnvme\b",
+    "socket": r"\bsocket\b",
+}
+
+
+def _fold(text: str) -> str:
+    return " ".join(request_clauses(text.replace("_", " ")))
+
+
+def _models(text: str) -> set[str]:
+    # Keep the numeric token intact. "Ryzen 7 600" cannot identify "Ryzen 7600".
+    return {
+        family.split()[0] + number + suffix.replace(" ", "")
+        for family, number, suffix in _MODEL.findall(text)
+    }
+
+
+def _attributes(text: str) -> set[str]:
+    return {key for key, pattern in _ATTRIBUTES.items() if re.search(pattern, text)}
+
+
+def _attribute_support(request: str, content: str, answer: AnswerCandidate) -> bool:
+    """A cited field must also support any explicit count attached to that field."""
+    requested = _attributes(request)
+    if not requested <= _attributes(content):
+        return False
+    prose = _fold(answer.explanation.text if answer.explanation else answer.text)
+    for key in requested.intersection({"threads", "cores"}):
+        counts = re.findall(rf"\b(\d+)\s*{_ATTRIBUTES[key]}", prose)
+        for count in counts:
+            if not re.search(
+                rf"\b{count}\s*{_ATTRIBUTES[key]}|{_ATTRIBUTES[key]}[\s:|]+{count}\b",
+                content,
+            ):
+                return False
+    return True
+
+
+def _os(text: str) -> set[str]:
+    return {
+        re.sub("^win(?=\\d|$)", "windows", value.replace(" ", ""))
+        for value in _OS.findall(text)
+    }
+
+
+def _subject(clause: str, context: ToolContext) -> str:
+    if (
+        context.saved_build
+        and not _models(clause)
+        and re.search(r"\b(?:cau hinh|bo pc|dan may|saved build|my build)\b", clause)
+    ):
+        parts = [
+            part.name
+            for part in context.saved_build.snapshot.parts
+            if re.search(rf"\b{re.escape(part.slot.value.casefold())}\b", clause)
+        ]
+        if parts:
+            return _fold(" ".join([clause, *parts]))
+    if (
+        context.history
+        and not _models(clause)
+        and re.search(r"\b(?:nay|do|tren|vua roi|cua no|that|this|its)\b", clause)
+    ):
+        previous = _fold(context.history[-1].user_text)
+        if len(_models(previous)) == 1:
+            return (
+                clause + " " + " ".join(match[0] for match in _MODEL.finditer(previous))
+            )
+    return clause
+
+
+def argument_conflict(args: Contract, message: str, context: ToolContext) -> str | None:
+    clauses = request_clauses(message)
+    if isinstance(args, ResearchDriverArgs):
+        clauses = (
+            tuple(c for c in clauses if _independent_software_request(c)) or clauses
+        )
+        supplied = args.component_name
+        if args.operating_system:
+            known = _os(" ".join(clauses))
+            if not known and context.history:
+                known = _os(_fold(context.history[-1].user_text))
+            if not known.intersection(_os(_fold(args.operating_system))):
+                return "Use the requested operating system or omit operating_system when unspecified."
+        if args.version and not re.search(
+            rf"(?<![\w.]){re.escape(args.version)}(?![\w.])", message, re.IGNORECASE
+        ):
+            return "Omit version unless the user specified a release."
+    elif isinstance(args, ResearchHardwareArgs):
+        clauses = tuple(c for c in clauses if official_request(c)) or clauses
+        supplied = args.model
+    elif isinstance(args, SearchCatalogArgs) and args.query:
+        clauses = tuple(c for c in clauses if _shop_lookup(c)) or clauses
+        supplied = args.query
+    elif isinstance(args, ResearchCompatibilityArgs):
+        clauses = tuple(c for c in clauses if _FIT.search(c)) or clauses
+        supplied = args.part_a + " " + args.part_b
+    else:
+        return None
+    requested = _models(" ".join(_subject(c, context) for c in clauses))
+    actual = _models(_fold(supplied))
+    if requested and actual - requested:
+        return "Preserve the exact model identifiers in the request. Ask if the model is ambiguous."
+    return None
+
+
+@dataclass(frozen=True)
+class EvidenceNeed:
+    tool: ToolName
+    clause: str
+    subject: str
+
+
+def _needs(message: str, context: ToolContext) -> list[EvidenceNeed]:
+    needs = []
+    for clause in request_clauses(message):
+        subject = _subject(clause, context)
+        if _shop_lookup(clause) or (_FOLLOWUP_PRICE.search(clause) and context.history):
+            needs.append(EvidenceNeed(ToolName.SEARCH_CATALOG, clause, subject))
+        driver = _independent_software_request(clause)
+        fit = _FIT.search(clause) and (
+            _models(subject) or _PART.search(subject) or context.saved_build
+        )
+        if driver:
+            needs.append(EvidenceNeed(ToolName.RESEARCH_DRIVER, clause, subject))
+        if fit:
+            needs.append(EvidenceNeed(ToolName.RESEARCH_COMPATIBILITY, clause, subject))
+        if official_request(clause) and not driver and not fit:
+            needs.append(EvidenceNeed(ToolName.RESEARCH_HARDWARE, clause, subject))
+    return needs
+
+
+def non_claim(text: str) -> bool:
+    """Allow bounded clarification and abstention, never arbitrary '?' suffixes."""
+    folded = _fold(text)
+    return bool(
+        re.fullmatch(
+            r"(?:(?:minh|toi|hien|hien tai) )*(?:chua|khong) (?:co )?(?:du )?"
+            r"(?:du lieu|thong tin|bang chung|nguon)(?: de (?:xac nhan|ket luan|tra loi))?",
+            folded,
+        )
+        or re.fullmatch(r"(?:ten|ma|model) [a-z ]+ (?:day du )?nhe", folded)
+        or (
+            text.rstrip().endswith("?")
+            and re.fullmatch(
+                r"(?:(?:minh|toi) )?(?:can|muon|dang dung|dung|su dung|co the cho biet|cho biet|"
+                r"co the noi ro|vui long cung cap|which|what|could you specify) [^.!?;:,\d]+",
+                folded,
+            )
+            and len(request_clauses(text)) == 1
+            and not _STOCK.search(folded)
+            and not re.search(
+                r"\b(?:vi|nen|gia la|ho tro|tuong thich|because|supports?)\b", folded
+            )
+        )
+    )
+
+
+def _catalog(
+    need: EvidenceNeed, item: ToolResult, refs: set[str], context: ToolContext
+) -> bool:
+    payload = item.result
+    if isinstance(payload, DetailsResult):
+        products = [payload.product]
+    elif isinstance(payload, (CatalogResult, ComparisonResult)):
+        products = payload.products
+    else:
+        return False
+    ids = {
+        pid
+        for task in context.completion_requirements
+        if task.kind in {"ANSWER", "COMPARE"}
+        for pid in task.product_ids
+    }
+    for product in products:
+        if product.evidence_ref not in refs or (ids and product.product_id not in ids):
+            continue
+        if not matches_lookup(need.subject, None, product):
+            continue
+        if re.search(r"\b(?:gia|price)\b", need.clause) and product.price_vnd is None:
+            continue
+        if _STOCK.search(need.clause) and product.in_stock is None:
+            continue
+        specs = " ".join(
+            f"{k} {v}"
+            for k, v in product.specifications.items()
+            if v not in (None, "", [], {})
+        )
+        if _models(need.subject) <= _models(_fold(product.name)) and _attributes(
+            need.clause
+        ) <= _attributes(_fold(product.name + " " + specs)):
+            return True
+    return False
+
+
+def _supports(
+    need: EvidenceNeed, item: ToolResult, answer: AnswerCandidate, context: ToolContext
+) -> bool:
+    refs = set(answer.evidence_refs).intersection(item.evidence_refs)
+    if (
+        not refs
+        or item.status != "COMPLETED"
+        or item.constraints_revision != context.requirements.revision
+    ):
+        return False
+    if need.tool == ToolName.SEARCH_CATALOG:
+        return _catalog(need, item, refs, context)
+    payload = item.result
+    models = _models(need.subject)
+    if isinstance(payload, CompatibilityCheckResult):
+        return (
+            need.tool == ToolName.RESEARCH_COMPATIBILITY
+            and not official_request(need.clause)
+            and payload.overall != "UNKNOWN"
+            and bool(payload.results)
+            and models <= _models(_fold(" ".join(p.name for p in payload.products)))
+        )
+    if isinstance(payload, ResearchResult) and payload.tool != need.tool:
+        return False
+    manufacturer = _MANUFACTURER.search(need.clause)
+    domains = _SOURCES.official_domains(
+        need.subject, manufacturer[1] if manufacturer else None
+    )
+    if not domains and not manufacturer:
+        if any(model.startswith("rx") for model in models):
+            domains = _SOURCES.official_domains("Radeon")
+        elif any(model.startswith("i") for model in models):
+            domains = _SOURCES.official_domains("Intel")
+    official = official_request(need.clause) or need.tool == ToolName.RESEARCH_DRIVER
+    for page in result_web_pages(payload):
+        if page.status != WebPageReadStatus.READABLE or (
+            official and not within_domains(page.final_url, domains)
+        ):
+            continue
+        quotes = [
+            e.quote
+            for e in answer.web_excerpts
+            if e.evidence_ref == page.evidence_ref and e.evidence_ref in refs
+        ]
+        quotes.extend(
+            f"{f.fact.model} {f.fact.attribute} {f.fact.quote}"
+            for f in page.facts
+            if f.evidence_ref in refs and f.fact.fact_status == WebFactStatus.SUPPORTED
+        )
+        if not quotes:
+            continue
+        content = _fold(" ".join(quotes))
+        identities = _models(content) or _models(_fold(page.title or ""))
+        if not models <= identities or not _attribute_support(
+            need.clause, content, answer
+        ):
+            continue
+        if need.tool == ToolName.RESEARCH_DRIVER and (
+            not _SOFTWARE.search(content) or not _os(need.clause) <= _os(content)
+        ):
+            continue
+        if need.tool == ToolName.RESEARCH_COMPATIBILITY and not re.search(
+            r"\b(?:compatible|compatibility|supports?|fits?|tuong thich|ho tro|lap duoc)\b",
+            content,
+        ):
+            continue
+        return True
+    return False
+
+
+def require_evidence(
+    message: str,
+    context: ToolContext,
+    ledger: list[ToolResult],
+    answers: list[AnswerCandidate],
+) -> None:
+    from .outcomes import AnswerValidationError
+
+    for need in _needs(message, context):
+        if not any(
+            _supports(need, item, answer, context)
+            for item in ledger
+            for answer in answers
+        ):
+            hint = f"{need.tool.value}: cite matching current evidence for {need.clause[:120]} or report insufficient evidence."
+            raise AnswerValidationError(
+                hint, repair_code="MISSING_EVIDENCE", missing_fields=[hint]
+            )

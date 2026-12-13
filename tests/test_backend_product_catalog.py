@@ -46,6 +46,7 @@ async def test_task_lookup_exhausts_cursor_pages_instead_of_assuming_first_uniqu
                             "id": str(ids[index]),
                             "name": f"Vendor {index} RTX 4060",
                             "status": "ACTIVE",
+                            "totalQuantity": index,
                         }
                     ],
                     "hasNext": index == 0,
@@ -61,6 +62,7 @@ async def test_task_lookup_exhausts_cursor_pages_instead_of_assuming_first_uniqu
             client, "https://catalog.test", budget
         ).resolve("RTX 4060")
     assert [p.product_id for p in result] == ids
+    assert [p.in_stock for p in result] == [False, True]
     assert len(budget.calls) == 2
     assert calls[1]["cursor"] == "second"
 
@@ -119,6 +121,7 @@ async def test_microservice_summary_range_is_not_reported_as_exact_price():
         ).search("GPU", 5)
     assert len(result) == 1 and result[0].product_id == identity
     assert result[0].price_vnd is None
+    assert result[0].in_stock is None
     assert budget.calls == ["TOOL_IO"]
 
 

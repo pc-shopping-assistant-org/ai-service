@@ -219,6 +219,12 @@ class FlexiblePublicationInput(Contract):
             "accepted_snapshot": None,
         }
 
+    def evidence_message(self, *, side_read: bool) -> str:
+        """A reply resolving a pending task cannot erase its original obligations."""
+        if side_read or self.read_only_turn or self.discard_pending or self.request_message == self.task_message:
+            return self.request_message
+        return self.task_message + "\n" + self.request_message
+
     def prepare(
         self,
         values: Mapping[str, Any],
@@ -251,7 +257,7 @@ class FlexiblePublicationInput(Contract):
                     raise ValueError("A side read cannot publish a build")
                 values = dict(values) | {"pending_proposal": None, "pending_draft": None}
             prepared_read = prepare_answer_publication(
-                values, self.accepted, context, tasks, service
+                values, self.accepted, context, tasks, service, user_message=self.request_message
             )
             if pending and pending.status == "WAITING_INPUT":
                 return AcceptedConversationSnapshot.model_validate(
@@ -630,6 +636,7 @@ class FlexiblePublicationInput(Contract):
                 conversation_revision=conversation_revision,
                 user_receipts=user_receipts,
                 user_message=self.request_message,
+                evidence_message=self.evidence_message(side_read=False),
             )
         return accepted_snapshot_for(
             prepared,
@@ -741,6 +748,7 @@ class FlexiblePublicationInput(Contract):
             tasks,
             [ToolRecord.model_validate(row) for row in values.get("ledger", [])],
             continuing_pending=continuing and not values.get("side_read"),
+            user_message=self.request_message,
         )
         if response != ConversationResponse.model_validate(values["response"]):
             raise ValueError("Response differs from revalidated candidate")

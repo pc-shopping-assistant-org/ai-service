@@ -574,6 +574,7 @@ def _format_product_fallback_lines(products: list[ProductEvidence]) -> str:
             if product.price_vnd is not None
             else "chưa có giá xác thực"
         )
+        + ("" if product.in_stock is None else " · Còn hàng" if product.in_stock else " · Hết hàng")
         for product in products
     )
 

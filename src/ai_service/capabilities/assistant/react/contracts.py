@@ -270,6 +270,7 @@ class ProductEvidence(Contract):
     name: Text = Field(max_length=500)
     status: Literal["ACTIVE"] = "ACTIVE"
     price_vnd: NonNegativeInt | None = None
+    in_stock: StrictBool | None = Field(default=None, exclude_if=lambda value: value is None)
     seo_name: Text | None = Field(
         default=None, max_length=500, exclude_if=lambda value: value is None
     )

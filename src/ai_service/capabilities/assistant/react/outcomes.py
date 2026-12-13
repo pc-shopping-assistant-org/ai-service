@@ -525,8 +525,27 @@ def validate_final_answer(
     context: ToolContext,
     required: list[CompletionRequirement],
     service: PCBuildApplicationService,
+    *,
+    user_message: str | None = None,
 ) -> FlexibleAnswer:
     """Canonical final-action policy shared by graph and publication preparation."""
+    from .evidence_requirements import require_evidence
+
+    result = _validate_outcome(action, ledger, context, required, service)
+    candidates = [part.answer for part in action.task_answers
+                  if part.outcome in {"ANSWERED", "BUILT"}] if action.task_answers else [action.answer]
+    if result.status == "COMPLETED" or (action.task_answers and candidates):
+        require_evidence(user_message or context.task_message or "", context, ledger, candidates)
+    return result
+
+
+def _validate_outcome(
+    action: FinalAnswerAction,
+    ledger: list[ToolResult],
+    context: ToolContext,
+    required: list[CompletionRequirement],
+    service: PCBuildApplicationService,
+) -> FlexibleAnswer:
     from .tools import validate_answer
 
     action = FinalAnswerAction.model_validate(action.model_dump())
@@ -620,7 +639,7 @@ def validate_task_answers(
                     "BUILT candidate must target the registered BUILD task"
                 )
             single = FinalAnswerAction(**part.model_dump(exclude={"task_index"}))
-            result = validate_final_answer(single, ledger, context, [task], service)
+            result = _validate_outcome(single, ledger, context, [task], service)
             if result.outcome != part.outcome:
                 raise ValueError("Task outcome differs from the proven result")
         except ValueError as exc:
