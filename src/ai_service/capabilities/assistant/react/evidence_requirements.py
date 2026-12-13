@@ -142,7 +142,7 @@ def catalog_fields(
     for binding in candidate.catalog_bindings:
         if binding.ref != product.evidence_ref or binding.key is None:
             continue
-        if binding.key not in product.specifications:
+        if product.display_spec(binding.key) is None:
             raise AnswerValidationError(
                 "Catalog field outside the selected snapshot", repair_code="MISSING_EVIDENCE",
                 missing_fields=["submit_result.specs"],

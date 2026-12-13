@@ -157,7 +157,7 @@ def catalog_choices(
         not context.execution_allowed
         or not context.read_catalog_allowed
         or len(tasks) > 1
-        or (tasks and tasks[0].kind != "ANSWER")
+        or (tasks and tasks[0].kind not in {"ANSWER", "COMPARE"})
     ):
         return ()
     target = set(tasks[0].product_ids) if tasks else set()
@@ -172,7 +172,7 @@ def catalog_choices(
         ):
             continue
         payload = result.result
-        if not isinstance(payload, (CatalogResult, DetailsResult)):
+        if not isinstance(payload, (CatalogResult, DetailsResult, ComparisonResult)):
             if isinstance(payload, ResearchResult) and is_negative_lookup_result(result):
                 continue
             return ()
@@ -199,11 +199,7 @@ def catalog_choices(
             ):
                 choices[product.evidence_ref] = CatalogChoice(
                     row.call.call_id, product.evidence_ref, product.name,
-                    tuple(sorted(
-                        key for key in product.specifications
-                        if key.strip() == key and 0 < len(key) <= MAX_CATALOG_KEY_LENGTH
-                        and product.display_spec(key) is not None
-                    )),
+                    product.selectable_catalog_keys(),
                 )
     return tuple((list(choices.values()) or empty)[:MAX_SUPPORTING_CALL_IDS])
 
@@ -395,7 +391,7 @@ def selected_answer(
                 products = [payload.product] if isinstance(payload, DetailsResult) else payload.products
                 for product in products:
                     if product.evidence_ref in selection.evidence_refs:
-                        keys.update(product.specifications)
+                        keys.update(product.selectable_catalog_keys())
         if keys and not set(selection.specs) <= keys:
             raise ValueError(
                 "Unknown specification key. Copy an exact key or use N: for missing data."

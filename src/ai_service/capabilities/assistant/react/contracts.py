@@ -81,7 +81,7 @@ class ReactLimits(Contract):
     )
     max_model_input_bytes: StrictInt = Field(default=128_000, ge=1024)
     max_tool_context_bytes: StrictInt = Field(default=12_000, ge=512)
-    max_catalog_field_handles: StrictInt = Field(default=64, ge=1)
+    max_catalog_field_handles: StrictInt = Field(default=160, ge=1)
     max_repairs: StrictInt = Field(default=3, ge=0, le=10)
     max_state_bytes: StrictInt = Field(default=MAX_REACT_STATE_BYTES, ge=1)
     max_tool_bytes: StrictInt = Field(default=128_000, ge=1)
@@ -292,6 +292,12 @@ class ProductEvidence(Contract):
 
     def display_spec(self, key: str) -> str | None:
         """Render a whole field from this snapshot, never a partial list."""
+        if key == "price_vnd":
+            return f"{self.price_vnd:,} VND" if self.price_vnd is not None else None
+        if key == "in_stock":
+            if self.in_stock is None:
+                return None
+            return "Còn hàng" if self.in_stock else "Hết hàng"
         value = self.specifications.get(key)
         if isinstance(value, list):
             parts = [self._scalar(item) for item in value]
@@ -299,6 +305,23 @@ class ProductEvidence(Contract):
                 return None
             return ", ".join(str(part) for part in parts)
         return self._scalar(value)
+
+    def selectable_catalog_keys(self) -> tuple[str, ...]:
+        """Authorized, non-empty canonical keys for field-level evidence binding."""
+        spec_keys = tuple(
+            sorted(
+                key
+                for key in self.specifications
+                if key not in TOP_LEVEL_CATALOG_KEYS
+                and key.strip() == key
+                and 0 < len(key) <= MAX_CATALOG_KEY_LENGTH
+                and self.display_spec(key) is not None
+            )
+        )
+        top_keys = tuple(
+            key for key in TOP_LEVEL_CATALOG_KEYS if self.display_spec(key) is not None
+        )
+        return spec_keys + top_keys
 
 
 class ProductCatalog(Protocol):
@@ -773,6 +796,7 @@ class ConsultationExplanation(Contract):
 
 MAX_CATALOG_FIELDS = 16
 MAX_CATALOG_KEY_LENGTH = 120
+TOP_LEVEL_CATALOG_KEYS: tuple[str, ...] = ("price_vnd", "in_stock")
 CatalogKey = Annotated[Text, Field(max_length=MAX_CATALOG_KEY_LENGTH)]
 CatalogFields = Annotated[list[CatalogKey], Field(max_length=MAX_CATALOG_FIELDS)]
 
