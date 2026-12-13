@@ -19,6 +19,7 @@ from ai_service.capabilities.pc_builder.schemas import UseCaseProfile
 
 from .actions import (
     ActionKind,
+    FinalAnswerAction,
     FlexibleDecision,
     LookupField,
     ProposeRequirementsAction,
@@ -26,6 +27,7 @@ from .actions import (
     RespondAction,
 )
 from .contracts import (
+    AnswerCandidate,
     ToolCall,
     ToolContext,
     ToolName,
@@ -38,6 +40,7 @@ from .model_contracts import (
     ResultSubmissionInput,
 )
 from .submissions import (
+    catalog_choices,
     derive_final_action,
     matches_lookup,
     resolve_result_selection,
@@ -110,6 +113,7 @@ CONTROL_DESCRIPTIONS = {
         "Ask for missing OS and version if needed for driver lookup. Never guess the OS."
     ),
     ControlName.SUBMIT_RESULT: (
+        "For an unresolved lookup, select its call ID in calls without citing unrelated products. "
         "Submit final verified answers with supporting evidence citations (refs/build_ref/calls) "
         "after research or catalog lookup. One comparison is one result covering all selected products. "
         "ALWAYS provide a clear, helpful user-facing consultation in `explanation` (directly answer the user, "
@@ -286,6 +290,27 @@ def submission_decision(
                     continue
                 if not row.result.evidence_refs and not matches_lookup(context.task_message, row):
                     raise ValueError("Search does not identify the requested product")
+            # A lookup ID need not endorse every approximate catalog match.
+            # Only an explicit selection may take this path. Discard model prose.
+            if (
+                selection.task_index == 0 and len(selected) == 1
+                and selection.supporting_tool_call_ids == [selected[0].call.call_id]
+                and selected[0].result and selected[0].result.evidence_refs
+                and not (selection.evidence_refs or selection.explanation_evidence_refs
+                         or selection.build_ref or selection.web_excerpts or selection.review)
+                and any(
+                    choice.call_id == selected[0].call.call_id and choice.ref is None
+                    for choice in catalog_choices(records, context, context.task_message)
+                )
+            ):
+                return FlexibleDecision(
+                    action=FinalAnswerAction(
+                        outcome="INSUFFICIENT_EVIDENCE",
+                        answer=AnswerCandidate(text="INSUFFICIENT_EVIDENCE"),
+                        supporting_tool_call_ids=selection.supporting_tool_call_ids,
+                    ),
+                    control_call=call,
+                )
     if (
         context
         and context.execution_allowed

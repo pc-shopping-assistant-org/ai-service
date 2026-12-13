@@ -66,6 +66,59 @@ async def test_qwen_submission_modes_use_same_evidence(mode):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["native", "compact", "constrained"])
+async def test_call_only_submission_does_not_endorse_near_matches(mode):
+    from ai_service.capabilities.assistant.react.action_policy import catalog_feedback
+    from ai_service.capabilities.assistant.react.control_actions import (
+        submission_decision,
+    )
+    from ai_service.capabilities.assistant.react.outcomes import validate_final_answer
+    from ai_service.capabilities.assistant.react.submissions import catalog_choices
+
+    ctx = context()
+    ctx.task_message = "Shop có RTX 4060 không?"
+    ctx.completion_requirements = [CompletionRequirement(kind="ANSWER")]
+    catalog = Catalog()
+    catalog.product.name = "RTX 4060 Ti"
+    service = PCBuildApplicationService()
+    call = ToolCall(call_id="lookup", name="search_catalog", arguments={"query": "RTX 4060"})
+    result = await ToolDispatcher(catalog, service).execute(call, ctx)
+    rows = [ToolRecord(call=call, result=result, origin_run_id=ctx.run_id)]
+    assert "other models" in catalog_feedback(ctx.task_message, rows, [])
+    assert catalog_choices(rows, ctx, ctx.task_message)[0].ref is None
+    assert not catalog_choices(rows, ctx, "Shop có RTX 4090 không?")
+
+    data = {"results": [{"explanation": "invented", "calls": ["lookup"]}]}
+    if mode == "constrained":
+        response = AIMessage(content=json.dumps({"results": [{"explanation": "invented", "evidence": [1]}]}))
+    else:
+        response = AIMessage(content="", tool_calls=[{"name": "submit_result", "args": data, "id": "submit"}])
+    provider = Provider(response, name="qwen")
+    provider.submission_mode = mode
+    decision = await NativeFlexibleModel(provider).decide(
+        ctx.task_message, rows, (), RepairFeedback(
+            code="MISSING_EVIDENCE", allowed_next_actions=[ActionKind.FINAL_ANSWER]
+        ), ctx,
+    )
+
+    def validate(action, message):
+        return validate_final_answer(
+            action, [result], ctx, ctx.completion_requirements, service, user_message=message
+        )
+
+    answer = validate(decision.action, ctx.task_message)
+    assert answer.status == "UNRESOLVED" and answer.reason == "FACT_UNKNOWN"
+    assert answer.supporting_tool_call_ids == ["lookup"] and not answer.evidence_refs
+    assert "invented" not in answer.text
+    with pytest.raises(ValueError):
+        validate(decision.action, "Shop có RTX 4060 Ti không?")
+    data["results"][0]["refs"] = result.evidence_refs
+    wrong = submission_decision(data, rows, ctx)
+    with pytest.raises(ValueError):
+        validate(wrong.action, ctx.task_message)
+
+
+@pytest.mark.asyncio
 async def test_catalog_handles_are_scoped_and_missing_specs_are_unresolved():
     from ai_service.capabilities.assistant.react.outcomes import validate_final_answer
     from ai_service.capabilities.assistant.react.submissions import catalog_choices

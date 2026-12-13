@@ -312,7 +312,7 @@ def catalog_feedback(
     negative_calls: tuple[str, ...] = (),
 ) -> str | None:
     """Only current, selected catalog evidence can establish a shop result."""
-    from .submissions import matches_lookup
+    from .submissions import matches_lookup, only_other_models
 
     if not requires_catalog(message):
         return None
@@ -335,7 +335,16 @@ def catalog_feedback(
                 for p in products
             ):
                 return None
-    return catalog_repair_hint([row.result for row in records if row.result], refs)
+    hint = catalog_repair_hint([row.result for row in records if row.result], refs)
+    if not refs:
+        for row in records:
+            if (row.result and only_other_models(message, row.result.result)
+                    and matches_lookup(message, row)):
+                return (
+                    f"Lookup {row.call.call_id} returned other models only. "
+                    "If unresolved, submit its ID in calls without product refs."
+                )
+    return hint
 
 
 def requests_build_from_saved_requirements(message: str) -> bool:

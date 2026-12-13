@@ -278,7 +278,9 @@ def _compact_submission(
         row.result and isinstance(row.result.result, BuildResult) for row in records
     ):
         fields.pop("build_ref")
-    if any(row.result and (not row.result.evidence_refs or is_negative_lookup_result(row.result)) for row in records):
+    if any(row.result and (not row.result.evidence_refs or is_negative_lookup_result(row.result)) for row in records) or any(
+        choice.ref is None for choice in catalog_choices(records, context, context.task_message or "")
+    ):
         fields["calls"]["description"] = "Select supporting tool call IDs, especially for empty results."
     else:
         fields.pop("calls")

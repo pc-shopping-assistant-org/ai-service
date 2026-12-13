@@ -31,7 +31,7 @@ from .contracts import (
     result_web_pages,
 )
 from .search_evidence import BuildSearchEvidence
-from .submissions import is_missing_comparison_result
+from .submissions import is_missing_comparison_result, only_other_models
 
 type AnswerReason = Literal[
     "NO_RESULTS",
@@ -300,9 +300,7 @@ def validate_negative_answer(
             for item in selected
         ):
             raise ValueError("Dependency failure requires actual adapter failure")
-        reason: Literal[
-            "NO_RESULTS", "SOURCE_UNAVAILABLE", "DEPENDENCY_UNAVAILABLE"
-        ] = "DEPENDENCY_UNAVAILABLE"
+        reason: AnswerReason = "DEPENDENCY_UNAVAILABLE"
         text = "Nguồn dữ liệu hiện không khả dụng. Yêu cầu chưa hoàn thành; vui lòng thử lại sau."
     elif action.outcome == "INSUFFICIENT_EVIDENCE":
         reasons = []
@@ -317,6 +315,11 @@ def validate_negative_answer(
                 isinstance(payload, SearchWebResult) and not payload.results
             ):
                 reasons.append("NO_RESULTS")
+            elif (
+                len(tasks) == 1 and tasks[0].kind == "ANSWER" and not tasks[0].product_ids
+                and len(selected) == 1 and only_other_models(context.task_message or "", payload)
+            ):
+                reasons.append("FACT_UNKNOWN")
             elif (
                 isinstance(payload, ReadWebPageResult)
                 and payload.status != WebPageReadStatus.READABLE
@@ -337,14 +340,18 @@ def validate_negative_answer(
             else:
                 raise ValueError("Tool result does not support the missing-data claim")
         reason = (
-            "SOURCE_UNAVAILABLE" if "SOURCE_UNAVAILABLE" in reasons else "NO_RESULTS"
+            "FACT_UNKNOWN" if "FACT_UNKNOWN" in reasons
+            else "SOURCE_UNAVAILABLE" if "SOURCE_UNAVAILABLE" in reasons
+            else "NO_RESULTS"
         )
         text = (
-            "Chưa đọc được nội dung nguồn đã chọn. Yêu cầu chưa hoàn thành."
+            "Lượt tìm kiếm trả về model khác. Chưa đủ dữ liệu để xác nhận đúng sản phẩm yêu cầu."
+            if reason == "FACT_UNKNOWN"
+            else "Chưa đọc được nội dung nguồn đã chọn. Yêu cầu chưa hoàn thành."
             if reason == "SOURCE_UNAVAILABLE"
             else "Chưa xác định được đủ sản phẩm trong catalog để hoàn thành so sánh."
             if all(is_missing_comparison_result(item) for item in selected)
-            else "Lượt tìm kiếm đã chọn không trả kết quả. Chưa đủ dữ liệu để hoàn thành yêu cầu; điều này không chứng minh không có cấu hình phù hợp."
+            else "Lượt tìm kiếm đã chọn không trả kết quả. Chưa đủ dữ liệu để hoàn thành yêu cầu."
         )
     else:
         raise ValueError("Tool data failure is not optimizer search evidence")
@@ -531,6 +538,8 @@ def validate_final_answer(
     """Canonical final-action policy shared by graph and publication preparation."""
     from .evidence_requirements import require_evidence
 
+    if user_message and action.outcome == "INSUFFICIENT_EVIDENCE":
+        context = context.model_copy(update={"task_message": user_message})
     result = _validate_outcome(action, ledger, context, required, service)
     candidates = [part.answer for part in action.task_answers
                   if part.outcome in {"ANSWERED", "BUILT"}] if action.task_answers else [action.answer]

@@ -624,15 +624,18 @@ def _extract_slot_model_tokens(
     return tokens
 
 
+def catalog_model_ids(text: str) -> set[str]:
+    return {
+        model.replace(" ", "")
+        for category, pattern in _BUILD_SLOT_MODEL_PATTERNS
+        if category in {ComponentCategory.CPU, ComponentCategory.GPU}
+        for model in _extract_slot_model_tokens(text, pattern)
+    }
+
+
 def _matches_requested_model(query: str, product_name: str, *, candidate: bool = False) -> bool:
     """A search candidate can cover one target. A comparison query names one whole target."""
-    wanted: set[str] = set()
-    found: set[str] = set()
-    for category, pattern in _BUILD_SLOT_MODEL_PATTERNS:
-        if category not in {ComponentCategory.CPU, ComponentCategory.GPU}:
-            continue
-        wanted.update(model.replace(" ", "") for model in _extract_slot_model_tokens(query, pattern))
-        found.update(model.replace(" ", "") for model in _extract_slot_model_tokens(product_name, pattern))
+    wanted, found = catalog_model_ids(query), catalog_model_ids(product_name)
     return not wanted or (bool(wanted & found) if candidate else wanted <= found)
 
 

@@ -121,6 +121,19 @@ def matches_lookup(
     )
 
 
+def only_other_models(message: str, payload: object) -> bool:
+    """A nonempty search may have returned only distinct, identifiable models."""
+    from .tools import catalog_model_ids
+
+    if not isinstance(payload, CatalogResult) or not payload.products:
+        return False
+    wanted = catalog_model_ids(message)
+    return len(wanted) == 1 and all(
+        (found := catalog_model_ids(product.name)) and wanted.isdisjoint(found)
+        for product in payload.products
+    )
+
+
 def catalog_choices(
     records: list[ToolRecord], context: ToolContext, message: str
 ) -> tuple[CatalogChoice, ...]:
@@ -148,18 +161,24 @@ def catalog_choices(
             continue
         payload = result.result
         if not isinstance(payload, (CatalogResult, DetailsResult)):
+            if isinstance(payload, ResearchResult) and is_negative_lookup_result(result):
+                continue
             return ()
         products = (
             [payload.product]
             if isinstance(payload, DetailsResult)
             else payload.products
         )
-        if not products and not target and matches_lookup(message, row):
+        if not target and matches_lookup(message, row) and (
+            not products or only_other_models(message, payload)
+        ):
+            label = "No exact model verified" if products else "No results"
             empty.append(
                 CatalogChoice(
-                    row.call.call_id, None, f"No results: {row.call.arguments}"
+                    row.call.call_id, None, f"{label}: {row.call.arguments}"
                 )
             )
+            continue
         for product in products:
             if target and product.product_id not in target:
                 continue

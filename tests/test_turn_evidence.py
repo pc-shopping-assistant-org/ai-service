@@ -352,6 +352,36 @@ def test_measured_claims_prefer_structured_specs(name, field, amount, unit):
     assert _attribute_support(request, f"{request} {amount}", claim, product)
 
 
+@pytest.mark.asyncio
+async def test_catalog_size_standard_is_not_a_physical_measurement():
+    from ai_service.capabilities.assistant.react.control_actions import (
+        submission_decision,
+    )
+
+    ctx = context()
+    ctx.task_message = "Mainboard ở shop có kích thước chuẩn nào?"
+    catalog = Catalog()
+    catalog.product.name = "Mainboard"
+    catalog.product.specifications = {"form_factor": "Mini-ITX", "socket": "AM5"}
+    service = PCBuildApplicationService()
+    call = ToolCall(call_id="search", name="search_catalog", arguments={"query": "Mainboard"})
+    result = await ToolDispatcher(catalog, service).execute(call, ctx)
+    row = ToolRecord(call=call, result=result, origin_run_id=ctx.run_id)
+
+    def submit(text, message=None):
+        decision = submission_decision(
+            {"results": [{"explanation": text, "refs": result.evidence_refs}]}, [row], ctx
+        )
+        return validate_final_answer(decision.action, [result], ctx, ANSWER, service, user_message=message)
+
+    assert submit("Form factor: Mini-ITX").status == "COMPLETED"
+    for claim in ("Form factor: ATX", "Socket AM5", "Mini-ITX, 900mm"):
+        with pytest.raises(AnswerValidationError):
+            submit(claim)
+    with pytest.raises(AnswerValidationError):
+        submit("Mini-ITX", "Mainboard ở shop kích thước bao nhiêu mm?")
+
+
 def test_stock_is_not_product_visibility_and_nvme_is_not_any_ssd():
     ctx = context()
     ctx.task_message = "SSD NVMe ở shop còn hàng không?"

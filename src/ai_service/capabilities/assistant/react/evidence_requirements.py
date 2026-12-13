@@ -115,9 +115,21 @@ def _attribute_support(
 ) -> bool:
     """A cited field must also support any explicit count attached to that field."""
     requested = _attributes(request)
-    if not requested <= _attributes(content):
-        return False
     prose = _fold(answer.explanation.text if answer.explanation else answer.text)
+    missing = requested - _attributes(content)
+    if missing:
+        # A size standard is a categorical fact, not a physical measurement.
+        # Do not infer the standard from the product name, or let an unrelated
+        # field (e.g. socket) stand in for it.
+        if missing != {"dimensions"} or not product:
+            return False
+        standard = product.specifications.get("form_factor")
+        if not isinstance(standard, str) or not standard.strip():
+            return False
+        if re.search(r"(?<![a-z])(?:mm|cm|inch(?:es)?)\b", request + " " + prose):
+            return False
+        if not re.search(rf"(?<!\w){re.escape(_fold(standard))}(?!\w)", prose):
+            return False
     for key in requested.intersection(_MEASURED_FIELDS):
         unit, fields = _MEASURED_FIELDS[key]
         claims = _measurements(prose, unit, key)
