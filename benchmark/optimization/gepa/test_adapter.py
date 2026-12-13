@@ -102,10 +102,41 @@ def test_schemas_and_production_category_resolution():
         assert check(TRAIN[-1], query="2TB", category=category)
     assert check(VALIDATION[1], query="webcam", max_price=1000000) is None
     assert check(VALIDATION[1], query="webcam", category="WEBCAM", max_price=1000000)
-    from .dataset import Example
     from ai_service.capabilities.assistant.react.contracts import ToolName
+
+    from .dataset import Example
     feedback = check(Example("Blender", ToolName.RESEARCH_WORKLOAD), workload="Blender", mode="REQUIREMENTS", max_sources=3)
     assert "max_sources" in feedback and "3" in feedback and "maximum of 2" in feedback
+
+
+def test_direct_answer_and_missing_tool_feedback():
+    evaluator = SelectionAdapter(Target(), Reflection(), Budget(12, 13, monotonic() + 60)).evaluator
+    direct = AdapterResponse(raw_text="A general concept.")
+    assert assess(evaluator, TRAIN[0], direct, set())[0] == 1
+    assert assess(evaluator, TRAIN[0], AdapterResponse(), set())[0] == 0
+    score, reason = assess(evaluator, TRAIN[3], direct, {"research_driver"})
+    assert score == 0 and "research_driver" in reason and "catalog" not in reason
+    tool = AdapterResponse(tool_calls=[ModelToolCall("x", "research_driver", {})])
+    assert assess(evaluator, TRAIN[0], tool, {"research_driver"})[0] == 0
+
+
+def test_three_duplicate_reflections_stop_without_child_requests():
+    adapter = SelectionAdapter(Target(), Reflection(), Budget(36, 44, monotonic() + 60))
+    adapter.seen.add(IMPROVED.casefold())
+    result = optimize(adapter)
+    assert adapter.consecutive_duplicates == 3
+    assert len(result.candidates) == 1
+    assert all(row["instruction"] == SEED for row in adapter.log)
+
+
+def test_cache_accounts_for_tools_input_and_model_config():
+    target = Target()
+    adapter = SelectionAdapter(target, Reflection(), Budget(12, 13, monotonic() + 60))
+    key = adapter.cache_key(SEED, ["first"], ["a"])
+    assert key != adapter.cache_key(SEED, ["other"], ["a"])
+    assert key != adapter.cache_key(SEED, ["first"], ["b"])
+    target.kwargs = {"temperature": 0.1}
+    assert key != adapter.cache_key(SEED, ["first"], ["a"])
 
 
 def test_wrong_source_and_extra_tools_fail_even_if_catalog_was_called():

@@ -157,6 +157,7 @@ def main():
         "qwen3:8b-16k",
         os.getenv("BENCHMARK_QWEN_BASE_URL", "http://127.0.0.1:11434/v1"),
         os.getenv("BENCHMARK_QWEN_API_KEY", ""),
+        timeout=180,
         temperature=0,
         top_p=0.95,
         max_tokens=2048,
