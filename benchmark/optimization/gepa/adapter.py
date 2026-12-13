@@ -1,4 +1,4 @@
-"""One fresh Qwen response per GEPA evaluation. No graph, tools or publication."""
+"""Score single Qwen decisions with request-scoped caching and no publication."""
 
 import asyncio
 import hashlib
@@ -118,32 +118,43 @@ class SelectionAdapter:
     log: list[dict] = field(default_factory=list)
     requests: list[dict] = field(default_factory=list)
     proposals: list[dict] = field(default_factory=list)
-    seen: set[str] = field(default_factory=lambda: {instruction_key(s) for s in (ORIGINAL, SEED)})
+    seen: set[str] = field(
+        default_factory=lambda: {instruction_key(s) for s in (ORIGINAL, SEED)}
+    )
     cache: dict[str, AdapterResponse] = field(default_factory=dict)
     consecutive_duplicates: int = 0
 
     def cache_key(self, instruction, messages, tools):
-        config = [getattr(self.target, k, None) for k in ("model_name", "base_url", "kwargs")]
+        config = [
+            getattr(self.target, k, None) for k in ("model_name", "base_url", "kwargs")
+        ]
         data = [instruction, messages, tools, config, EXPERIMENT_SEED]
         return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
     async def _generate(self, client, messages, tools=None):
         async with asyncio.timeout(self.budget.reserve(target=client is self.target)):
             response = await client.generate_turn(messages, tools=tools)
-        self.requests.append({
-            "role": "target" if client is self.target else "reflection",
-            "usage": response.usage,
-            "finish": response.finish_reason,
-        })
+        self.requests.append(
+            {
+                "role": "target" if client is self.target else "reflection",
+                "usage": response.usage,
+                "finish": response.finish_reason,
+            }
+        )
         if response.provider_error:
             raise RuntimeError(response.format_error or "Provider failed")
         return response
 
     def evaluate(
-        self, batch: list[Example], candidate: dict[str, str], capture_traces=False,
-        *, stability=False,
+        self,
+        batch: list[Example],
+        candidate: dict[str, str],
+        capture_traces=False,
+        *,
+        stability=False,
     ):
         outputs, scores, traces = [], [], []
+        before = self.budget.evaluated
         for example in batch:
             messages, tools = request(example.message, candidate[COMPONENT])
             offered = {t["function"]["name"] for t in tools}
@@ -170,6 +181,8 @@ class SelectionAdapter:
                 "input": example.message,
                 "offered": sorted(offered),
                 "chosen": names,
+                "arguments": [c.arguments for c in response.tool_calls],
+                "expected_arguments": example.expected_arguments,
                 "tool_selection": selection,
                 "tool_arguments": arguments,
                 "feedback": reason,
@@ -178,8 +191,9 @@ class SelectionAdapter:
             self.log.append(
                 dict(
                     **trace,
-                    stability=stability, cache_hit=cached, cache_key=key,
-                    arguments=[c.arguments for c in response.tool_calls],
+                    stability=stability,
+                    cache_hit=cached,
+                    cache_key=key,
                     score=score,
                     instruction=candidate[COMPONENT],
                     usage={} if cached else response.usage,
@@ -190,6 +204,7 @@ class SelectionAdapter:
             traces.append(trace)
             scores.append(score)
         return EvaluationBatch(
+            num_metric_calls=self.budget.evaluated - before,
             outputs=outputs,
             scores=scores,
             trajectories=traces if capture_traces else None,
@@ -201,7 +216,7 @@ class SelectionAdapter:
     def propose_new_texts(self, candidate, reflective_dataset, components_to_update):
         prompt = (
             "Rewrite only tool selection and argument guidance. Generalize from these synthetic training "
-            "observations. No product examples, case IDs or markdown. Return only the revised English "
+            "observations. No product examples, case IDs or markdown. Return only the revised English instruction. "
             "Change the instruction to correct observed mistakes. Preserve greetings and general concepts. "
             f"Use at most {MAX_INSTRUCTION_BYTES} UTF-8 bytes."
         )

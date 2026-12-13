@@ -1,5 +1,7 @@
 """Use M2 for tool choice and reject shotgun batches and non-exposed calls."""
 
+import re
+
 from pydantic import ValidationError
 
 from ai_service.application.ports.catalog import canonical_category
@@ -17,9 +19,53 @@ def category_codes(value: str) -> set[str]:
     """Mirror BackendProductCatalog._resolve_category_ids: code first, then name."""
     term = canonical_category(value).casefold()
     return {code for code in CATEGORIES if code.casefold() == term} or {
-        code for code, names in CATEGORIES.items()
+        code
+        for code, names in CATEGORIES.items()
         if any(term in name.casefold() for name in names)
     }
+
+
+def _tokens(value: str) -> list[str]:
+    # RX6600 and RX 6600 agree. Never concatenate separate number groups.
+    return re.findall(r"[^\W\d_]+|\d+", value.casefold())
+
+
+def _semantic_error(example: Example, values: dict) -> str | None:
+    expected = example.expected_arguments
+    if not expected:
+        return None
+    pairs = {"part_a", "part_b"}
+    fields = expected.keys()
+    if pairs <= fields:
+        # Physical compatibility is symmetric. Check both possible orderings.
+        fields = fields - pairs
+        a, b = values["part_a"], values["part_b"]
+        if not any(
+            _matches(first, expected["part_a"]) and _matches(second, expected["part_b"])
+            for first, second in ((a, b), (b, a))
+        ):
+            return f"Expected parts {expected['part_a']!r} and {expected['part_b']!r}, received {a!r} and {b!r}."
+    for name in sorted(fields):
+        if name not in values:
+            raise ValueError(f"Unknown evaluator field: {name}")
+        actual = values[name]
+        target = expected[name]
+        if _matches(actual, target):
+            continue
+        if target is None:
+            return f"Omit {name}: user did not specify it. Received {actual!r}."
+        canonical = target[0] if isinstance(target, tuple) else target
+        return f"Preserve {name}={canonical!r}. Received {actual!r}."
+    return None
+
+
+def _matches(actual, expected) -> bool:
+    if expected is None:
+        return actual is None
+    options = expected if isinstance(expected, tuple) else (expected,)
+    return isinstance(actual, str) and any(
+        _tokens(actual) == _tokens(option) for option in options
+    )
 
 
 def argument_error(example: Example, response: AdapterResponse) -> str | None:
@@ -37,6 +83,8 @@ def argument_error(example: Example, response: AdapterResponse) -> str | None:
                     detail = f"exceeds schema maximum of {e['ctx']['le']}"
                 issues.append(f"{call.name}.{field}={value}: {detail}")
             return " | ".join(issues)
+        if issue := _semantic_error(example, args.model_dump(mode="json")):
+            return issue
         if isinstance(args, SearchCatalogArgs):
             if args.category:
                 codes = category_codes(args.category)

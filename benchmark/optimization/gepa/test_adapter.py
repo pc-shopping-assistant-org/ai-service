@@ -1,15 +1,17 @@
 """The optimizer is real. Both model transports are offline doubles."""
 
+import json
 from time import monotonic
 
 import pytest
 
+from ai_service.capabilities.assistant.react.contracts import ToolName
 from benchmark.runner.adapters.base import AdapterResponse, ModelToolCall
 
 pytest.importorskip("gepa.core.adapter")
 
 from .adapter import COMPONENT, SEED, Budget, BudgetExceeded, SelectionAdapter, request
-from .dataset import TRAIN, VALIDATION
+from .dataset import TRAIN, VALIDATION, Example
 from .feedback import argument_error, assess
 from .optimize import optimize, preflight
 
@@ -82,18 +84,25 @@ def test_reject_duplicate_before_inference_and_allow_stability_repeat():
     adapter = SelectionAdapter(Target(), Reflection(), Budget(16, 17, monotonic() + 60))
     candidate = {COMPONENT: SEED}
     observations = {COMPONENT: [{"feedback": "wrong tool"}]}
-    assert adapter.propose_new_texts(candidate, observations, []) == {COMPONENT: IMPROVED}
+    assert adapter.propose_new_texts(candidate, observations, []) == {
+        COMPONENT: IMPROVED
+    }
     assert adapter.propose_new_texts(candidate, observations, []) == {}
-    adapter.evaluate([TRAIN[0]], candidate)
-    adapter.evaluate([TRAIN[0]], candidate, capture_traces=True)
+    assert adapter.evaluate([TRAIN[0]], candidate).num_metric_calls == 1
+    assert (
+        adapter.evaluate([TRAIN[0]], candidate, capture_traces=True).num_metric_calls
+        == 0
+    )
     assert adapter.budget.evaluated == 1
-    adapter.evaluate([TRAIN[0]], candidate, stability=True)
+    assert adapter.evaluate([TRAIN[0]], candidate, stability=True).num_metric_calls == 1
     assert adapter.budget.evaluated == 2
 
 
 def test_schemas_and_production_category_resolution():
     def check(example, **args):
-        response = AdapterResponse(tool_calls=[ModelToolCall("t", example.expected.value, args)])
+        response = AdapterResponse(
+            tool_calls=[ModelToolCall("t", example.expected.value, args)]
+        )
         return argument_error(example, response)
 
     for category in ("ssd", "Ổ cứng SSD"):
@@ -102,15 +111,19 @@ def test_schemas_and_production_category_resolution():
         assert check(TRAIN[-1], query="2TB", category=category)
     assert check(VALIDATION[1], query="webcam", max_price=1000000) is None
     assert check(VALIDATION[1], query="webcam", category="WEBCAM", max_price=1000000)
-    from ai_service.capabilities.assistant.react.contracts import ToolName
-
-    from .dataset import Example
-    feedback = check(Example("Blender", ToolName.RESEARCH_WORKLOAD), workload="Blender", mode="REQUIREMENTS", max_sources=3)
+    feedback = check(
+        Example("Blender", ToolName.RESEARCH_WORKLOAD),
+        workload="Blender",
+        mode="REQUIREMENTS",
+        max_sources=3,
+    )
     assert "max_sources" in feedback and "3" in feedback and "maximum of 2" in feedback
 
 
 def test_direct_answer_and_missing_tool_feedback():
-    evaluator = SelectionAdapter(Target(), Reflection(), Budget(12, 13, monotonic() + 60)).evaluator
+    evaluator = SelectionAdapter(
+        Target(), Reflection(), Budget(12, 13, monotonic() + 60)
+    ).evaluator
     direct = AdapterResponse(raw_text="A general concept.")
     assert assess(evaluator, TRAIN[0], direct, set())[0] == 1
     assert assess(evaluator, TRAIN[0], AdapterResponse(), set())[0] == 0
@@ -118,6 +131,85 @@ def test_direct_answer_and_missing_tool_feedback():
     assert score == 0 and "research_driver" in reason and "catalog" not in reason
     tool = AdapterResponse(tool_calls=[ModelToolCall("x", "research_driver", {})])
     assert assess(evaluator, TRAIN[0], tool, {"research_driver"})[0] == 0
+
+
+def test_semantic_failure_alone_triggers_gepa_reflection(monkeypatch):
+    from . import optimize as experiment
+
+    hardware = TRAIN[1]
+    observations = []
+
+    class HardwareTarget:
+        async def generate_turn(self, messages, tools):
+            assert "expected_arguments" not in json.dumps(messages)
+            if hardware.message not in messages[-1]["content"]:
+                return AdapterResponse(raw_text="Direct answer")
+            model = (
+                "Ryzen 7600" if IMPROVED in messages[0]["content"] else "Ryzen 7 600"
+            )
+            return AdapterResponse(
+                tool_calls=[
+                    ModelToolCall(
+                        "research",
+                        "research_hardware",
+                        {"model": model, "focus": "OFFICIAL_SPECS"},
+                    )
+                ]
+            )
+
+    class Recorder(Reflection):
+        async def generate_turn(self, messages, tools):
+            observations.extend(json.loads(messages[-1]["content"])["observations"])
+            return await super().generate_turn(messages, tools)
+
+    monkeypatch.setattr(experiment, "TRAIN", TRAIN[:2])
+    monkeypatch.setattr(experiment, "VALIDATION", VALIDATION[:1])
+    adapter = SelectionAdapter(
+        HardwareTarget(), Recorder(), Budget(6, 7, monotonic() + 15)
+    )
+    experiment.optimize(adapter)
+    assert len(observations) == 2
+    row = next(o for o in observations if o["input"] == hardware.message)
+    assert row["tool_selection"] == 1 and row["tool_arguments"] == 0
+    assert row["arguments"][0]["model"] == "Ryzen 7 600"
+    assert "Ryzen 7600" in row["expected_arguments"]["model"]
+    assert "Ryzen 7600" in row["feedback"] and "Ryzen 7 600" in row["feedback"]
+    assert [t["score"] for t in adapter.log if t["input"] == hardware.message] == [
+        0.5,
+        1.0,
+    ]
+
+
+def test_research_labels_validate_subject_focus_and_unrequested_constraints():
+    def check(example, **params):
+        return argument_error(
+            example,
+            AdapterResponse(
+                tool_calls=[ModelToolCall("1", example.expected.value, params)]
+            ),
+        )
+
+    assert check(TRAIN[1], model="AMD Ryzen 5 7600", focus="OFFICIAL_SPECS") is None
+    assert check(TRAIN[1], model="Ryzen 7600X", focus="OFFICIAL_SPECS")
+    assert check(TRAIN[1], model="Ryzen 7600", focus="GENERAL")
+    assert check(TRAIN[3], component_name="RX6600") is None
+    assert check(TRAIN[3], component_name="RX 6600", operating_system="Windows 10")
+    assert check(TRAIN[3], component_name="RX 6600 XT")
+    pair = Example(
+        "fit",
+        ToolName.RESEARCH_COMPATIBILITY,
+        expected_arguments={"part_a": "Ryzen 7600", "part_b": "B650"},
+    )
+    assert check(pair, part_a="B650", part_b="Ryzen 7600") is None
+    assert check(pair, part_a="B650", part_b="Ryzen 7700")
+    workload = Example(
+        "requirements",
+        ToolName.RESEARCH_WORKLOAD,
+        expected_arguments={"workload": "Blender", "mode": "REQUIREMENTS"},
+    )
+    assert check(workload, workload="Blender", mode="REQUIREMENTS") is None
+    assert check(workload, workload="Valorant", mode="REQUIREMENTS")
+    assert check(workload, workload="Blender", mode="BENCHMARK", hardware=["RTX 3070"])
 
 
 def test_three_duplicate_reflections_stop_without_child_requests():
