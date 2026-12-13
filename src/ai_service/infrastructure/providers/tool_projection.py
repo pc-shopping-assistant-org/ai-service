@@ -11,6 +11,7 @@ from ai_service.capabilities.assistant.react.contracts import (
     ReadWebPageResult,
     ResearchResult,
     ResearchSection,
+    ToolCall,
     ToolResult,
 )
 
@@ -175,7 +176,7 @@ def project_build_result(build: BuildResult) -> dict[str, Any]:
     return projected
 
 
-def observation_json(result: ToolResult, byte_limit: int) -> str:
+def observation_json(result: ToolResult, byte_limit: int, *, call: ToolCall | None = None) -> str:
     if isinstance(result.result, ResearchResult):
         return _research_payload(result, result.result, byte_limit)
     if isinstance(result.result, BuildResult):
@@ -206,11 +207,28 @@ def observation_json(result: ToolResult, byte_limit: int) -> str:
         if result.result is not None:
             payload["result"] = result.model_dump(mode="json")["result"]
 
+    empty_search = isinstance(result.result, CatalogResult) and not result.result.products
+    if empty_search:
+        payload["result"].update(
+            outcome="NO_RESULTS",
+            returned_count=0,
+            guidance="No matches for this lookup only. Reconsider the search while preserving user requirements.",
+        )
+        if call and call.call_id == result.tool_call_id and call.name == result.tool:
+            payload["result"]["submitted_arguments"] = call.arguments
+
     def encoded() -> str:
         return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
     if len(encoded().encode()) <= byte_limit:
         return encoded()
+    if empty_search:
+        # Never truncate the query into a different search. The original tool
+        # call remains available alongside the observation.
+        for field in ("submitted_arguments", "guidance"):
+            payload["result"].pop(field, None)
+            if len(encoded().encode()) <= byte_limit:
+                return encoded()
     # Keep whole structured entries/values. Never slice a JSON document or number.
     payload["projection"] = {"truncated": True}
 

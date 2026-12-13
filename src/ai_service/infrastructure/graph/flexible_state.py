@@ -159,6 +159,11 @@ class FlexibleRuntime:
         self.clarifier = clarifier
         self.unit_clarifier = unit_clarifier
         self.action_policy = action_policy
+        # Bind the guard to the original request, never to model output, tool
+        # history or a mutable working requirement. Recovery rebuilds it from
+        # the same application-owned publication input.
+        self._read_only_request = is_read_request(publication.request_message) if publication else None
+        self._requested_build = requests_build(publication.request_message) if publication else None
 
         self._cached_catalog: list[CatalogRowV1] | None = (
             list(trusted.catalog) if trusted.catalog_ready else None
@@ -274,8 +279,9 @@ class FlexibleRuntime:
 
     def current(self, state: FlexibleState) -> ToolContext:
         value = self.base_context(state)
-        value.read_only_turn |= state.get("side_read", False) or is_read_request(
-            state.get("message", "")
+        value.read_only_turn |= state.get("side_read", False) or (
+            self._read_only_request if self._read_only_request is not None
+            else is_read_request(state.get("message", ""))
         )
         value.requirements = CanonicalRequirementState.model_validate(
             state.get("working_requirements", self.trusted.requirements.model_dump())
@@ -324,13 +330,13 @@ class FlexibleRuntime:
     def has_build_request(self, state: FlexibleState, context: ToolContext) -> bool:
         if context.read_only_turn:
             return False
-        if requests_build(state["message"]):
-            return True
         # Fixed tasks come from the application or an accepted continuation.
         # registered_tasks() may derive BUILD from a tool result or a model action.
         fixed_build = any(task.kind == "BUILD" for task in self.tasks)
         if self.publication is None:
-            return fixed_build
+            return fixed_build or requests_build(state["message"])
+        if self._requested_build:
+            return True
         continued = any(
             (self.publication.confirmation, self.publication.reference_reply,
              self.publication.unit_reply, self.publication.task_reply)
@@ -539,7 +545,7 @@ class FlexibleRuntime:
             "side_read": bool(
                 self.publication
                 and self.publication.dialogue_continuation
-                and is_read_request(state["message"])
+                and self._read_only_request
             ),
             "answer": {},
             "response": None,

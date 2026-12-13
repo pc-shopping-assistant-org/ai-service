@@ -109,7 +109,7 @@ def matches_lookup(
     if wanted and not wanted.intersection(actual):
         return False
     if product:
-        return len(types) > 1 or _matches_requested_model(message, product.name)
+        return len(types) > 1 or _matches_requested_model(message, product.name, candidate=True)
     if actual - wanted:
         return False
     words = set(re.findall(r"\w+", text.casefold()))

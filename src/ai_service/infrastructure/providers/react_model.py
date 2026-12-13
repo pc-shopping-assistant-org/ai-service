@@ -316,7 +316,7 @@ def _build_react_request_internal(
         submission_mode != SubmissionMode.NATIVE and context is not None
         and len(context.completion_requirements) <= 1
     )
-    for name in allowed_controls(records, context, repair):
+    for name in allowed_controls(records, context, repair, message):
         schema = model_tool_schema(control_input(name, records))
         schema.get("properties", {}).pop("kind", None)
         if "required" in schema:
@@ -444,7 +444,7 @@ def _build_react_request_internal(
                 if record.model_step is not None
                 else index - len(records),
                 record.call,
-                observation_json(record.result, limits.max_tool_context_bytes),
+                observation_json(record.result, limits.max_tool_context_bytes, call=record.call),
             )
         )
     pairs.extend(
@@ -594,7 +594,7 @@ def parse_flexible_response(
         calls = _response_calls(response, provider_name)
         if calls:
             if len(calls) == 1 and calls[0].name in allowed_controls(
-                records, context, repair
+                records, context, repair, message
             ):
                 decision = normalize_control(calls[0], records, message, context)
             elif not any(call.name in CONTROL_SCHEMAS for call in calls):

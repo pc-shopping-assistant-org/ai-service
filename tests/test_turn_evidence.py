@@ -264,6 +264,94 @@ def test_driver_and_compatibility_are_distinct_obligations():
         )
 
 
+def test_catalog_candidates_are_independent_but_comparisons_require_every_target():
+    from ai_service.capabilities.assistant.react.contracts import ComparisonResult
+    from ai_service.capabilities.assistant.react.evidence_requirements import (
+        require_evidence,
+    )
+    from ai_service.capabilities.assistant.react.submissions import matches_lookup
+    from ai_service.capabilities.assistant.react.tools import validate_answer
+
+    ctx = context()
+    message = "Shop có RTX 4060 hoặc RTX 4070 không?"
+    products = [
+        Catalog().product.model_copy(update={
+            "product_id": uuid4(), "name": name, "evidence_ref": f"product:{index}"
+        })
+        for index, name in enumerate(["RTX 4060", "RTX 4070", "RTX 4070 Ti"])
+    ]
+    assert [matches_lookup(message, None, p) for p in products] == [True, True, False]
+    refs = [p.evidence_ref for p in products[:2]]
+    result = ToolResult(
+        tool="compare_products", tool_call_id="comparison", status="COMPLETED",
+        input_hash="a" * 64, constraints_revision=0, evidence_refs=refs,
+        result=ComparisonResult(products=products[:2]),
+    )
+    answer = AnswerCandidate(text="Kết quả", evidence_refs=refs)
+    require_evidence(message, ctx, [result], [answer])
+    answer.evidence_refs = refs[:1]
+    require_evidence(message, ctx, [result], [answer])
+    task = CompletionRequirement(kind="COMPARE", product_ids=[p.product_id for p in products[:2]])
+    with pytest.raises(AnswerValidationError, match="Comparison completion"):
+        validate_answer(answer, [result], ctx, [task])
+
+
+@pytest.mark.asyncio
+async def test_driver_clarification_revalidated_as_server_question():
+    from ai_service.capabilities.assistant.react.control_actions import (
+        normalize_control,
+    )
+
+    ctx = context()
+    message = "Tìm driver mới nhất cho RX 6600"
+    binding = FlexiblePublicationInput(
+        accepted=base_snapshot(ctx), task_message_id=uuid4(), task_message=message, request_message=message
+    )
+    call = ToolCall(call_id="ask", name="ask_clarification", arguments={"field": "operating_system"})
+
+    class Model:
+        async def decide(self, message, transcript, allowed, repair, context):
+            assert call.name in context.offered_controls
+            return normalize_control(call, transcript, message, context)
+
+    service = PCBuildApplicationService()
+    graph = build_flexible_graph(
+        Model(), ToolDispatcher(Catalog(), service), ctx, [], Budget(),
+        conversation_revision=0, publication=binding,
+    )
+    result = await graph.ainvoke({"message": message})
+    assert result["repairs"] == 0
+    assert not result["ledger"]
+    assert "hệ điều hành" in result["response"]["text"]
+    question = RespondAction(text="Bạn đang dùng Windows 10 hay Windows 11?")
+    assert validate_response(question, ctx, [], [], user_message=message).text == result["response"]["text"]
+    with pytest.raises(ValueError):
+        normalize_control(call, [], message + " trên Windows 11", ctx)
+    result["decision"]["action"]["text"] = result["response"]["text"] = "Driver 999 đã phát hành."
+    with pytest.raises(ValueError):
+        binding.prepare(result, ctx, [], service, 0)
+
+
+@pytest.mark.parametrize(("name", "field", "amount", "unit"), [
+    ("VRAM", "vram_gb", 8, "GB"), ("TDP", "tdp_watts", 65, "W"),
+])
+def test_measured_claims_prefer_structured_specs(name, field, amount, unit):
+    from ai_service.capabilities.assistant.react.evidence_requirements import (
+        _attribute_support,
+    )
+
+    product = Catalog().product
+    product.specifications = {field: amount}
+    claim = AnswerCandidate(text=f"{name} 999{unit}")
+    request = name.casefold()
+    assert not _attribute_support(request, f"{request} {amount}{unit}", claim)
+    assert not _attribute_support(request, f"{request} {amount} other 999{unit}", claim, product)
+    claim.text = f"{name} {amount}{unit}"
+    assert _attribute_support(request, f"{request} {amount}", claim, product)
+    claim.text += f", another component: 999{unit}"
+    assert _attribute_support(request, f"{request} {amount}", claim, product)
+
+
 def test_stock_is_not_product_visibility_and_nvme_is_not_any_ssd():
     ctx = context()
     ctx.task_message = "SSD NVMe ở shop còn hàng không?"

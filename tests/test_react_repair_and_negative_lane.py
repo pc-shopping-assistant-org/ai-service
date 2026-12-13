@@ -1,5 +1,6 @@
 """Regression tests for empty-result negative lane, repair feedback, web quotes, and FrozenProductCatalog."""
 
+import json
 from pathlib import Path
 from uuid import UUID
 
@@ -14,6 +15,8 @@ from test_react_research_tools import (
 from test_react_tools import Catalog, context
 from test_react_web_flow import MockSearchClient, MockWebPageReader
 
+from ai_service.application.errors import BackendUnavailableError
+from ai_service.capabilities.assistant.react.action_policy import catalog_feedback
 from ai_service.capabilities.assistant.react.actions import (
     ActionKind,
     FlexibleDecision,
@@ -22,11 +25,16 @@ from ai_service.capabilities.assistant.react.actions import (
 from ai_service.capabilities.assistant.react.contracts import (
     AnswerCandidate,
     CompletionRequirement,
+    ReactLimits,
     ToolCall,
     ToolError,
+    ToolName,
     ToolRecord,
     ToolResult,
     WebExcerpt,
+)
+from ai_service.capabilities.assistant.react.evidence_requirements import (
+    require_evidence,
 )
 from ai_service.capabilities.assistant.react.outcomes import (
     AnswerValidationError,
@@ -46,12 +54,88 @@ from ai_service.capabilities.pc_builder.application.service import (
     PCBuildApplicationService,
 )
 from ai_service.infrastructure.graph.flexible import build_flexible_graph
+from ai_service.infrastructure.providers.react_model import build_react_request
 
 
 class EmptyCatalog(Catalog):
     async def search(self, query: str, limit: int, **kwargs):
         self.calls += 1
         return []
+
+
+@pytest.mark.asyncio
+async def test_catalog_observations_and_repair_use_the_same_immutable_ledger():
+    class Offline(Catalog):
+        async def search(self, query, limit):
+            raise BackendUnavailableError()
+
+    ctx = context()
+    message = "Tìm GPU tại shop"
+    records = []
+    assert "No catalog lookup" in catalog_feedback(message, records, [])
+    for key, catalog, arguments in [
+        ("a", EmptyCatalog(), {"query": "GPU", "brand": "A"}),
+        ("b", EmptyCatalog(), {"query": "GPU", "brand": "B"}),
+        ("c", Offline(), {"query": "GPU"}),
+        ("d", Catalog(), {"query": "Canonical GPU"}),
+    ]:
+        call = ToolCall(call_id=key, name="search_catalog", arguments=arguments)
+        result = await ToolDispatcher(catalog, PCBuildApplicationService()).execute(call, ctx)
+        records.append(ToolRecord(call=call, result=result, origin_run_id=ctx.run_id, model_step=1))
+
+    original = [r.model_dump_json() for r in records]
+    messages, _ = build_react_request(message, records, (ToolName.SEARCH_CATALOG,), None, ctx)
+    outputs = {m.tool_call_id: json.loads(m.content) for m in messages if m.type == "tool"}
+    for record in records[:2]:
+        output = outputs[record.call.call_id]
+        assert output["status"] == "COMPLETED"
+        lookup = output["result"]
+        assert lookup["outcome"] == "NO_RESULTS" and lookup["returned_count"] == 0
+        assert lookup["submitted_arguments"] == record.call.arguments
+        assert lookup["guidance"] and lookup["products"] == []
+    assert outputs["c"]["status"] == "FAILED"
+    assert outputs["c"]["error"] == "CATALOG_UNAVAILABLE" and "result" not in outputs["c"]
+    found = outputs["d"]["result"]
+    assert "guidance" not in found
+    assert found["products"][0]["evidence_ref"] == result.evidence_refs[0]
+    assert "empty searches=2" in catalog_feedback(message, records[:2], [])
+    assert "CATALOG_UNAVAILABLE" in catalog_feedback(message, records[2:3], [])
+    hint = catalog_feedback(message, records, [])
+    assert "failed=1" in hint and "No catalog refs selected" in hint
+    assert catalog_feedback(message, records, result.evidence_refs) is None
+    answer = AnswerCandidate(text="GPU", evidence_refs=result.evidence_refs)
+    with pytest.raises(AnswerValidationError, match="Selected refs do not verify"):
+        require_evidence("GPU tại shop có bao nhiêu VRAM?", ctx, [result], [answer])
+    assert original == [r.model_dump_json() for r in records]
+
+
+@pytest.mark.asyncio
+async def test_distinct_empty_searches_remain_available_until_model_limit():
+    seen = []
+
+    class Model:
+        async def decide(self, message, transcript, allowed, repair, ctx):
+            assert ToolName.SEARCH_CATALOG in allowed
+            seen.append(repair)
+            return FlexibleDecision(action={
+                "kind": "CALL_TOOL",
+                "call": {
+                    "call_id": f"lookup-{len(seen)}",
+                    "name": "search_catalog",
+                    "arguments": {"query": "second" if len(seen) == 2 else "first"},
+                },
+            })
+
+    graph = build_flexible_graph(
+        Model(), ToolDispatcher(EmptyCatalog(), PCBuildApplicationService()),
+        context(), [CompletionRequirement(kind="ANSWER")], Budget(),
+        conversation_revision=0, limits=ReactLimits(max_model_calls=4, max_repairs=0),
+    )
+    with pytest.raises(ValueError, match="REACT_MODEL_LIMIT"):
+        await graph.ainvoke({"message": "Tìm GPU tại shop"})
+    assert seen[:3] == [None] * 3
+    assert seen[3].code == "TASK_INCOMPLETE"
+    assert "Repeated catalog search" in seen[3].missing_fields[0]
 
 
 @pytest.mark.asyncio

@@ -64,7 +64,10 @@ from ai_service.capabilities.assistant.react.control_actions import (
     allowed_controls,
 )
 from ai_service.capabilities.assistant.react.dialogue import validate_response
-from ai_service.capabilities.assistant.react.evidence_requirements import non_claim
+from ai_service.capabilities.assistant.react.evidence_requirements import (
+    evidence_needs,
+    non_claim,
+)
 from ai_service.capabilities.assistant.react.outcomes import (
     AnswerValidationError,
     InvalidTaskAnswer,
@@ -607,7 +610,7 @@ def build_loop_nodes(
         eligible = ActionOffer(
             step=count + 1,
             tools=exposed,
-            controls=allowed_controls(transcript, ctx, feedback),
+            controls=allowed_controls(transcript, ctx, feedback, state["message"]),
         )
         relevant = relevant_offer(eligible, intents)
         if (policy.mode == RoutingMode.LLM and eligible.tools and not relevant.tools
@@ -736,6 +739,7 @@ def build_loop_nodes(
                 RepairFeedback.model_validate(state["repair_feedback"])
                 if state.get("repair_feedback")
                 else None,
+                message=state["message"],
             )
             if control_name not in controls or (
                 offer and control_name not in offer.controls
@@ -896,13 +900,17 @@ def build_loop_nodes(
             if hint:
                 if (
                     isinstance(action, RespondAction)
-                    and turn_intents(state["message"], ctx, transcript) == {RequestIntent.SEARCH}
+                    and {n.tool for n in evidence_needs(state["message"], ctx)} == {ToolName.SEARCH_CATALOG}
+                    and not any(t.kind != "ANSWER" for t in ctx.completion_requirements)
+                    and (
+                        not state.get("turn_route")
+                        or TurnRoute.model_validate(state["turn_route"]).relevant() == {RequestIntent.SEARCH}
+                    )
                     and (choices := catalog_choices(transcript, ctx, state["message"]))
                 ):
                     return repair_or_fallback(
                         state, "MISSING_EVIDENCE",
-                        ["Select relevant catalog evidence in submit_result. Report missing specs honestly."
-                         if choices[0].ref else "submit_result.calls"],
+                        [hint if choices[0].ref else "submit_result.calls"],
                         next_actions=[ActionKind.FINAL_ANSWER],
                     )
                 return repair_or_fallback(

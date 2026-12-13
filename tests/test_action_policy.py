@@ -174,6 +174,41 @@ async def test_shop_question_needs_selected_catalog_evidence():
     assert catalog_feedback("Thông số GPU theo hãng?", [], ["web:page"]) is None
 
 
+def test_empty_search_projection_is_scoped_and_not_a_false_absence_claim():
+    import json
+
+    from ai_service.capabilities.assistant.react.action_policy import catalog_feedback
+    from ai_service.capabilities.assistant.react.contracts import (
+        CatalogResult,
+        ToolCall,
+        ToolRecord,
+        ToolResult,
+    )
+    from ai_service.infrastructure.providers.tool_projection import observation_json
+
+    call = ToolCall(
+        call_id="read", name="search_catalog",
+        arguments={"query": "Ultra", "category": "GPU", "in_stock_only": True},
+    )
+    result = ToolResult(
+        tool=call.name, tool_call_id=call.call_id, input_hash="f" * 64,
+        constraints_revision=0, status="COMPLETED", result=CatalogResult(products=[]),
+    )
+    original = result.model_dump()
+    observation = json.loads(observation_json(result, 4096, call=call))["result"]
+    assert observation["submitted_arguments"] == call.arguments
+    assert observation["outcome"] == "NO_RESULTS"
+    assert observation["returned_count"] == 0
+    assert observation["guidance"]
+    assert "empty searches=1" in catalog_feedback(
+        "Shop có GPU nào?", [ToolRecord(call=call, result=result)], []
+    )
+    assert result.model_dump() == original
+    call.arguments["semantic_query"] = "a" * 800
+    small = json.loads(observation_json(result, 512, call=call))["result"]
+    assert small["products"] == [] and "submitted_arguments" not in small
+
+
 def test_saved_build_and_history_provide_references_without_locking_the_turn():
     from ai_service.capabilities.assistant.react.action_policy import (
         RequestIntent,

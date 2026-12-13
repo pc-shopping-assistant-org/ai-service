@@ -23,6 +23,7 @@ from .contracts import (
     ToolContext,
     ToolName,
     ToolRecord,
+    ToolResult,
 )
 from .control_actions import ControlName
 
@@ -280,6 +281,32 @@ def requires_catalog(message: str) -> bool:
     return any(_shop_lookup(clause) for clause in request_clauses(message))
 
 
+def catalog_repair_hint(results: list[ToolResult], refs: list[str]) -> str:
+    """Summarize current lookups without treating retrieval as verification."""
+    reads = [r for r in results if r.tool in _CATALOG_READS]
+    if not reads:
+        return "No catalog lookup yet. Shop claims require catalog evidence."
+
+    completed = [r for r in reads if r.status == "COMPLETED"]
+    empty = sum(isinstance(r.result, CatalogResult) and not r.result.products for r in completed)
+    errors = sorted({r.error.value for r in reads if r.error})
+    available = {ref for r in completed for ref in r.evidence_refs}
+    summary = (
+        f"Catalog: completed={len(completed)}, empty searches={empty}, "
+        f"failed={sum(r.status == 'FAILED' for r in reads)}, "
+        f"rejected={sum(r.status == 'REJECTED' for r in reads)}."
+    )
+    if errors:
+        summary += " " + ", ".join(errors) + "."
+    if available:
+        if available.isdisjoint(refs):
+            return summary + " No catalog refs selected. Cite only relevant products or report insufficient evidence."
+        return summary + " Selected refs do not verify the requested product or details. Check returned data or report the gap."
+    if empty:
+        return summary + " No product evidence. If unresolved, cite the relevant empty lookup in submit_result.calls."
+    return summary + " No verified product. Report the lookup problem without inferring availability."
+
+
 def catalog_feedback(
     message: str, records: list[ToolRecord], refs: list[str],
     negative_calls: tuple[str, ...] = (),
@@ -308,7 +335,7 @@ def catalog_feedback(
                 for p in products
             ):
                 return None
-    return "Use search_catalog or get_product_details and cite the shop product. Web sources cannot establish shop price or stock."
+    return catalog_repair_hint([row.result for row in records if row.result], refs)
 
 
 def requests_build_from_saved_requirements(message: str) -> bool:

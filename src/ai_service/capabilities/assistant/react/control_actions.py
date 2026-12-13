@@ -19,8 +19,8 @@ from ai_service.capabilities.pc_builder.schemas import UseCaseProfile
 
 from .actions import (
     ActionKind,
-    AskClarificationAction,
     FlexibleDecision,
+    LookupField,
     ProposeRequirementsAction,
     RepairFeedback,
     RespondAction,
@@ -53,7 +53,9 @@ class ControlName(StrEnum):
 
 
 class ClarificationRequestInput(Contract):
-    """Ask the application to determine which build requirements need input."""
+    """Request a missing field. The application renders the question."""
+
+    field: LookupField
 
 
 CONTROL_SCHEMAS: dict[ControlName, type[Contract]] = {
@@ -63,7 +65,7 @@ CONTROL_SCHEMAS: dict[ControlName, type[Contract]] = {
 }
 CONTROL_ACTIONS = {
     ControlName.PROPOSE_REQUIREMENTS: ActionKind.PROPOSE_REQUIREMENTS,
-    ControlName.ASK_CLARIFICATION: ActionKind.ASK_CLARIFICATION,
+    ControlName.ASK_CLARIFICATION: ActionKind.RESPOND,
     ControlName.SUBMIT_RESULT: ActionKind.FINAL_ANSWER,
 }
 
@@ -105,9 +107,7 @@ CONTROL_DESCRIPTIONS = {
         "source_text is only your own suggestion (requires consent)."
     ),
     ControlName.ASK_CLARIFICATION: (
-        "Request a server-rendered clarification for the current PC build. "
-        "Admit any new requirements from the latest message using propose_requirements first. "
-        "Use plain text for ordinary clarifying questions about other topics."
+        "Ask for missing OS and version if needed for driver lookup. Never guess the OS."
     ),
     ControlName.SUBMIT_RESULT: (
         "Submit final verified answers with supporting evidence citations (refs/build_ref/calls) "
@@ -125,8 +125,13 @@ def allowed_controls(
     records: list[ToolRecord],
     context: ToolContext | None,
     repair: RepairFeedback | None,
+    message: str = "",
 ) -> tuple[ControlName, ...]:
+    from .dialogue import lookup_clarification
+
     controls = []
+    if context and not records and lookup_clarification(message or context.task_message or "", context):
+        controls.append(ControlName.ASK_CLARIFICATION)
     if (context is None or not context.read_only_turn) and (
         context is None or context.pending is None or context.pending.proposal is None
     ):
@@ -253,7 +258,12 @@ def normalize_control(
         )
         return FlexibleDecision(action=action, control_call=call)
     if name == ControlName.ASK_CLARIFICATION:
-        question = AskClarificationAction.model_validate(call.arguments)
+        from .dialogue import lookup_clarification
+
+        request = ClarificationRequestInput.model_validate(call.arguments)
+        question = lookup_clarification(message, context) if context and not records else None
+        if not question or question.clarification_fields != [request.field]:
+            raise ValueError("No such missing lookup field")
         return FlexibleDecision(action=question, control_call=call)
     return submission_decision(call.arguments, records, context, call)
 

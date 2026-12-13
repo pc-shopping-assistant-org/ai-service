@@ -92,6 +92,10 @@ class RespondAction(AnswerCandidate):
     kind: Literal["RESPOND"] = "RESPOND"
 
 
+class LookupField(StrEnum):
+    OPERATING_SYSTEM = "operating_system"
+
+
 type FinalOutcome = Literal[
     "ANSWERED",
     "BUILT",

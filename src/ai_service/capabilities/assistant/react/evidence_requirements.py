@@ -2,8 +2,13 @@
 
 import re
 from dataclasses import dataclass
+from decimal import Decimal
 
 from ai_service.application.ports.web_search import WebFactStatus, WebPageReadStatus
+from ai_service.capabilities.assistant.requirements.units import (
+    MEASUREMENT,
+    UNIT_ALIASES,
+)
 from ai_service.capabilities.assistant.stateful_contracts import Contract
 from ai_service.capabilities.web_search.research_contracts import (
     ResearchCompatibilityArgs,
@@ -23,6 +28,7 @@ from .action_policy import (
     _SOFTWARE,
     _independent_software_request,
     _shop_lookup,
+    catalog_repair_hint,
     official_request,
     request_clauses,
 )
@@ -32,6 +38,7 @@ from .contracts import (
     ComparisonResult,
     CompatibilityCheckResult,
     DetailsResult,
+    ProductEvidence,
     ResearchResult,
     SearchCatalogArgs,
     ToolContext,
@@ -77,12 +84,54 @@ def _attributes(text: str) -> set[str]:
     return {key for key, pattern in _ATTRIBUTES.items() if re.search(pattern, text)}
 
 
-def _attribute_support(request: str, content: str, answer: AnswerCandidate) -> bool:
+def _measurements(text: str, unit: str, field: str) -> set[Decimal]:
+    """Do not attribute unrelated quantities of the same unit to this field."""
+    matches = [
+        match for match in MEASUREMENT.finditer(text.casefold())
+        if UNIT_ALIASES[match[2].casefold()][0] == unit
+        and match[1].count(".") + match[1].count(",") <= 1
+    ]
+    if len(matches) > 1:
+        labels = list(re.finditer(_ATTRIBUTES[field], text))
+        matches = [
+            m for m in matches if any(
+                (label.end() <= m.start() and not text[label.end():m.start()].strip(" :|="))
+                or (m.end() <= label.start() and not text[m.end():label.start()].strip(" :|="))
+                for label in labels
+            )
+        ]
+    return {Decimal(m[1].replace(",", ".")) for m in matches}
+
+
+_MEASURED_FIELDS = {
+    "tdp": ("W", ("tdp_watts", "tdp_w")),
+    "vram": ("GB", ("vram_gb",)),
+}
+
+
+def _attribute_support(
+    request: str, content: str, answer: AnswerCandidate,
+    product: ProductEvidence | None = None,
+) -> bool:
     """A cited field must also support any explicit count attached to that field."""
     requested = _attributes(request)
     if not requested <= _attributes(content):
         return False
     prose = _fold(answer.explanation.text if answer.explanation else answer.text)
+    for key in requested.intersection(_MEASURED_FIELDS):
+        unit, fields = _MEASURED_FIELDS[key]
+        claims = _measurements(prose, unit, key)
+        if not claims:
+            continue
+        # Prefer the catalog field over other numbers in the title or description.
+        values = {
+            Decimal(str(v)) for field in fields
+            if product and type(v := product.specifications.get(field)) in (int, float)
+        }
+        if not values:
+            values = _measurements(content, unit, key)
+        if not claims <= values:
+            return False
     for key in requested.intersection({"threads", "cores"}):
         counts = re.findall(rf"\b(\d+)\s*{_ATTRIBUTES[key]}", prose)
         for count in counts:
@@ -200,7 +249,7 @@ class EvidenceNeed:
     subject: str
 
 
-def _needs(message: str, context: ToolContext) -> list[EvidenceNeed]:
+def evidence_needs(message: str, context: ToolContext) -> list[EvidenceNeed]:
     needs = []
     for clause in request_clauses(message):
         subject = _subject(clause, context)
@@ -217,6 +266,15 @@ def _needs(message: str, context: ToolContext) -> list[EvidenceNeed]:
         if official_request(clause) and not driver and not fit:
             needs.append(EvidenceNeed(ToolName.RESEARCH_HARDWARE, clause, subject))
     return needs
+
+
+def asks_for_os(text: str) -> bool:
+    """Legacy plain responses can request the field, never publish proposed OS values."""
+    folded = _fold(text)
+    return bool(
+        text.rstrip().endswith("?") and len(request_clauses(text)) == 1
+        and _OS.search(folded) and non_claim(_OS.sub("os", folded) + "?")
+    )
 
 
 def non_claim(text: str) -> bool:
@@ -246,7 +304,8 @@ def non_claim(text: str) -> bool:
 
 
 def _catalog(
-    need: EvidenceNeed, item: ToolResult, refs: set[str], context: ToolContext
+    need: EvidenceNeed, item: ToolResult, refs: set[str], context: ToolContext,
+    answer: AnswerCandidate,
 ) -> bool:
     payload = item.result
     if isinstance(payload, DetailsResult):
@@ -275,9 +334,12 @@ def _catalog(
             for k, v in product.specifications.items()
             if v not in (None, "", [], {})
         )
-        if _models(need.subject) <= _models(_fold(product.name)) and _attributes(
-            need.clause
-        ) <= _attributes(_fold(product.name + " " + specs)):
+        # Match a candidate to a target. Explicit task coverage (including every
+        # product and ref in a comparison) is enforced separately by validate_answer.
+        requested = _models(need.subject)
+        if requested and requested.isdisjoint(_models(_fold(product.name))):
+            continue
+        if _attribute_support(need.clause, _fold(product.name + " " + specs), answer, product):
             return True
     return False
 
@@ -293,7 +355,7 @@ def _supports(
     ):
         return False
     if need.tool == ToolName.SEARCH_CATALOG:
-        return _catalog(need, item, refs, context)
+        return _catalog(need, item, refs, context, answer)
     payload = item.result
     models = _models(need.subject)
     if isinstance(payload, CompatibilityCheckResult):
@@ -360,13 +422,17 @@ def require_evidence(
 ) -> None:
     from .outcomes import AnswerValidationError
 
-    for need in _needs(message, context):
+    for need in evidence_needs(message, context):
         if not any(
             _supports(need, item, answer, context)
             for item in ledger
             for answer in answers
         ):
             hint = f"{need.tool.value}: cite matching current evidence for {need.clause[:120]} or report insufficient evidence."
+            if need.tool == ToolName.SEARCH_CATALOG:
+                current = [r for r in ledger if r.constraints_revision == context.requirements.revision]
+                refs = [ref for answer in answers for ref in answer.evidence_refs]
+                hint = f"{need.tool.value}: {catalog_repair_hint(current, refs)}"
             raise AnswerValidationError(
                 hint, repair_code="MISSING_EVIDENCE", missing_fields=[hint]
             )

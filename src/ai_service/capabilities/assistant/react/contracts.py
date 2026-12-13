@@ -106,27 +106,27 @@ class ToolName(StrEnum):
 
 
 class SearchCatalogArgs(Contract):
-    """Find store products. Search by identity, then read requested specs from results or details."""
+    """Find shop products. Filters narrow results. Independent alternatives can use separate calls. Verify requirements against results or details."""
 
     query: Text | None = Field(
         default=None,
         max_length=MAX_CATALOG_KEYWORD_CHARS,
-        description="Model or identifying capacity only (e.g. '2TB'). Exclude the category and attributes being asked about. '*' lists products.",
+        description="Relevant product keywords. Extra terms can narrow matches. '*' lists products.",
     )
     semantic_query: Text | None = Field(
         default=None,
         max_length=1000,
-        description="Usage or preferences for discovery only. Omit for specific product lookups.",
+        description="Natural-language needs for discovery. Relevance does not guarantee a spec match.",
     )
     brand: Text | None = Field(
         default=None,
         max_length=100,
-        description="Manufacturer or brand filter.",
+        description="One brand filter, not a list or Boolean expression.",
     )
     category: Text | None = Field(
         default=None,
         max_length=100,
-        description="Product type (e.g. PSU, MAINBOARD, MONITOR, HEADSET, GPU), not a component inside it. Omit if unsure.",
+        description="Category of the product itself. Omit if unsure.",
     )
     min_price: NonNegativeInt | None = Field(
         default=None,

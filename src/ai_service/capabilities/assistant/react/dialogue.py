@@ -5,7 +5,7 @@ from uuid import UUID
 
 from ai_service.capabilities.assistant.requirements.diagnostics import CompilationReason
 
-from .actions import RespondAction
+from .actions import LookupField, RespondAction
 from .contracts import (
     AnswerCandidate,
     ComparisonResult,
@@ -17,9 +17,16 @@ from .contracts import (
     ResearchResult,
     SearchWebResult,
     ToolContext,
+    ToolName,
     ToolRecord,
 )
-from .evidence_requirements import non_claim, require_evidence
+from .evidence_requirements import (
+    _os,
+    asks_for_os,
+    evidence_needs,
+    non_claim,
+    require_evidence,
+)
 from .published_state import FlexiblePublishedState
 from .submissions import is_negative_lookup_result, is_unavailable_tool_result
 from .task_resolution import public_task_options
@@ -52,6 +59,21 @@ def pending_context(
     )
 
 
+def lookup_clarification(message: str, context: ToolContext) -> RespondAction | None:
+    """Only the server supplies the question. This cannot complete a business task."""
+    if context.completion_requirements or not context.execution_allowed or not context.read_catalog_allowed:
+        return None
+    needs = evidence_needs(message, context)
+    if len(needs) != 1 or needs[0].tool != ToolName.RESEARCH_DRIVER or _os(needs[0].clause):
+        return None
+    if context.history and _os(context.history[-1].user_text.casefold()):
+        return None
+    return RespondAction(
+        text="Bạn đang dùng hệ điều hành nào và phiên bản nào?",
+        clarification_fields=[LookupField.OPERATING_SYSTEM.value],
+    )
+
+
 def validate_response(
     action: RespondAction,
     context: ToolContext,
@@ -67,6 +89,14 @@ def validate_response(
     if not context.execution_allowed or not context.read_catalog_allowed:
         raise ValueError("Conversation execution is not authorized")
     current = project_current_tools(records, context)
+    if action.clarification_fields or (
+        not current and action == RespondAction(text=action.text) and asks_for_os(action.text)
+    ):
+        expected = lookup_clarification(user_message or context.task_message or "", context)
+        if expected and not current and (not action.clarification_fields or action == expected):
+            return ConversationResponse(text=expected.text)
+        if action.clarification_fields:
+            raise ValueError("Invalid lookup clarification")
     if action.evidence_refs or not non_claim(action.text):
         require_evidence(
             user_message or context.task_message or "", context,

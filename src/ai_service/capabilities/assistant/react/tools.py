@@ -624,16 +624,16 @@ def _extract_slot_model_tokens(
     return tokens
 
 
-def _matches_requested_model(query: str, product_name: str) -> bool:
+def _matches_requested_model(query: str, product_name: str, *, candidate: bool = False) -> bool:
+    """A search candidate can cover one target. A comparison query names one whole target."""
+    wanted: set[str] = set()
+    found: set[str] = set()
     for category, pattern in _BUILD_SLOT_MODEL_PATTERNS:
         if category not in {ComponentCategory.CPU, ComponentCategory.GPU}:
             continue
-        requested = {model.replace(" ", "") for model in _extract_slot_model_tokens(query, pattern)}
-        if requested and not requested <= {
-            model.replace(" ", "") for model in _extract_slot_model_tokens(product_name, pattern)
-        }:
-            return False
-    return True
+        wanted.update(model.replace(" ", "") for model in _extract_slot_model_tokens(query, pattern))
+        found.update(model.replace(" ", "") for model in _extract_slot_model_tokens(product_name, pattern))
+    return not wanted or (bool(wanted & found) if candidate else wanted <= found)
 
 
 def _part_grounding_text(part: ComponentSpec) -> str:
