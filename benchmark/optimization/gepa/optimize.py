@@ -17,14 +17,16 @@ from benchmark.runner.adapters.qwen_adapter import QwenAdapter
 
 from .adapter import (
     COMPONENT,
+    EXPERIMENT_SEED,
     MAX_INSTRUCTION_BYTES,
+    ORIGINAL,
     SEED,
     Budget,
     BudgetExceeded,
     SelectionAdapter,
     request,
 )
-from .dataset import TRAIN, VALIDATION
+from .dataset import HOLDOUT, TRAIN, VALIDATION
 
 MINIBATCH = 2
 MAX_REQUESTS = 44
@@ -93,13 +95,13 @@ def check_reflection(adapter):
 
 def preflight():
     messages = set()
-    for example in TRAIN + VALIDATION:
+    for example in TRAIN + VALIDATION + HOLDOUT:
         key = " ".join(example.message.casefold().split())
         if key in messages:
             raise ValueError("Duplicate optimization input")
         messages.add(key)
         _, tools = request(example.message, SEED)
-        if example.expected.value not in {t["function"]["name"] for t in tools}:
+        if example.expected != "RESPOND" and example.expected.value not in {t["function"]["name"] for t in tools}:
             raise ValueError(f"Ineligible action for {example.message}")
 
 
@@ -110,7 +112,8 @@ def optimize(adapter: SelectionAdapter, reserve: int = 0):
     def stop(state):
         needed = 2 * MINIBATCH + len(VALIDATION)
         return (
-            budget.evaluated + needed + reserve > budget.metrics
+            adapter.consecutive_duplicates >= 3
+            or budget.evaluated + needed + reserve > budget.metrics
             or budget.used + needed + 1 + reserve > budget.requests
             or monotonic() >= budget.deadline
         )
@@ -123,7 +126,7 @@ def optimize(adapter: SelectionAdapter, reserve: int = 0):
         reflection_minibatch_size=MINIBATCH,
         max_metric_calls=budget.metrics,
         stop_callbacks=[stop],
-        seed=42,
+        seed=EXPERIMENT_SEED,
         use_merge=False,
         raise_on_exception=True,
     )
@@ -144,7 +147,7 @@ def main():
         print("Preflight only. No inference.")
         return
     if (
-        args.metrics < 2 * (len(VALIDATION) + MINIBATCH)
+        args.metrics < 2 * (len(TRAIN) + len(VALIDATION) + len(HOLDOUT) + MINIBATCH)
         or args.requests < args.metrics + 2
         or args.requests > MAX_REQUESTS
         or not 1 <= args.seconds <= MAX_SECONDS
@@ -167,16 +170,17 @@ def main():
     started = monotonic()
     budget = Budget(args.metrics, args.requests, started + args.seconds)
     adapter = SelectionAdapter(target, reflector, budget)
-    probe = check_reflection(adapter)
     if args.check_reflection:
-        print(probe)
+        print(check_reflection(adapter))
         return
     out = RESULTS / datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
     out.mkdir(parents=True, exist_ok=False)
     report = {
         "target": target.model_name,
         "reflection": reflector.model_name,
-        "reflection_preflight": probe,
+        "original": ORIGINAL,
+        "seed_instruction": SEED,
+        "holdout": [e.message for e in HOLDOUT],
         "limits": vars(args),
         "train": [e.message for e in TRAIN],
         "validation": [e.message for e in VALIDATION],
@@ -185,24 +189,27 @@ def main():
         "instruction_limit_bytes": MAX_INSTRUCTION_BYTES,
     }
     try:
-        pair_size = 2 * len(VALIDATION)
-        reserve = pair_size if args.metrics >= 2 * pair_size + 2 * MINIBATCH else 0
-        result = optimize(adapter, reserve)
+        def compare(batch, instruction):
+            return [adapter.evaluate(list(batch), {COMPONENT: text}).scores
+                    for text in (ORIGINAL, instruction)]
+
+        report["ab"] = compare(TRAIN, SEED)
+        print("A/B:", report["ab"])
+        report["reflection_preflight"] = check_reflection(adapter)
+        result = optimize(adapter, reserve=2 * len(HOLDOUT))
         report.update(
             candidates=result.candidates,
             validation_scores=result.val_aggregate_scores,
             best_index=result.best_idx,
         )
         best = result.best_idx
-        if (result.val_aggregate_scores[best] > result.val_aggregate_scores[0]
-                and budget.used + pair_size <= budget.requests
-                and budget.evaluated + pair_size <= budget.metrics):
-            repeat = [
-                adapter.evaluate(list(VALIDATION), result.candidates[i], stability=True).scores
-                for i in (0, best)
-            ]
-            report["stability_scores"] = repeat
-            if mean(repeat[1]) > mean(repeat[0]):
+        report["duplicate_stop"] = adapter.consecutive_duplicates >= 3
+        if not report["duplicate_stop"]:
+            scores = compare(HOLDOUT, result.candidates[best][COMPONENT])
+            report["independent"] = scores
+            if mean(scores[1]) > mean(scores[0]) and all(
+                b >= a for a, b in zip(*scores, strict=True)
+            ):
                 report["recommendation"] = "review_candidate"
         report["status"] = "finished"
     except (BudgetExceeded, TimeoutError):

@@ -19,7 +19,7 @@ IMPROVED = "Use catalog for store data and research for technical questions."
 def test_arguments_distinguish_schema_category_and_capacity():
     def check(**args):
         return argument_error(
-            VALIDATION[1],
+            VALIDATION[2],
             AdapterResponse(
                 tool_calls=[ModelToolCall("lookup", "search_catalog", args)]
             ),
@@ -34,10 +34,12 @@ def test_arguments_distinguish_schema_category_and_capacity():
 class Target:
     async def generate_turn(self, messages, tools):
         if IMPROVED not in messages[0]["content"]:
-            return AdapterResponse(raw_text="No tool")
+            return AdapterResponse()
         example = next(
             x for x in TRAIN + VALIDATION if x.message in messages[-1]["content"]
         )
+        if example.expected == "RESPOND":
+            return AdapterResponse(raw_text="Direct answer")
         return AdapterResponse(
             tool_calls=[ModelToolCall("first", example.expected.value, {})]
         )
@@ -53,14 +55,14 @@ class Reflection:
 
 def test_selection_and_budget():
     preflight()
-    adapter = SelectionAdapter(Target(), Reflection(), Budget(16, 17, monotonic() + 60))
+    adapter = SelectionAdapter(Target(), Reflection(), Budget(12, 13, monotonic() + 60))
     result = optimize(adapter)
     assert result.best_candidate == {COMPONENT: IMPROVED}
     # Correct tool, but the fake generated empty arguments for every tool.
-    assert result.val_aggregate_scores == [0.0, 0.5]
+    assert result.val_aggregate_scores == [0.0, 0.625]
     assert adapter.log[-1]["tool_arguments"] == 0
-    assert adapter.budget.used == 17
-    assert adapter.budget.evaluated == 16
+    assert adapter.budget.used == 13
+    assert adapter.budget.evaluated == 12
     with pytest.raises(BudgetExceeded):
         adapter.budget.reserve(target=False)
 
@@ -98,10 +100,12 @@ def test_schemas_and_production_category_resolution():
         assert check(TRAIN[-1], query="2TB", category=category) is None
     for category in ("HDD", "STORAGE", "unknown"):
         assert check(TRAIN[-1], query="2TB", category=category)
-    assert check(VALIDATION[0], query="webcam", max_price=1000000) is None
-    assert check(VALIDATION[0], query="webcam", category="WEBCAM", max_price=1000000)
-    feedback = check(VALIDATION[-1], workload="Blender", mode="REQUIREMENTS", max_sources=3)
-    assert "max_sources" in feedback and "3" in feedback and "less than or equal to 2" in feedback
+    assert check(VALIDATION[1], query="webcam", max_price=1000000) is None
+    assert check(VALIDATION[1], query="webcam", category="WEBCAM", max_price=1000000)
+    from .dataset import Example
+    from ai_service.capabilities.assistant.react.contracts import ToolName
+    feedback = check(Example("Blender", ToolName.RESEARCH_WORKLOAD), workload="Blender", mode="REQUIREMENTS", max_sources=3)
+    assert "max_sources" in feedback and "3" in feedback and "maximum of 2" in feedback
 
 
 def test_wrong_source_and_extra_tools_fail_even_if_catalog_was_called():
@@ -110,9 +114,9 @@ def test_wrong_source_and_extra_tools_fail_even_if_catalog_was_called():
         tool_calls=[ModelToolCall("web", "research_hardware", {})]
     )
     offered = {"research_hardware", "search_catalog"}
-    assert assess(adapter.evaluator, TRAIN[0], response, offered)[0] == 0
+    assert assess(adapter.evaluator, TRAIN[-1], response, offered)[0] == 0
     response.tool_calls.append(ModelToolCall("shop", "search_catalog", {}))
-    assert assess(adapter.evaluator, TRAIN[0], response, offered)[0] == 0
+    assert assess(adapter.evaluator, TRAIN[-1], response, offered)[0] == 0
 
 
 def test_provider_failure_is_not_a_bad_prompt():
