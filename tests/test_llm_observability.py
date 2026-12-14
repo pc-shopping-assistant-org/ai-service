@@ -28,6 +28,10 @@ from ai_service.application.call_attempts import (
     AttemptStatus,
     ExecutionClaim,
 )
+from ai_service.capabilities.assistant.react.action_policy import (
+    RequestIntent,
+    TurnRoute,
+)
 from ai_service.capabilities.assistant.react.actions import (
     ActionKind,
     RepairFeedback,
@@ -43,7 +47,6 @@ from ai_service.capabilities.assistant.requirements.contracts import (
 )
 from ai_service.capabilities.assistant.source_quotes import (
     QuotedRequirementDraft,
-    QuotedTaskBatch,
 )
 from ai_service.config.models import ModelDefinition, ResolvedModelEntry
 from ai_service.config.settings import Settings
@@ -534,8 +537,14 @@ async def test_requirement_and_task_extractors_record_usage_via_include_raw(
             parsed: Any
             if self.schema is QuotedRequirementDraft:
                 parsed = QuotedRequirementDraft(items=[])
-            elif self.schema is QuotedTaskBatch:
-                parsed = QuotedTaskBatch(tasks=[])
+            elif self.schema is TurnRoute:
+                parsed = TurnRoute(
+                    intents=[RequestIntent.BUILD],
+                    slots=[],
+                    sources=[],
+                    mutation_intent=True,
+                    requires_clarification=False,
+                )
             else:
                 raise AssertionError(f"Unexpected schema {self.schema}")
             raw = AIMessage(
@@ -571,15 +580,15 @@ async def test_requirement_and_task_extractors_record_usage_via_include_raw(
 
     with execution_trace(execution):
         draft = await req_ext.extract("Build PC 25 triệu", CanonicalRequirementState())
-        batch = await task_ext.extract_tasks("Build PC 25 triệu")
+        route = await task_ext.route({"user_message": "Build PC 25 triệu"})
     assert draft.items == []
-    assert batch.tasks == []
+    assert route.intents == [RequestIntent.BUILD]
 
     metrics = _collect_metrics(metric_reader)
     ops = {p["attributes"]["operation"] for p in metrics["ai_llm_calls"]}
     assert {
         LLMOperation.REQUIREMENT_EXTRACT.value,
-        LLMOperation.TASK_EXTRACT.value,
+        LLMOperation.ACTION_ROUTE.value,
     } <= ops
     assert metrics["ai_agent_run_model_calls"][0]["sum"] == 2
     total_run = next(

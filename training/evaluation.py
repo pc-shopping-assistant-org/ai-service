@@ -25,7 +25,6 @@ from ai_service.capabilities.assistant.react.model_contracts import (
 )
 from ai_service.capabilities.assistant.source_quotes import (
     QuotedRequirementDraft,
-    QuotedTaskBatch,
 )
 from ai_service.capabilities.assistant.stateful_contracts import Contract, Text
 from ai_service.infrastructure.providers.react_model import parse_flexible_response
@@ -35,7 +34,6 @@ from training.dataset import (
     LoadedDataset,
     ReactDecisionSample,
     ReviewStatus,
-    TaskExtractionSample,
     load_dataset,
     validate_label,
 )
@@ -148,14 +146,9 @@ def evaluate_responses(
                 else:
                     if wire.tool_calls:
                         raise ValueError("STRUCTURED_RESPONSE_CANNOT_CALL_TOOLS")
-                    schema = (
-                        QuotedTaskBatch
-                        if isinstance(sample, TaskExtractionSample)
-                        else QuotedRequirementDraft
-                    )
-                    target = schema.model_validate_json(wire.content).bind(
-                        sample.message
-                    )
+                    target = QuotedRequirementDraft.model_validate_json(
+                        wire.content
+                    ).bind(sample.message)
                 row["raw_contract_valid"] = True
                 # Reuse canonical source/policy/grounding/completion checks, not a
                 # second evaluator that only compares against the authored answer.

@@ -197,9 +197,8 @@ def test_final_label_cannot_claim_build_without_optimizer_evidence(tmp_path):
 def test_pilot_is_versioned_authored_data_with_grouped_splits():
     directory = Path(__file__).parents[1] / "training" / "pilot-v1"
     report = validate_dataset(directory)
-    assert report.samples >= 50 and report.scenarios >= 50
+    assert report.samples >= 40 and report.scenarios >= 40
     assert set(report.tasks) == {
-        "TASK_EXTRACTION",
         "REQUIREMENT_EXTRACTION",
         "REACT_DECISION",
     }

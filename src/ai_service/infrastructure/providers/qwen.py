@@ -13,7 +13,6 @@ from pydantic import BaseModel
 from ai_service.capabilities.assistant.react.action_policy import TurnRoute
 from ai_service.capabilities.assistant.source_quotes import (
     QuotedRequirementDraft,
-    QuotedTaskBatch,
 )
 from ai_service.config.enums import AIProvider, ThinkingMode, ThinkingStrategy
 from ai_service.config.models import ResolvedModelEntry
@@ -26,7 +25,7 @@ from ai_service.config.qwen import (
 from ai_service.config.settings import Settings
 from ai_service.infrastructure.providers.qwen_protocol import prepare_qwen_request
 
-ADAPTER_STRUCTURED_SCHEMAS = frozenset({QuotedRequirementDraft, QuotedTaskBatch})
+ADAPTER_STRUCTURED_SCHEMAS = frozenset({QuotedRequirementDraft})
 _TOOL_CHOICE_MODES = frozenset({"auto", "required", "none"})
 
 

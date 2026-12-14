@@ -1,6 +1,6 @@
 """Source-bound task proposals; canonical identities/completion remain application-owned."""
 
-from typing import Annotated, Literal, Protocol
+from typing import Annotated, Literal
 
 from pydantic import Field, StrictInt, model_validator
 
@@ -51,7 +51,3 @@ class TaskDraftBatch(Contract):
     def validate_source(self, message: str) -> None:
         for task in self.tasks:
             task.validate_source(message)
-
-
-class TaskExtractor(Protocol):
-    async def extract_tasks(self, message: str) -> TaskDraftBatch: ...

@@ -68,7 +68,6 @@ class LLMOperation(StrEnum):
     REQUIREMENT_AMEND = "requirement_amend"
     CLARIFICATION_UNIT = "clarification_unit"
     CLARIFICATION_CHOICE = "clarification_choice"
-    TASK_EXTRACT = "task_extract"
     CLARIFICATION_TASK = "clarification_task"
     TASK_AMEND = "task_amend"
     ANSWER_GENERATE = "answer_generate"

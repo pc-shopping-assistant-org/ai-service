@@ -23,7 +23,6 @@ from ai_service.capabilities.assistant.requirements.resolver import (
     ChoiceDraft,
     RequirementDraft,
 )
-from ai_service.capabilities.assistant.requirements.tasks import TaskDraftBatch
 from ai_service.capabilities.assistant.requirements.units import UnresolvedQuantityValue
 from ai_service.capabilities.assistant.stateful_contracts import (
     Contract,
@@ -91,33 +90,6 @@ class QuotedEvidence(Contract):
             "quote": source[span["start"] : span["end"]],
             **span,
         }
-
-
-class QuotedTask(QuotedEvidence):
-    kind: Literal["BUILD", "COMPARE", "ANSWER", "EXPLAIN_SAVED_BUILD"]
-    subjects: list[QuotedEvidence] = Field(default_factory=list, max_length=5)
-
-
-class QuotedTaskBatch(Contract):
-    tasks: list[QuotedTask] = Field(max_length=8)
-
-    def bind(self, source: str) -> TaskDraftBatch:
-        tasks = []
-        for task in self.tasks:
-            task_span = quote_span(source, task.quote)
-            tasks.append(
-                {
-                    "kind": task.kind,
-                    "quote": source[task_span["start"] : task_span["end"]],
-                    **task_span,
-                    "subjects": [
-                        subject.bound(source, **task_span) for subject in task.subjects
-                    ],
-                }
-            )
-        batch = TaskDraftBatch.model_validate({"tasks": tasks})
-        batch.validate_source(source)
-        return batch
 
 
 def _empty_uuid_to_none(value: object) -> object:
@@ -305,22 +277,6 @@ def project_requirement_draft(
                     "quote": source[item.start : item.end],
                 }
                 for item in draft.items
-            ]
-        }
-    )
-
-
-def project_task_batch(batch: TaskDraftBatch, source: str) -> QuotedTaskBatch:
-    batch.validate_source(source)
-    return QuotedTaskBatch.model_validate(
-        {
-            "tasks": [
-                {
-                    "kind": task.kind,
-                    "quote": task.quote,
-                    "subjects": [{"quote": subject.quote} for subject in task.subjects],
-                }
-                for task in batch.tasks
             ]
         }
     )

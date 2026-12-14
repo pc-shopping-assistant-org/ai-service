@@ -244,9 +244,7 @@ async def open_build_runtime(
             },
         )
         requirement_extractor = NativeRequirementExtractor(provider, attempts)
-        task_interpreter = NativeTaskExtractor(
-            provider, attempts, context=tool_context
-        )
+        task_interpreter = NativeTaskExtractor(provider, attempts)
 
         async def text_sink(text: str, replace: bool) -> None:
             await coordinator.preview(claim, text, replace)

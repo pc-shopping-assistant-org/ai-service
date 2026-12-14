@@ -18,9 +18,7 @@ from ai_service.capabilities.assistant.react.control_actions import (
 from ai_service.capabilities.assistant.react.tools import allowed_tools
 from ai_service.capabilities.assistant.source_quotes import (
     QuotedRequirementDraft,
-    QuotedTaskBatch,
     project_requirement_draft,
-    project_task_batch,
 )
 from ai_service.infrastructure.providers.react_model import (
     REACT_PROTOCOL_VERSION,
@@ -30,14 +28,10 @@ from ai_service.infrastructure.providers.react_model import (
 from ai_service.infrastructure.providers.requirement_extractor import (
     build_requirement_extraction_request,
 )
-from ai_service.infrastructure.providers.task_extractor import (
-    build_task_extraction_request,
-)
 from training.dataset import (
     DatasetSnapshot,
     DatasetSplit,
     ReactDecisionSample,
-    TaskExtractionSample,
     TrainingSample,
     load_dataset,
 )
@@ -75,21 +69,12 @@ def build_example(sample: TrainingSample, snapshot: DatasetSnapshot) -> dict[str
                     ControlName(function["name"]), snapshot.records
                 ).model_validate_json(function["arguments"])
     else:
-        schema: type[BaseModel]
-        label: BaseModel
-        if isinstance(sample, TaskExtractionSample):
-            prompt, payload = build_task_extraction_request(
-                sample.message, snapshot.context
-            )
-            schema = QuotedTaskBatch
-            label = project_task_batch(sample.target, sample.message)
-        else:
-            prompt, payload = build_requirement_extraction_request(
-                sample.message,
-                snapshot.context.requirements,
-            )
-            schema = QuotedRequirementDraft
-            label = project_requirement_draft(sample.target, sample.message)
+        schema: type[BaseModel] = QuotedRequirementDraft
+        prompt, payload = build_requirement_extraction_request(
+            sample.message,
+            snapshot.context.requirements,
+        )
+        label: BaseModel = project_requirement_draft(sample.target, sample.message)
         request = {
             "messages": [
                 {"role": "system", "content": prompt},

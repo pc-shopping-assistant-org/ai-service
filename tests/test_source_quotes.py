@@ -13,7 +13,6 @@ from ai_service.capabilities.assistant.source_quotes import (
     QuotedPendingAmendment,
     QuotedRequirementDraft,
     QuotedTaskAmendment,
-    QuotedTaskBatch,
     QuotedTaskChoice,
     QuotedUnitChoice,
     quote_span,
@@ -49,22 +48,6 @@ def test_requirement_draft_binds_quote_and_rejects_model_offsets():
         QuotedRequirementDraft.model_validate(
             {"items": [{**item, "start": 7, "end": 15}]}
         )
-
-
-def test_task_subject_binds_only_inside_task_quote():
-    source = "RTX 4060; so RTX 4060 với RTX 4070"
-    batch = QuotedTaskBatch.model_validate(
-        {
-            "tasks": [
-                {
-                    "kind": "COMPARE",
-                    "quote": "so RTX 4060 với RTX 4070",
-                    "subjects": [{"quote": "RTX 4060"}, {"quote": "RTX 4070"}],
-                }
-            ]
-        }
-    ).bind(source)
-    assert batch.tasks[0].subjects[0].start == source.index("RTX 4060", 10)
 
 
 def test_amendment_binds_both_replacement_and_discard_quotes():
@@ -140,7 +123,6 @@ def test_task_choice_and_edit_bind_exact_quotes():
 @pytest.mark.parametrize(
     "schema",
     [
-        QuotedTaskBatch,
         QuotedRequirementDraft,
         QuotedPendingAmendment,
         QuotedChoice,

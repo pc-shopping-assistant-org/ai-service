@@ -37,7 +37,6 @@ from ai_service.capabilities.assistant.react.tools import (
 from ai_service.capabilities.assistant.requirements.compiler import compile_requirements
 from ai_service.capabilities.assistant.requirements.contracts import QuantityValue
 from ai_service.capabilities.assistant.requirements.resolver import RequirementDraft
-from ai_service.capabilities.assistant.requirements.tasks import TaskDraftBatch
 from ai_service.capabilities.assistant.requirements.units import verify_quantity
 from ai_service.capabilities.assistant.stateful_contracts import Contract, Text
 from ai_service.capabilities.pc_builder.application.service import (
@@ -65,7 +64,6 @@ class ReviewStatus(StrEnum):
 
 
 class DatasetTask(StrEnum):
-    TASK_EXTRACTION = "TASK_EXTRACTION"
     REQUIREMENT_EXTRACTION = "REQUIREMENT_EXTRACTION"
     REACT_DECISION = "REACT_DECISION"
 
@@ -125,11 +123,6 @@ class SampleMetadata(Contract):
         return self
 
 
-class TaskExtractionSample(SampleMetadata):
-    task: Literal[DatasetTask.TASK_EXTRACTION]
-    target: TaskDraftBatch
-
-
 class RequirementExtractionSample(SampleMetadata):
     task: Literal[DatasetTask.REQUIREMENT_EXTRACTION]
     target: RequirementDraft
@@ -141,7 +134,7 @@ class ReactDecisionSample(SampleMetadata):
 
 
 type TrainingSample = Annotated[
-    TaskExtractionSample | RequirementExtractionSample | ReactDecisionSample,
+    RequirementExtractionSample | ReactDecisionSample,
     Field(discriminator="task"),
 ]
 SAMPLE_ADAPTER: TypeAdapter[TrainingSample] = TypeAdapter(TrainingSample)
@@ -188,9 +181,7 @@ def validate_requirement_draft(
 
 def validate_label(sample: TrainingSample, snapshot: DatasetSnapshot) -> None:
     """Mechanical checks only. A valid span/schema does not prove semantic intent."""
-    if isinstance(sample, TaskExtractionSample):
-        sample.target.validate_source(sample.message)
-    elif isinstance(sample, RequirementExtractionSample):
+    if isinstance(sample, RequirementExtractionSample):
         validate_requirement_draft(sample.target, sample.message, snapshot.context)
     else:
         if sample.target.registration is not None:

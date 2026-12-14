@@ -7,7 +7,6 @@ from pydantic import BaseModel
 
 from ai_service.capabilities.assistant.source_quotes import (
     QuotedRequirementDraft,
-    QuotedTaskBatch,
 )
 from ai_service.config.settings import Settings
 from ai_service.infrastructure.providers.factory import build_model_provider
@@ -135,8 +134,6 @@ async def test_native_tools_and_structured_heads_route_without_network():
                 "content": (
                     '{"schema_version":2,"items":[]}'
                     if "QuotedRequirementDraft" in prompt
-                    else '{"tasks":[{"kind":"ANSWER","quote":"x"}]}'
-                    if "QuotedTaskBatch" in prompt
                     else '{"selected":true}'
                 ),
             }
@@ -180,10 +177,6 @@ async def test_native_tools_and_structured_heads_route_without_network():
         ).ainvoke([("human", "RAM")])
         assert requirement == QuotedRequirementDraft(items=[])
         requirement_request = requests[-1]
-        task_batch = await model.with_structured_output(
-            QuotedTaskBatch, method="json_schema"
-        ).ainvoke([("human", "task")])
-        assert task_batch.tasks[0].kind == "ANSWER"
         expected_runtime_request = prepare_qwen_request(
             {
                 "messages": [{"role": "user", "content": "RAM"}],
@@ -203,7 +196,6 @@ async def test_native_tools_and_structured_heads_route_without_network():
         )
         assert requests[-1]["model"] == "Qwen/Qwen3-8B"
         assert [request["model"] for request in requests] == [
-            "gearpc-adapter",
             "gearpc-adapter",
             "gearpc-adapter",
             "gearpc-adapter",

@@ -601,8 +601,11 @@ async def test_structured_extractors_use_provider_compatible_output_method(
         ClarificationItemV1,
         PublicClarificationV1,
     )
+    from ai_service.capabilities.assistant.react.action_policy import (
+        RequestIntent,
+        TurnRoute,
+    )
     from ai_service.capabilities.assistant.source_quotes import (
-        QuotedTaskBatch,
         QuotedUnitChoice,
         QuotedUnitSelection,
     )
@@ -647,7 +650,13 @@ async def test_structured_extractors_use_provider_compatible_output_method(
                     QuotedUnitSelection(item_index=0, unit="GB", quote="GB"),
                 ]
             ),
-            QuotedTaskBatch(tasks=[]),
+            TurnRoute(
+                intents=[RequestIntent.GENERAL],
+                slots=[],
+                sources=[],
+                mutation_intent=False,
+                requires_clarification=False,
+            ),
         ]
     )
     options = PublicClarificationV1(
@@ -667,12 +676,12 @@ async def test_structured_extractors_use_provider_compatible_output_method(
     assert unit_draft.selections[0].unit == "GB"
 
     task_extractor = NativeTaskExtractor(provider, PassThroughAttempts())
-    task_batch = await task_extractor.extract_tasks("Chào bạn")
-    assert task_batch.tasks == []
+    route = await task_extractor.route({"user_message": "Chào bạn"})
+    assert route.intents == [RequestIntent.GENERAL]
 
     assert calls == [
         (QuotedUnitChoice, expected_method),
-        (QuotedTaskBatch, expected_method),
+        (TurnRoute, expected_method),
     ]
 
 

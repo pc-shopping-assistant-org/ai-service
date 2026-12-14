@@ -88,32 +88,26 @@ async def test_export_structured_prompt_schema_matches_runtime():
     from ai_service.infrastructure.providers.requirement_extractor import (
         NativeRequirementExtractor,
     )
-    from ai_service.infrastructure.providers.task_extractor import NativeTaskExtractor
 
     loaded = load_dataset(PILOT)
-    for task in ("TASK_EXTRACTION", "REQUIREMENT_EXTRACTION"):
-        record = next(item for item in loaded.samples if item.task == task)
-        snapshot = loaded.snapshots[record.snapshot_id]
-        example = build_example(record, snapshot)
-        provider = DraftProvider(json.loads(example["target"]["content"]))
-        if task == "TASK_EXTRACTION":
-            extractor = NativeTaskExtractor(
-                provider, Budget(), context=snapshot.context
-            )
-            await extractor.extract_tasks(record.message)
-        else:
-            extractor = NativeRequirementExtractor(provider, Budget())
-            await extractor.extract(record.message, snapshot.context.requirements)
-        assert example["request"]["messages"] == [
-            {"role": "system" if role == "system" else "user", "content": content}
-            for role, content in provider.model.messages
-        ]
-        assert (
-            example["request"]["response_format"]["json_schema"]["schema"]
-            == provider.model.schema.model_json_schema()
-        )
-        assert "start" not in example["target"]["content"]
-        assert "end" not in example["target"]["content"]
+    record = next(
+        item for item in loaded.samples if item.task == "REQUIREMENT_EXTRACTION"
+    )
+    snapshot = loaded.snapshots[record.snapshot_id]
+    example = build_example(record, snapshot)
+    provider = DraftProvider(json.loads(example["target"]["content"]))
+    extractor = NativeRequirementExtractor(provider, Budget())
+    await extractor.extract(record.message, snapshot.context.requirements)
+    assert example["request"]["messages"] == [
+        {"role": "system" if role == "system" else "user", "content": content}
+        for role, content in provider.model.messages
+    ]
+    assert (
+        example["request"]["response_format"]["json_schema"]["schema"]
+        == provider.model.schema.model_json_schema()
+    )
+    assert "start" not in example["target"]["content"]
+    assert "end" not in example["target"]["content"]
 
 
 @pytest.mark.asyncio
