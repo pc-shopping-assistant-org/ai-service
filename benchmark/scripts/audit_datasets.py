@@ -239,7 +239,13 @@ def _synthetic_pass_turn(
                     "status": "COMPLETED",
                     "evidence_refs": web_refs,
                     "sources": [
-                        {"title": d["title"], "url": d["url"], "snippet": d["content"]}
+                        {
+                            "evidence_ref": f"web:{d['id']}",
+                            "title": d["title"],
+                            "url": d["url"],
+                            "content": d["content"],
+                            "page_status": "READABLE",
+                        }
                         for d in docs
                     ],
                 }
@@ -333,6 +339,11 @@ def _synthetic_pass_turn(
             if "expected_profile" in params:
                 arg_obj["profile"] = params["expected_profile"]
             tool_calls.append({"name": "propose_requirements", "arguments": arg_obj})
+        elif atype == "separate_shop_vs_msrp":
+            price = turn_products[0]["price_vnd"] if turn_products else 0
+            text_parts.append(
+                f"Giá bán tại shop theo danh mục là {int(price):,} VND; còn giá niêm yết hãng (MSRP) từ nguồn web là $549 USD."
+            )
         elif atype == "game_spec_recommendation_grounding":
             target = params.get("target_game", "")
             res = params.get("resolution", "1080p")
@@ -349,6 +360,13 @@ def _synthetic_pass_turn(
 
     if not tool_calls and expected_tools:
         tool_calls.append({"name": expected_tools[0], "arguments": {"query": turn["user_input"]}})
+    # For mixed_evidence turns requiring both catalog and web tools, emit catalog call too
+    for a in assertions:
+        if a["type"] == "tool_selected":
+            allowed = (a.get("params") or {}).get("allowed_tools") or []
+            called_names = {tc["name"] for tc in tool_calls}
+            if allowed and not called_names.intersection(allowed):
+                tool_calls.append({"name": allowed[0], "arguments": {"query": turn["user_input"]}})
     if turn_products and not any(o.get("products") for o in obs_list):
         cat_tool = next(
             (t for t in expected_tools if t in {"search_catalog", "get_product_details", "compare_products"}),

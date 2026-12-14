@@ -608,7 +608,21 @@ _WEB_SEARCH_STOPWORDS: frozenset[str] = frozenset(
 )
 
 _GENERIC_NUMERIC_UNIT_RE = re.compile(
-    r"^(?:\d+(?:w|mm|cm|gb|tb|mb|hz|mhz|ghz|fps|p|k|bit|pin|v|ms|dba|rpm)?)$"
+    r"^(?:"
+    r"\d+(?:w|mm|cm|gb|tb|mb|hz|mhz|ghz|fps|p|k|bit|pin|v|ms|dba|rpm)?"
+    r"|\d+x\d*"
+    r"|\d{1,2}g"
+    r"|12vhpwr"
+    r"|atx\d+"
+    r"|pcie\d*"
+    r"|gen\d+"
+    r"|ddr\d+"
+    r"|am\d+"
+    r"|lga\d+"
+    r"|usb\d*"
+    r"|hdmi\d*"
+    r"|dp\d*"
+    r")$"
 )
 
 
@@ -723,8 +737,32 @@ class FixedWebSearch:
                 total_results=0,
             )
         query_models = _model_identifier_tokens(query.query)
+        scenario_docs = self.fixture.for_scenario(self.scenario_id)
+        all_scenario_models: set[str] = set()
+        if query_models:
+            for doc in scenario_docs:
+                doc_blob = " ".join(
+                    [
+                        doc.get("title", ""),
+                        " ".join(doc.get("search_terms", [])),
+                        doc.get("content", ""),
+                    ]
+                )
+                all_scenario_models |= _model_identifier_tokens(doc_blob)
+            # If the query explicitly names a hardware model that does not exist
+            # in ANY document for this scenario (e.g. "RTX 4090" on an RTX 5070 Ti
+            # scenario, or "RTX 5070 vs RX 7900 XTX" on RTX 5070 vs RX 7800 XT),
+            # reject the query completely.
+            if query_models - all_scenario_models:
+                return WebSearchResult(
+                    query=query.query,
+                    category=query.category,
+                    items=[],
+                    total_results=0,
+                )
+
         candidates = []
-        for document in self.fixture.for_scenario(self.scenario_id):
+        for document in scenario_docs:
             host = urlsplit(document["url"]).hostname or ""
             if query.target_domains and not any(
                 host == domain or host.endswith("." + domain)
@@ -1656,11 +1694,21 @@ class ProductionAgentRuntime:
             ]
             ledger = terminal.get("ledger") or []
             stage = "tool_observations"
-            observations = [
-                _observation(record, self._catalog_meta)
-                for record in ledger
-                if (record.get("result") or {}).get("status") == "COMPLETED"
-            ]
+            observations = []
+            for record in ledger:
+                if (record.get("result") or {}).get("status") != "COMPLETED":
+                    continue
+                obs_item = _observation(record)
+                if isinstance(obs_item, dict) and isinstance(obs_item.get("products"), list):
+                    for prod in obs_item["products"]:
+                        if isinstance(prod, dict):
+                            meta = self._catalog_meta.get(str(prod.get("product_id") or ""))
+                            if meta:
+                                prod.setdefault("brand", meta.get("brand"))
+                                prod.setdefault("category", meta.get("category"))
+                                if prod.get("in_stock") is None:
+                                    prod["in_stock"] = meta.get("in_stock")
+                observations.append(obs_item)
             trace: list[dict[str, Any]] = [
                 {
                     "event": "production_graph",

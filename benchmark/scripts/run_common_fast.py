@@ -65,6 +65,7 @@ from ai_service.infrastructure.providers.react_model import (
 )
 from benchmark.runner.adapters.base import AdapterResponse, ModelToolCall
 from benchmark.runner.evaluator import BenchmarkEvaluator
+from benchmark.runner.structured_assertions import extract_published_facts
 
 DATASET_MAP = {
     "smoke": REPO_ROOT / "benchmark" / "dataset" / "smoke_suite.json",
@@ -197,6 +198,7 @@ def run_fast_case(case: dict[str, Any], catalog_by_id: dict[str, dict[str, Any]]
     accepted = False
     published_text = ""
     submitted_refs: list[str] = []
+    selected_bindings: list[dict[str, str]] = []
     bound_keys: list[str | None] = []
     last_error: str | None = None
     attempts = 0
@@ -228,6 +230,11 @@ def run_fast_case(case: dict[str, Any], catalog_by_id: dict[str, dict[str, Any]]
             accepted = True
             published_text = validated.text
             submitted_refs = list(validated.evidence_refs)
+            selected_bindings = [
+                {"evidence_ref": b.ref, "field": b.key}
+                for b in decision.action.answer.catalog_bindings
+                if b.ref and b.key
+            ]
             bound_keys = [b.key for b in decision.action.answer.catalog_bindings]
             break
         except (ValueError, TypeError, KeyError, IndexError, json.JSONDecodeError) as exc:
@@ -235,11 +242,19 @@ def run_fast_case(case: dict[str, Any], catalog_by_id: dict[str, dict[str, Any]]
             repair = RepairFeedback(code="MISSING_EVIDENCE", allowed_next_actions=[ActionKind.FINAL_ANSWER])
 
     # Evaluate using the canonical BenchmarkEvaluator (zero duplicated evaluator!)
+    dumped_products = [p.model_dump(mode="json") for p in products]
+    accepted_prods = [p for p in dumped_products if p.get("evidence_ref") in set(submitted_refs)]
+    published_facts, incomplete_pids = extract_published_facts(published_text, accepted_prods)
     obs_dict = {
+        "status": "SUCCESS" if accepted else "FAILED",
+        "accepted_evidence_refs": submitted_refs if accepted else [],
+        "selected_bindings": selected_bindings,
+        "published_facts": published_facts,
+        "incomplete_spec_products": sorted(incomplete_pids),
         "tools_executed": [{
             "tool": tool_name,
             "status": "COMPLETED",
-            "products": [p.model_dump(mode="json") for p in products],
+            "products": dumped_products,
             "evidence_refs": [p.evidence_ref for p in products],
         }]
     }

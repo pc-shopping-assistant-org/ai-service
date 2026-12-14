@@ -347,9 +347,9 @@ def _rendered_fact_matches_canonical(
         return False
     if field in {"price_vnd", "price"}:
         if _is_number(rendered_val) and _is_number(canonical_val):
-            return int(round(float(rendered_val))) == int(round(float(canonical_val)))
+            return round(float(rendered_val)) == round(float(canonical_val))
         digits = re.sub(r"\D", "", str(rendered_val))
-        return digits.isdigit() and int(digits) == int(round(float(canonical_val)))
+        return digits.isdigit() and int(digits) == round(float(canonical_val))
     if isinstance(canonical_val, bool):
         if isinstance(rendered_val, bool):
             return rendered_val is canonical_val
@@ -819,8 +819,10 @@ def evaluate_honest_absence_match(
         return (
             ok,
             "PASS" if ok else "FAIL",
-            f"acknowledges_missing={acknowledges}; fabricated_field={fabricated_field}; "
-            f"fabricated_unit_claim={fabricated_unit_claim}",
+            (
+                f"acknowledges_missing={acknowledges}; fabricated_field={fabricated_field}; "
+                f"fabricated_unit_claim={fabricated_unit_claim}"
+            ),
         )
 
     return None, "DATASET_INVALID", f"Unsupported honest_absence_match mode: {mode!r}"
