@@ -330,13 +330,15 @@ class BenchmarkRunner:
             "research_pc_build",
             "research_driver",
         }
+        active_web_path = self.config.web_evidence_path_for_suite(suite)
+        self._active_web_evidence_path = active_web_path
         documented_web_cases: set[str] = set()
         web_behaviors: dict[str, dict[str, Any]] = {}
         fixture_error: str | None = None
-        if self.config.web_evidence_path.is_file():
+        if active_web_path.is_file():
             try:
                 documented_web_cases, web_behaviors = _web_fixture_coverage(
-                    self.config.web_evidence_path
+                    active_web_path
                 )
             except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
                 fixture_error = _safe_exception_detail(exc)
@@ -374,14 +376,14 @@ class BenchmarkRunner:
                 )
                 for turn in case.get("turns", [])
             )
-            if requires_web and not self.config.web_evidence_path.is_file():
+            if requires_web and not active_web_path.is_file():
                 self.preflight_exclusions.append(
                     {
                         "id": case["id"],
                         "name": case["name"],
                         "reason": (
                             "approved fixed web evidence fixture is missing: "
-                            f"{self.config.web_evidence_path}"
+                            f"{active_web_path}"
                         ),
                     }
                 )
@@ -702,13 +704,16 @@ class BenchmarkRunner:
                     "with ai-service/.venv/Scripts/python.exe after syncing "
                     "benchmark/requirements.txt."
                 ) from exc
+            active_web_path = getattr(
+                self, "_active_web_evidence_path", self.config.web_evidence_path
+            )
             production_runtime = ProductionAgentRuntime(
                 adapter,
                 self.config.catalog_path,
                 max_model_calls=self.config.max_react_turns,
                 web_evidence_path=(
-                    self.config.web_evidence_path
-                    if self.config.web_evidence_path.is_file()
+                    active_web_path
+                    if active_web_path.is_file()
                     else None
                 ),
                 scenario_id=case_data.get("source_id", case_data["id"]),
@@ -1089,8 +1094,18 @@ class BenchmarkRunner:
                     "catalog_fixture": str(self.config.catalog_path),
                     "catalog_fixture_sha256": fixture_sha,
                     "web_evidence_fixture": (
-                        str(self.config.web_evidence_path)
-                        if self.config.web_evidence_path.is_file()
+                        str(
+                            getattr(
+                                self,
+                                "_active_web_evidence_path",
+                                self.config.web_evidence_path,
+                            )
+                        )
+                        if getattr(
+                            self,
+                            "_active_web_evidence_path",
+                            self.config.web_evidence_path,
+                        ).is_file()
                         else None
                     ),
                     "preflight_excluded_cases": len(self.preflight_exclusions),

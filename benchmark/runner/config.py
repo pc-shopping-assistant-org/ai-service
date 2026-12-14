@@ -49,7 +49,15 @@ class BenchmarkConfig:
     unseen_holdout_manifest_path: Path = BENCHMARK_ROOT / "dataset" / "unseen_holdout_suite.json"
     catalog_path: Path = BENCHMARK_ROOT / "fixtures" / "catalog_snapshot.json"
     web_evidence_path: Path = BENCHMARK_ROOT / "fixtures" / "web_evidence.json"
+    common_web_evidence_path: Path = (
+        BENCHMARK_ROOT / "fixtures" / "common_web_evidence.json"
+    )
     output_dir: Path = BENCHMARK_ROOT / "results" / "runs"
+
+    def web_evidence_path_for_suite(self, suite: str) -> Path:
+        if suite in {"smoke", "common", "unseen_holdout"}:
+            return self.common_web_evidence_path
+        return self.web_evidence_path
 
     dry_run: bool = False
     groups: list[str] = field(default_factory=lambda: list("ABCDEFGHIJKLM"))

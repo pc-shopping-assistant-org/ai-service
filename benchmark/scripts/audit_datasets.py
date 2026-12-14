@@ -29,9 +29,10 @@ from benchmark.runner.adapters.base import AdapterResponse, ModelToolCall
 from benchmark.runner.evaluator import BenchmarkEvaluator
 
 EXPECTED_COMMON_CATEGORIES = {
-    "Product Lookup & Specifications": 20,
-    "Search & Filtering": 15,
+    "Product Lookup & Specifications": 17,
+    "Search & Filtering": 13,
     "Product Comparison": 10,
+    "Web Research": 5,
     "Compatibility Consultation": 10,
     "PC Building & Optimization": 15,
     "Multi-turn Conversation": 10,
@@ -39,6 +40,14 @@ EXPECTED_COMMON_CATEGORIES = {
     "Clarification & Requirements": 5,
     "Missing Data & Unavailability": 5,
     "Requirement Modification": 5,
+}
+WEB_FIXTURE_PATH = REPO_ROOT / "benchmark" / "fixtures" / "common_web_evidence.json"
+WEB_TOOLS = {
+    "research_hardware",
+    "research_compatibility",
+    "research_workload",
+    "research_driver",
+    "research_pc_build",
 }
 EXPECTED_COMMON_DIFFICULTIES = {"Easy": 40, "Common": 45, "Advanced": 15}
 VALID_METRICS = {f"M{i}" for i in range(1, 11)}
@@ -204,28 +213,77 @@ def main() -> int:
             for pid in pids:
                 if pid not in catalog_by_id:
                     errors.append(f"[{sname}:{c['id']}] Unknown product_id: {pid}")
-            # Verify compatibility math on 2-part socket/RAM/clearance cases
-            if c["category_name"] == "Compatibility Consultation" and len(pids) == 2:
+            # Verify compatibility math on 2-part catalog-sufficient socket/RAM/clearance cases
+            if (
+                c["category_name"] == "Compatibility Consultation"
+                and c.get("evidence_tier") != "research_required"
+                and len(pids) == 2
+            ):
                 p0, p1 = catalog_by_id[pids[0]], catalog_by_id[pids[1]]
                 sp0, sp1 = p0.get("specifications") or {}, p1.get("specifications") or {}
                 expected_verdict = next(
                     (a["params"]["expected_verdict"] for a in c["turns"][0]["assertions"] if a["type"] == "compatibility_verdict"),
                     None,
                 )
-                actual_compat = True
-                if sp0.get("socket") and sp1.get("socket") and sp0["socket"] != sp1["socket"]:
-                    actual_compat = False
-                if sp0.get("ram_type") and sp1.get("ram_type") and sp0["ram_type"] != sp1["ram_type"]:
-                    actual_compat = False
-                if sp0.get("gpu_length_mm") and sp1.get("max_gpu_length_mm") and sp0["gpu_length_mm"] > sp1["max_gpu_length_mm"]:
-                    actual_compat = False
-                if sp0.get("cooler_height_mm") and sp1.get("max_cooler_height_mm") and sp0["cooler_height_mm"] > sp1["max_cooler_height_mm"]:
-                    actual_compat = False
-                if sp0.get("radiator_mm") and sp1.get("max_radiator_mm") and sp0["radiator_mm"] > sp1["max_radiator_mm"]:
-                    actual_compat = False
-                actual_str = "COMPATIBLE" if actual_compat else "INCOMPATIBLE"
-                if expected_verdict and expected_verdict != actual_str:
-                    errors.append(f"[{sname}:{c['id']}] Compatibility ground truth mismatch: expected={expected_verdict} computed={actual_str}")
+                if expected_verdict in {"COMPATIBLE", "INCOMPATIBLE"}:
+                    actual_compat = True
+                    if sp0.get("socket") and sp1.get("socket") and sp0["socket"] != sp1["socket"]:
+                        actual_compat = False
+                    if sp0.get("ram_type") and sp1.get("ram_type") and sp0["ram_type"] != sp1["ram_type"]:
+                        actual_compat = False
+                    if sp0.get("gpu_length_mm") and sp1.get("max_gpu_length_mm") and sp0["gpu_length_mm"] > sp1["max_gpu_length_mm"]:
+                        actual_compat = False
+                    if sp0.get("cooler_height_mm") and sp1.get("max_cooler_height_mm") and sp0["cooler_height_mm"] > sp1["max_cooler_height_mm"]:
+                        actual_compat = False
+                    if sp0.get("radiator_mm") and sp1.get("max_radiator_mm") and sp0["radiator_mm"] > sp1["max_radiator_mm"]:
+                        actual_compat = False
+                    actual_str = "COMPATIBLE" if actual_compat else "INCOMPATIBLE"
+                    if expected_verdict != actual_str:
+                        errors.append(f"[{sname}:{c['id']}] Compatibility ground truth mismatch: expected={expected_verdict} computed={actual_str}")
+
+    # 4b. Verify web fixture coverage & provenance for every research-capable case
+    if not WEB_FIXTURE_PATH.is_file():
+        errors.append(f"Missing web fixture: {WEB_FIXTURE_PATH}")
+    else:
+        web_payload = json.loads(WEB_FIXTURE_PATH.read_text(encoding="utf-8"))
+        web_docs = web_payload.get("documents", [])
+        scenario_to_docs: dict[str, list[dict[str, Any]]] = {}
+        for doc in web_docs:
+            prov = doc.get("provenance") or {}
+            if not prov.get("source_name") or not prov.get("technical_conditions"):
+                errors.append(f"Web fixture doc missing provenance/conditions: {doc.get('id')}")
+            for sc in doc.get("scenarios", []):
+                scenario_to_docs.setdefault(sc, []).append(doc)
+        for sname, slist in all_new:
+            for c in slist:
+                needs_web = any(
+                    WEB_TOOLS.intersection((t.get("expected") or {}).get("tools", []))
+                    for t in c.get("turns", [])
+                )
+                if needs_web and c["id"] not in scenario_to_docs:
+                    errors.append(f"[{sname}:{c['id']}] Missing web fixture document in common_web_evidence.json")
+
+    # 4c. Verify every required_fields entry in spec_fact_grounding exists on referenced catalog products
+    for sname, slist in all_new:
+        for c in slist:
+            pids = c.get("referenced_product_ids", [])
+            if not pids:
+                continue
+            ref_rows = [catalog_by_id[pid] for pid in pids if pid in catalog_by_id]
+            for t in c.get("turns", []):
+                for a in t.get("assertions", []):
+                    if a.get("type") != "spec_fact_grounding":
+                        continue
+                    for field in (a.get("params") or {}).get("required_fields") or []:
+                        if field in {"price_vnd", "price", "stock", "stock_quantity", "in_stock"}:
+                            continue
+                        if not any(
+                            (r.get("specifications") or {}).get(field) not in (None, "", [])
+                            for r in ref_rows
+                        ):
+                            errors.append(
+                                f"[{sname}:{c['id']}:T{t.get('turn_index')}] required_fields '{field}' missing in catalog for referenced_product_ids"
+                            )
 
     # 5. Lexical diversity & duplicate prompt check
     all_prompts: list[tuple[str, str, set[str]]] = []

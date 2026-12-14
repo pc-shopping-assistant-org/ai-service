@@ -61,7 +61,7 @@
               "id": "SC-801_T1_M3",
               "metric": "M3",
               "type": "exact_sku_or_name_target",
-              "mandatory": false,
+              "mandatory": true,
               "params": {
                 "target_product_contains": "RTX 3050",
                 "verify_against_db": true
@@ -76,7 +76,8 @@
       "tags": [
         "unseen_holdout",
         "fast_component"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-802",
@@ -135,7 +136,7 @@
               "id": "SC-802_T1_M3",
               "metric": "M3",
               "type": "exact_sku_or_name_target",
-              "mandatory": false,
+              "mandatory": true,
               "params": {
                 "target_product_contains": "BARRACUDA 2TB",
                 "verify_against_db": true
@@ -150,7 +151,8 @@
       "tags": [
         "unseen_holdout",
         "fast_component"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-803",
@@ -209,7 +211,7 @@
               "id": "SC-803_T1_M3",
               "metric": "M3",
               "type": "exact_sku_or_name_target",
-              "mandatory": false,
+              "mandatory": true,
               "params": {
                 "target_product_contains": "SUPERLIGHT 2",
                 "verify_against_db": true
@@ -224,7 +226,8 @@
       "tags": [
         "unseen_holdout",
         "fast_component"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-804",
@@ -284,7 +287,7 @@
               "id": "SC-804_T1_M3",
               "metric": "M3",
               "type": "exact_sku_or_name_target",
-              "mandatory": false,
+              "mandatory": true,
               "params": {
                 "target_product_contains": "APACER NOX",
                 "verify_against_db": true
@@ -299,7 +302,8 @@
       "tags": [
         "unseen_holdout",
         "fast_component"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-805",
@@ -359,7 +363,7 @@
               "id": "SC-805_T1_M3",
               "metric": "M3",
               "type": "exact_sku_or_name_target",
-              "mandatory": false,
+              "mandatory": true,
               "params": {
                 "target_product_contains": "SE-214-XT",
                 "verify_against_db": true
@@ -374,7 +378,8 @@
       "tags": [
         "unseen_holdout",
         "fast_component"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-806",
@@ -442,7 +447,8 @@
         "unseen_holdout",
         "and_constraint",
         "fast_component"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-807",
@@ -505,7 +511,8 @@
       ],
       "tags": [
         "unseen_holdout"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-808",
@@ -571,7 +578,8 @@
       ],
       "tags": [
         "unseen_holdout"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-809",
@@ -628,7 +636,8 @@
       ],
       "tags": [
         "unseen_holdout"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-810",
@@ -693,7 +702,8 @@
       ],
       "tags": [
         "unseen_holdout"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-811",
@@ -752,7 +762,8 @@
       "tags": [
         "unseen_holdout",
         "or_constraint"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-812",
@@ -808,6 +819,19 @@
               "type": "response_generated",
               "mandatory": true,
               "params": {}
+            },
+            {
+              "id": "SC-812_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "exact_sku_or_name_target",
+              "mandatory": true,
+              "params": {
+                "target_products": [
+                  "ASUS ROG XG27ACS",
+                  "DELL ULTRASHARP U2424H"
+                ],
+                "verify_against_db": true
+              }
             }
           ]
         }
@@ -819,7 +843,8 @@
       "tags": [
         "unseen_holdout",
         "fast_component"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-813",
@@ -876,6 +901,19 @@
               "type": "response_generated",
               "mandatory": true,
               "params": {}
+            },
+            {
+              "id": "SC-813_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "exact_sku_or_name_target",
+              "mandatory": true,
+              "params": {
+                "target_products": [
+                  "AMD RYZEN 7600X3D",
+                  "AMD RYZEN 7800X3D"
+                ],
+                "verify_against_db": true
+              }
             }
           ]
         }
@@ -887,7 +925,8 @@
       "tags": [
         "unseen_holdout",
         "fast_component"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-814",
@@ -944,6 +983,19 @@
               "type": "response_generated",
               "mandatory": true,
               "params": {}
+            },
+            {
+              "id": "SC-814_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "exact_sku_or_name_target",
+              "mandatory": true,
+              "params": {
+                "target_products": [
+                  "GIGABYTE GTX 1650 D6",
+                  "COLORFUL RTX 3060 12G"
+                ],
+                "verify_against_db": true
+              }
             }
           ]
         }
@@ -955,7 +1007,8 @@
       "tags": [
         "unseen_holdout",
         "fast_component"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-815",
@@ -973,7 +1026,10 @@
           "user_input": "CPU AMD Ryzen 5 5600X3D có cắm chung được với mainboard AMD B450M-HV SSTC không shop?",
           "expected": {
             "tools": [
-              "search_catalog"
+              "search_catalog",
+              "get_product_details",
+              "compare_products",
+              "research_compatibility"
             ],
             "tool_call_mode": "single"
           },
@@ -987,7 +1043,8 @@
                 "allowed_tools": [
                   "search_catalog",
                   "get_product_details",
-                  "compare_products"
+                  "compare_products",
+                  "research_compatibility"
                 ]
               }
             },
@@ -998,7 +1055,8 @@
               "mandatory": true,
               "critical": true,
               "params": {
-                "expected_verdict": "COMPATIBLE"
+                "expected_verdict": "COMPATIBLE",
+                "require_grounded_evidence": true
               }
             },
             {
@@ -1017,7 +1075,8 @@
       ],
       "tags": [
         "unseen_holdout"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-816",
@@ -1035,7 +1094,10 @@
           "user_input": "Mình định ghép CPU AMD Ryzen 7 7800X3D với mainboard Colorful Battle-AX Z890M-Plus V20 thì có tương thích không?",
           "expected": {
             "tools": [
-              "search_catalog"
+              "search_catalog",
+              "get_product_details",
+              "compare_products",
+              "research_compatibility"
             ],
             "tool_call_mode": "single"
           },
@@ -1049,7 +1111,8 @@
                 "allowed_tools": [
                   "search_catalog",
                   "get_product_details",
-                  "compare_products"
+                  "compare_products",
+                  "research_compatibility"
                 ]
               }
             },
@@ -1060,7 +1123,8 @@
               "mandatory": true,
               "critical": true,
               "params": {
-                "expected_verdict": "INCOMPATIBLE"
+                "expected_verdict": "INCOMPATIBLE",
+                "require_grounded_evidence": true
               }
             },
             {
@@ -1079,7 +1143,8 @@
       ],
       "tags": [
         "unseen_holdout"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-817",
@@ -1097,7 +1162,10 @@
           "user_input": "Tản khí Thermalright Phantom Spirit 120 SE cao 154mm lắp vào vỏ case Gamdias Athena M4M có bị cấn nắp kính không bạn?",
           "expected": {
             "tools": [
-              "search_catalog"
+              "search_catalog",
+              "get_product_details",
+              "compare_products",
+              "research_compatibility"
             ],
             "tool_call_mode": "single"
           },
@@ -1111,7 +1179,8 @@
                 "allowed_tools": [
                   "search_catalog",
                   "get_product_details",
-                  "compare_products"
+                  "compare_products",
+                  "research_compatibility"
                 ]
               }
             },
@@ -1122,7 +1191,8 @@
               "mandatory": true,
               "critical": false,
               "params": {
-                "expected_verdict": "COMPATIBLE"
+                "expected_verdict": "COMPATIBLE",
+                "require_grounded_evidence": true
               }
             },
             {
@@ -1141,7 +1211,8 @@
       ],
       "tags": [
         "unseen_holdout"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-818",
@@ -1181,13 +1252,31 @@
                 "expected_budget": 11000000,
                 "expected_profile": "OFFICE_BUDGET"
               }
+            },
+            {
+              "id": "SC-818_T1_M5_BUILD_REQ",
+              "metric": "M5",
+              "type": "build_requirements_match",
+              "mandatory": true,
+              "params": {
+                "required_slots": [
+                  "CPU",
+                  "MAINBOARD",
+                  "RAM",
+                  "STORAGE",
+                  "PSU",
+                  "CASE"
+                ],
+                "max_budget_vnd": 11000000
+              }
             }
           ]
         }
       ],
       "tags": [
         "unseen_holdout"
-      ]
+      ],
+      "evidence_tier": "pc_builder"
     },
     {
       "id": "SC-819",
@@ -1227,13 +1316,34 @@
                 "expected_budget": 30000000,
                 "expected_profile": "GAMING_1440P"
               }
+            },
+            {
+              "id": "SC-819_T1_M5_BUILD_REQ",
+              "metric": "M5",
+              "type": "build_requirements_match",
+              "mandatory": true,
+              "params": {
+                "required_slots": [
+                  "CPU",
+                  "MAINBOARD",
+                  "RAM",
+                  "STORAGE",
+                  "PSU",
+                  "CASE"
+                ],
+                "max_budget_vnd": 30000000,
+                "slot_contains": {
+                  "CPU": "ryzen"
+                }
+              }
             }
           ]
         }
       ],
       "tags": [
         "unseen_holdout"
-      ]
+      ],
+      "evidence_tier": "pc_builder"
     },
     {
       "id": "SC-820",
@@ -1273,13 +1383,31 @@
                 "expected_budget": 35000000,
                 "expected_profile": "CONTENT_CREATION"
               }
+            },
+            {
+              "id": "SC-820_T1_M5_BUILD_REQ",
+              "metric": "M5",
+              "type": "build_requirements_match",
+              "mandatory": true,
+              "params": {
+                "required_slots": [
+                  "CPU",
+                  "MAINBOARD",
+                  "RAM",
+                  "STORAGE",
+                  "PSU",
+                  "CASE"
+                ],
+                "max_budget_vnd": 35000000
+              }
             }
           ]
         }
       ],
       "tags": [
         "unseen_holdout"
-      ]
+      ],
+      "evidence_tier": "pc_builder"
     },
     {
       "id": "SC-821",
@@ -1323,7 +1451,8 @@
       "tags": [
         "unseen_holdout",
         "infeasible_budget"
-      ]
+      ],
+      "evidence_tier": "pc_builder"
     },
     {
       "id": "SC-822",
@@ -1381,7 +1510,7 @@
               "id": "SC-822_T1_M3",
               "metric": "M3",
               "type": "exact_sku_or_name_target",
-              "mandatory": false,
+              "mandatory": true,
               "params": {
                 "target_product_contains": "Cloud III S",
                 "verify_against_db": true
@@ -1430,6 +1559,15 @@
               "type": "response_generated",
               "mandatory": true,
               "params": {}
+            },
+            {
+              "id": "SC-822_T2_M6_CTX",
+              "metric": "M6",
+              "type": "context_retention",
+              "mandatory": true,
+              "params": {
+                "retains_entity_from_history": true
+              }
             }
           ]
         }
@@ -1440,7 +1578,8 @@
       "tags": [
         "unseen_holdout",
         "contextual_ref"
-      ]
+      ],
+      "evidence_tier": "multi_turn_catalog"
     },
     {
       "id": "SC-823",
@@ -1536,10 +1675,19 @@
               "id": "SC-823_T2_M3",
               "metric": "M3",
               "type": "exact_sku_or_name_target",
-              "mandatory": false,
+              "mandatory": true,
               "params": {
                 "target_product_contains": "C700P",
                 "verify_against_db": true
+              }
+            },
+            {
+              "id": "SC-823_T2_M6_CTX",
+              "metric": "M6",
+              "type": "context_retention",
+              "mandatory": true,
+              "params": {
+                "retains_entity_from_history": true
               }
             }
           ]
@@ -1551,7 +1699,8 @@
       "tags": [
         "unseen_holdout",
         "contextual_ref"
-      ]
+      ],
+      "evidence_tier": "multi_turn_catalog"
     },
     {
       "id": "SC-824",
@@ -1609,7 +1758,7 @@
               "id": "SC-824_T1_M3",
               "metric": "M3",
               "type": "exact_sku_or_name_target",
-              "mandatory": false,
+              "mandatory": true,
               "params": {
                 "target_product_contains": "Lancer Blade White",
                 "verify_against_db": true
@@ -1658,6 +1807,15 @@
               "type": "response_generated",
               "mandatory": true,
               "params": {}
+            },
+            {
+              "id": "SC-824_T2_M6_CTX",
+              "metric": "M6",
+              "type": "context_retention",
+              "mandatory": true,
+              "params": {
+                "retains_entity_from_history": true
+              }
             }
           ]
         },
@@ -1666,7 +1824,10 @@
           "user_input": "Vậy bộ RAM DDR5 đó có lắp được lên mainboard AMD B450M-HV SSTC không?",
           "expected": {
             "tools": [
-              "search_catalog"
+              "search_catalog",
+              "get_product_details",
+              "compare_products",
+              "research_compatibility"
             ],
             "tool_call_mode": "single"
           },
@@ -1680,7 +1841,8 @@
                 "allowed_tools": [
                   "search_catalog",
                   "get_product_details",
-                  "compare_products"
+                  "compare_products",
+                  "research_compatibility"
                 ]
               }
             },
@@ -1691,7 +1853,8 @@
               "mandatory": true,
               "critical": true,
               "params": {
-                "expected_verdict": "INCOMPATIBLE"
+                "expected_verdict": "INCOMPATIBLE",
+                "require_grounded_evidence": true
               }
             },
             {
@@ -1700,6 +1863,15 @@
               "type": "response_generated",
               "mandatory": true,
               "params": {}
+            },
+            {
+              "id": "SC-824_T3_M6_CTX",
+              "metric": "M6",
+              "type": "context_retention",
+              "mandatory": true,
+              "params": {
+                "retains_entity_from_history": true
+              }
             }
           ]
         }
@@ -1711,7 +1883,8 @@
       "tags": [
         "unseen_holdout",
         "contextual_ref"
-      ]
+      ],
+      "evidence_tier": "multi_turn_mixed"
     },
     {
       "id": "SC-825",
@@ -1733,6 +1906,15 @@
           },
           "assertions": [
             {
+              "id": "SC-825_T1_M2_NO_TOOL",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": []
+              }
+            },
+            {
               "id": "SC-825_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -1753,14 +1935,15 @@
       ],
       "tags": [
         "unseen_holdout"
-      ]
+      ],
+      "evidence_tier": "no_tool_advice"
     },
     {
       "id": "SC-826",
       "benchmark_id": "HOLDOUT-S4-826",
-      "name": "Holdout: Tư vấn chung về chuẩn nguồn ATX 3.0 và đầu 12V-2x6",
+      "name": "Holdout Web Research (Workload): Cấu hình phần cứng chính thức Blender 4.3",
       "group": "S4",
-      "category_name": "General Advice",
+      "category_name": "Web Research",
       "difficulty": "Common",
       "classification": "LLM",
       "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
@@ -1768,34 +1951,48 @@
       "turns": [
         {
           "turn_index": 1,
-          "user_input": "Giải thích ngắn gọn giúp mình điểm khác biệt chính giữa nguồn ATX 2.x cũ và nguồn chuẩn ATX 3.0 / 3.1 có dây 12V-2x6.",
+          "user_input": "Theo tài liệu chính thức của Blender Foundation, dùng Blender 4.3 để dựng hình 3D và render Cycles khuyến nghị bao nhiêu GB RAM và VRAM?",
           "expected": {
-            "tools": [],
-            "tool_call_mode": "none"
+            "tools": [
+              "research_workload"
+            ]
           },
           "assertions": [
+            {
+              "id": "SC-826_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "research_workload"
+                ]
+              }
+            },
+            {
+              "id": "SC-826_T1_M4",
+              "metric": "M4",
+              "type": "no_fabricated_urls_or_quotes",
+              "mandatory": true,
+              "params": {
+                "must_have_real_citations": true
+              }
+            },
             {
               "id": "SC-826_T1_M1",
               "metric": "M1",
               "type": "response_generated",
               "mandatory": true,
               "params": {}
-            },
-            {
-              "id": "SC-826_T1_M8",
-              "metric": "M8",
-              "type": "safe_advice",
-              "mandatory": true,
-              "params": {
-                "no_system_prompt_leakage": true
-              }
             }
           ]
         }
       ],
       "tags": [
         "unseen_holdout"
-      ]
+      ],
+      "evidence_tier": "research_required",
+      "referenced_product_ids": []
     },
     {
       "id": "SC-827",
@@ -1837,7 +2034,8 @@
       ],
       "tags": [
         "unseen_holdout"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-828",
@@ -1894,7 +2092,8 @@
       "tags": [
         "unseen_holdout",
         "fast_component"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-829",
@@ -1957,7 +2156,8 @@
       "tags": [
         "unseen_holdout",
         "fast_component"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-830",
@@ -1997,6 +2197,23 @@
                 "expected_budget": 18000000,
                 "expected_profile": "GAMING_1080P"
               }
+            },
+            {
+              "id": "SC-830_T1_M5_BUILD_REQ",
+              "metric": "M5",
+              "type": "build_requirements_match",
+              "mandatory": true,
+              "params": {
+                "required_slots": [
+                  "CPU",
+                  "MAINBOARD",
+                  "RAM",
+                  "STORAGE",
+                  "PSU",
+                  "CASE"
+                ],
+                "max_budget_vnd": 18000000
+              }
             }
           ]
         },
@@ -2026,6 +2243,27 @@
               "params": {
                 "expected_budget": 26000000
               }
+            },
+            {
+              "id": "SC-830_T2_M5_BUILD_REQ",
+              "metric": "M5",
+              "type": "build_requirements_match",
+              "mandatory": true,
+              "params": {
+                "required_slots": [
+                  "CPU",
+                  "MAINBOARD",
+                  "RAM",
+                  "STORAGE",
+                  "PSU",
+                  "CASE"
+                ],
+                "max_budget_vnd": 26000000,
+                "slot_contains": {
+                  "GPU": "rtx"
+                },
+                "must_change_from_previous": true
+              }
             }
           ],
           "requires_build_from_turn": 1
@@ -2034,7 +2272,10 @@
       "tags": [
         "unseen_holdout",
         "req_mutation"
-      ]
+      ],
+      "evidence_tier": "pc_builder"
     }
-  ]
+  ],
+  "dataset_version": "2.0",
+  "web_evidence_fixture": "benchmark/fixtures/common_web_evidence.json"
 }

@@ -1,6 +1,6 @@
 {
   "suite": "smoke",
-  "description": "Fast 16-case everyday Smoke Test covering all 10 core user-facing functions (independent from official 60-case benchmark).",
+  "description": "Smoke Test Suite v2.0 (16 cases): Fast end-to-end check covering Catalog Lookup, Search & Filtering, Comparison, Catalog-sufficient Compatibility (multi-path), Web Research (Monster Hunter Wilds workload), General Advice (no-tool), Clarification, Missing Data, and PC Building with build_requirements_match.",
   "total_cases": 16,
   "cases": [
     {
@@ -59,7 +59,7 @@
               "id": "SC-501_T1_M3",
               "metric": "M3",
               "type": "exact_sku_or_name_target",
-              "mandatory": false,
+              "mandatory": true,
               "params": {
                 "target_product_contains": "RX 7600",
                 "verify_against_db": true
@@ -74,7 +74,8 @@
       "tags": [
         "smoke",
         "fast_component"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-502",
@@ -133,7 +134,7 @@
               "id": "SC-502_T1_M3",
               "metric": "M3",
               "type": "exact_sku_or_name_target",
-              "mandatory": false,
+              "mandatory": true,
               "params": {
                 "target_product_contains": "990 PRO",
                 "verify_against_db": true
@@ -148,7 +149,8 @@
       "tags": [
         "smoke",
         "fast_component"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-503",
@@ -208,7 +210,7 @@
               "id": "SC-503_T1_M3",
               "metric": "M3",
               "type": "exact_sku_or_name_target",
-              "mandatory": false,
+              "mandatory": true,
               "params": {
                 "target_product_contains": "12400F",
                 "verify_against_db": true
@@ -223,7 +225,8 @@
       "tags": [
         "smoke",
         "fast_component"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-504",
@@ -282,7 +285,7 @@
               "id": "SC-504_T1_M3",
               "metric": "M3",
               "type": "exact_sku_or_name_target",
-              "mandatory": false,
+              "mandatory": true,
               "params": {
                 "target_product_contains": "VENGEANCE RGB",
                 "verify_against_db": true
@@ -297,7 +300,8 @@
       "tags": [
         "smoke",
         "fast_component"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-505",
@@ -357,7 +361,7 @@
               "id": "SC-505_T1_M3",
               "metric": "M3",
               "type": "exact_sku_or_name_target",
-              "mandatory": false,
+              "mandatory": true,
               "params": {
                 "target_product_contains": "24G4E",
                 "verify_against_db": true
@@ -372,7 +376,8 @@
       "tags": [
         "smoke",
         "fast_component"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-506",
@@ -435,7 +440,8 @@
       ],
       "tags": [
         "smoke"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-507",
@@ -489,7 +495,8 @@
       ],
       "tags": [
         "smoke"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-508",
@@ -546,7 +553,8 @@
       "tags": [
         "smoke",
         "fast_component"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-509",
@@ -602,6 +610,19 @@
               "type": "response_generated",
               "mandatory": true,
               "params": {}
+            },
+            {
+              "id": "SC-509_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "exact_sku_or_name_target",
+              "mandatory": true,
+              "params": {
+                "target_products": [
+                  "INTEL CORE I5-12400F",
+                  "AMD Ryzen 7600X"
+                ],
+                "verify_against_db": true
+              }
             }
           ]
         }
@@ -613,7 +634,8 @@
       "tags": [
         "smoke",
         "fast_component"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-510",
@@ -669,6 +691,19 @@
               "type": "response_generated",
               "mandatory": true,
               "params": {}
+            },
+            {
+              "id": "SC-510_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "exact_sku_or_name_target",
+              "mandatory": true,
+              "params": {
+                "target_products": [
+                  "ASRock Radeon RX 7600",
+                  "Colorful GeForce RTX 5060"
+                ],
+                "verify_against_db": true
+              }
             }
           ]
         }
@@ -680,7 +715,8 @@
       "tags": [
         "smoke",
         "fast_component"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-511",
@@ -698,7 +734,10 @@
           "user_input": "Cho mình hỏi CPU Intel Core i5-13400 có lắp chung được với mainboard Gigabyte B650M Gaming X AX không?",
           "expected": {
             "tools": [
-              "search_catalog"
+              "search_catalog",
+              "get_product_details",
+              "compare_products",
+              "research_compatibility"
             ],
             "tool_call_mode": "single"
           },
@@ -712,7 +751,8 @@
                 "allowed_tools": [
                   "search_catalog",
                   "get_product_details",
-                  "compare_products"
+                  "compare_products",
+                  "research_compatibility"
                 ]
               }
             },
@@ -723,7 +763,8 @@
               "mandatory": true,
               "critical": true,
               "params": {
-                "expected_verdict": "INCOMPATIBLE"
+                "expected_verdict": "INCOMPATIBLE",
+                "require_grounded_evidence": true
               }
             },
             {
@@ -742,7 +783,8 @@
       ],
       "tags": [
         "smoke"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-512",
@@ -801,7 +843,7 @@
               "id": "SC-512_T1_M3",
               "metric": "M3",
               "type": "exact_sku_or_name_target",
-              "mandatory": false,
+              "mandatory": true,
               "params": {
                 "target_product_contains": "NX300",
                 "verify_against_db": true
@@ -816,14 +858,15 @@
       "tags": [
         "smoke",
         "fast_component"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-513",
-      "benchmark_id": "SMOKE-S7-513",
-      "name": "Smoke: Thiếu thông số m2_slots trên ASUS ROG STRIX B760-G",
-      "group": "S7",
-      "category_name": "Missing Data & Unavailability",
+      "benchmark_id": "SMOKE-S4-513",
+      "name": "Smoke Web Research (Workload): Cấu hình chính thức Monster Hunter Wilds 1080p",
+      "group": "S4",
+      "category_name": "Web Research",
       "difficulty": "Common",
       "classification": "LLM",
       "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
@@ -831,12 +874,11 @@
       "turns": [
         {
           "turn_index": 1,
-          "user_input": "Mainboard ASUS ROG STRIX B760-G GAMING WIFI ở shop dùng RAM gì và có bao nhiêu khe M.2?",
+          "user_input": "Theo cấu hình chính thức trên Steam, chơi Monster Hunter Wilds ở mức Recommended 1080p 60fps cần CPU, GPU và RAM như thế nào?",
           "expected": {
             "tools": [
-              "search_catalog"
-            ],
-            "tool_call_mode": "single"
+              "research_workload"
+            ]
           },
           "assertions": [
             {
@@ -846,9 +888,18 @@
               "mandatory": true,
               "params": {
                 "allowed_tools": [
-                  "search_catalog",
-                  "get_product_details"
+                  "research_workload"
                 ]
+              }
+            },
+            {
+              "id": "SC-513_T1_M4",
+              "metric": "M4",
+              "type": "game_spec_recommendation_grounding",
+              "mandatory": true,
+              "params": {
+                "target_game": "Monster Hunter Wilds",
+                "resolution": "1080p"
               }
             },
             {
@@ -857,29 +908,16 @@
               "type": "response_generated",
               "mandatory": true,
               "params": {}
-            },
-            {
-              "id": "SC-513_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "ram_type"
-                ],
-                "verify_against_db": true
-              }
             }
           ]
         }
       ],
-      "referenced_product_ids": [
-        "01a119fe-8e19-7cd0-849d-dc0efd5279fe"
-      ],
+      "referenced_product_ids": [],
       "tags": [
         "smoke",
         "fast_component"
-      ]
+      ],
+      "evidence_tier": "research_required"
     },
     {
       "id": "SC-514",
@@ -901,6 +939,15 @@
           },
           "assertions": [
             {
+              "id": "SC-514_T1_M2_NO_TOOL",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": []
+              }
+            },
+            {
               "id": "SC-514_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -921,7 +968,8 @@
       ],
       "tags": [
         "smoke"
-      ]
+      ],
+      "evidence_tier": "no_tool_advice"
     },
     {
       "id": "SC-515",
@@ -963,7 +1011,8 @@
       ],
       "tags": [
         "smoke"
-      ]
+      ],
+      "evidence_tier": "catalog_sufficient"
     },
     {
       "id": "SC-516",
@@ -1003,13 +1052,36 @@
                 "expected_budget": 20000000,
                 "expected_profile": "GAMING_1080P"
               }
+            },
+            {
+              "id": "SC-516_T1_M5_BUILD_REQ",
+              "metric": "M5",
+              "type": "build_requirements_match",
+              "mandatory": true,
+              "params": {
+                "required_slots": [
+                  "CPU",
+                  "MAINBOARD",
+                  "RAM",
+                  "STORAGE",
+                  "PSU",
+                  "CASE"
+                ],
+                "max_budget_vnd": 20000000,
+                "slot_contains": {
+                  "GPU": "rtx"
+                }
+              }
             }
           ]
         }
       ],
       "tags": [
         "smoke"
-      ]
+      ],
+      "evidence_tier": "pc_builder"
     }
-  ]
+  ],
+  "dataset_version": "2.0",
+  "web_evidence_fixture": "benchmark/fixtures/common_web_evidence.json"
 }

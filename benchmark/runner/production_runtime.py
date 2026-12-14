@@ -531,6 +531,100 @@ def _fixed_web_evidence(path: str) -> FixedWebEvidence:
     return FixedWebEvidence(Path(path))
 
 
+_WEB_SEARCH_STOPWORDS: frozenset[str] = frozenset(
+    {
+        "official",
+        "manufacturer",
+        "product",
+        "products",
+        "specifications",
+        "specification",
+        "specs",
+        "spec",
+        "support",
+        "compatibility",
+        "compatible",
+        "requirements",
+        "requirement",
+        "system",
+        "recommended",
+        "minimum",
+        "benchmark",
+        "benchmarks",
+        "performance",
+        "review",
+        "reviews",
+        "guide",
+        "page",
+        "pages",
+        "driver",
+        "drivers",
+        "bios",
+        "firmware",
+        "dimensions",
+        "clearance",
+        "check",
+        "between",
+        "and",
+        "or",
+        "for",
+        "with",
+        "the",
+        "of",
+        "in",
+        "on",
+        "to",
+        "is",
+        "are",
+        "how",
+        "what",
+        "pc",
+        "build",
+        "desktop",
+        "card",
+        "graphics",
+        "cpu",
+        "gpu",
+        "ram",
+        "ssd",
+        "psu",
+        "case",
+        "motherboard",
+        "mainboard",
+        "cooler",
+        "monitor",
+        "windows",
+        "gaming",
+        "game",
+        "power",
+        "supply",
+        "thermal",
+        "noise",
+        "price",
+        "msrp",
+        "vs",
+    }
+)
+
+_GENERIC_NUMERIC_UNIT_RE = re.compile(
+    r"^(?:\d+(?:w|mm|cm|gb|tb|mb|hz|mhz|ghz|fps|p|k|bit|pin|v|ms|dba|rpm)?)$"
+)
+
+
+def _model_identifier_tokens(tokens: set[str]) -> set[str]:
+    """Extract hardware/version model identifiers containing digits (excluding bare units)."""
+    return {
+        token
+        for token in tokens
+        if any(ch.isdigit() for ch in token)
+        and not _GENERIC_NUMERIC_UNIT_RE.fullmatch(token)
+    } | {
+        token
+        for token in tokens
+        if token.isdigit() and len(token) >= 4 and int(token) not in {1080, 1440, 2160, 2024, 2025, 2026}
+    }
+
+
 class FixedWebSearch:
     def __init__(self, fixture: FixedWebEvidence, scenario_id: str) -> None:
         self.fixture = fixture
@@ -544,7 +638,20 @@ class FixedWebSearch:
                 category=query.category,
                 note="WEB_SEARCH_UNAVAILABLE",
             )
-        query_tokens = set(re.findall(r"[a-z0-9]+", query.query.casefold()))
+        raw_query_tokens = set(re.findall(r"[a-z0-9]+", query.query.casefold()))
+        meaningful_query = {
+            token
+            for token in raw_query_tokens
+            if len(token) >= 2 and token not in _WEB_SEARCH_STOPWORDS
+        }
+        if not meaningful_query:
+            return WebSearchResult(
+                query=query.query,
+                category=query.category,
+                items=[],
+                total_results=0,
+            )
+        query_models = _model_identifier_tokens(meaningful_query)
         candidates = []
         for document in self.fixture.for_scenario(self.scenario_id):
             host = urlsplit(document["url"]).hostname or ""
@@ -561,9 +668,41 @@ class FixedWebSearch:
                 ]
             ).casefold()
             tokens = set(re.findall(r"[a-z0-9]+", haystack))
-            score = len(query_tokens.intersection(tokens))
+            raw_overlap = raw_query_tokens.intersection(tokens)
+            meaningful_overlap = meaningful_query.intersection(tokens)
+            # Reject completely unrelated or boilerplate-only queries.
+            if meaningful_query:
+                if not meaningful_overlap:
+                    continue
+            elif not raw_overlap:
+                continue
+            model_overlap = query_models.intersection(tokens)
+            doc_models = _model_identifier_tokens(
+                {
+                    token
+                    for token in set(
+                        re.findall(
+                            r"[a-z0-9]+",
+                            " ".join(
+                                [
+                                    document.get("title", ""),
+                                    " ".join(document.get("search_terms", [])),
+                                ]
+                            ).casefold(),
+                        )
+                    )
+                    if len(token) >= 2 and token not in _WEB_SEARCH_STOPWORDS
+                }
+            )
+            # If the query names a specific hardware/version model (e.g. "4090" or "b650m")
+            # and the document also identifies specific models, require at least one matching
+            # model identifier OR >=2 meaningful non-stopword overlaps so a wrong-model query
+            # (e.g. "RTX 4090 specs" on an RTX 5070 scenario) cannot retrieve an unrelated doc.
+            if query_models and doc_models and not model_overlap and len(meaningful_overlap) < 2:
+                continue
+            score = (len(model_overlap), len(meaningful_overlap), len(raw_overlap))
             candidates.append((score, document["id"], document))
-        candidates.sort(key=lambda item: (-item[0], item[1]))
+        candidates.sort(key=lambda item: (-item[0][0], -item[0][1], -item[0][2], item[1]))
         items = [
             WebSearchItem(
                 title=document["title"],
@@ -1112,8 +1251,73 @@ def _final_text(
     return None
 
 
+def _current_turn_build_refs(
+    ledger: list[dict[str, Any]],
+    *,
+    run_id: Any | None = None,
+) -> set[str]:
+    """Return build_refs produced by COMPLETED BUILT optimizer runs in this turn."""
+    expected_run_id = str(run_id) if run_id is not None else None
+    refs: set[str] = set()
+    for record in ledger:
+        if not isinstance(record, dict):
+            continue
+        origin = record.get("origin_run_id")
+        if expected_run_id is not None and origin is not None and str(origin) != expected_run_id:
+            continue
+        result = record.get("result")
+        if not isinstance(result, dict) or result.get("status") != "COMPLETED":
+            continue
+        payload = result.get("result")
+        if not isinstance(payload, dict) or payload.get("tool") != "build_pc":
+            continue
+        receipt = payload.get("receipt")
+        if not isinstance(receipt, dict) or receipt.get("outcome") != "BUILT":
+            continue
+        build_ref = payload.get("build_ref")
+        if build_ref:
+            refs.add(str(build_ref))
+    return refs
+
+
+def _published_build_for_turn(
+    accepted: AcceptedConversationSnapshot,
+    *,
+    current_build_refs: set[str] | None = None,
+) -> bool:
+    """Verify the current turn published a fresh, non-stale build.
+
+    Matches both single-task (`answer.outcome == "BUILT"`) and multi-task
+    (`answer.outcome == "MULTI_TASK"` with a completed `BUILT` task outcome)
+    contracts, while rejecting stale builds and saved builds carried over
+    from previous turns.
+    """
+    pending = accepted.flexible
+    build = accepted.public_build
+    if pending is None or build is None or build.stale:
+        return False
+    answer = pending.answer
+    if answer is None or answer.build_ref is None:
+        return False
+    if current_build_refs is not None and str(answer.build_ref) not in current_build_refs:
+        return False
+    if answer.outcome == "BUILT":
+        return answer.status == "COMPLETED" and any(
+            task.status == "COMPLETED" for task in pending.task_outcomes
+        )
+    if answer.outcome == "MULTI_TASK":
+        return any(
+            task.status == "COMPLETED" and task.outcome == "BUILT"
+            for task in pending.task_outcomes
+        )
+    return False
+
+
 def _agent_state(
-    accepted: AcceptedConversationSnapshot, previous: AcceptedConversationSnapshot
+    accepted: AcceptedConversationSnapshot,
+    previous: AcceptedConversationSnapshot,
+    *,
+    current_build_refs: set[str] | None = None,
 ) -> dict[str, Any]:
     """Project only deterministic public state needed by benchmark assertions."""
     pending = accepted.flexible
@@ -1142,13 +1346,17 @@ def _agent_state(
         "waiting_message": pending.waiting_message,
         "missing_fields": missing_fields,
         "artifact": artifact,
-        "published_build": build is not None and not build.stale and any(
-            task.status == "COMPLETED" and task.outcome == "BUILT"
-            for task in pending.task_outcomes
+        "published_build": _published_build_for_turn(
+            accepted,
+            current_build_refs=current_build_refs,
         ),
         "build_parts": {
             part.slot.value: str(part.variant_id) for part in build.parts if part.variant_id
         } if build is not None else {},
+        "build_part_names": {
+            part.slot.value: part.name for part in build.parts if part.name
+        } if build is not None else {},
+        "total_spending_vnd": build.total_spending_vnd if build is not None else None,
         "previous_build_parts": {
             part.slot.value: str(part.variant_id)
             for part in previous_build.parts if part.variant_id
@@ -1360,7 +1568,12 @@ class ProductionAgentRuntime:
                 )
             stage = "final_text"
             text = _final_text(terminal, accepted)
-            agent_state = _agent_state(accepted, self.accepted)
+            current_build_refs = _current_turn_build_refs(ledger, run_id=run_id)
+            agent_state = _agent_state(
+                accepted,
+                self.accepted,
+                current_build_refs=current_build_refs,
+            )
             published = (
                 accepted.flexible.response or accepted.flexible.answer
                 if accepted.flexible

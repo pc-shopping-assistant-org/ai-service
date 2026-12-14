@@ -1,0 +1,510 @@
+{
+  "schema_version": 1,
+  "dataset_version": "2.0",
+  "captured_at": "2026-12-14T12:50:00Z",
+  "policy": "Independent web evidence fixture for smoke, common regression, and unseen holdout suites (SC-5xx..SC-8xx). Excerpts are grounded in real manufacturer specifications, official publisher requirements, and independent hardware reviews with explicit technical conditions and caveats. Official web_evidence.json remains unmodified.",
+  "scenario_behaviors": {},
+  "documents": [
+    {
+      "id": "asus-tuf-b650m-e-ryzen9000-bios",
+      "scenarios": ["SC-647", "SC-648", "SC-650"],
+      "title": "ASUS TUF GAMING B650M-E DDR5 — CPU Support and BIOS Updates",
+      "url": "https://www.asus.com/motherboards-components/motherboards/tuf-gaming/tuf-gaming-b650m-e/helpdesk_cpu/",
+      "provenance": {
+        "source_name": "ASUS Official Support",
+        "source_type": "OFFICIAL_MANUFACTURER",
+        "verified_at": "2026-12-14",
+        "technical_conditions": [
+          "Socket AM5, DDR5 only (4 DIMM slots, 2x M.2 slots); incompatible with Socket AM4 CPUs such as Ryzen 5 5500X3D.",
+          "AMD Ryzen 7000 Series (including Ryzen 7 7700) supported out of the box.",
+          "AMD Ryzen 9000 Series (including Ryzen 7 9700X) requires BIOS version 3024 or later (AGESA Combo AM5 PI 1.2.0.0a Patch A; 3035+ recommended).",
+          "Includes rear BIOS FlashBack button allowing USB BIOS update without a pre-installed supported CPU (use ASUS BIOSRenamer utility)."
+        ]
+      },
+      "search_terms": [
+        "ASUS TUF GAMING B650M-E DDR5",
+        "Ryzen 7 9700X",
+        "Ryzen 7 7700",
+        "Ryzen 5 5500X3D",
+        "AM5",
+        "AM4",
+        "BIOS 3024",
+        "BIOS FlashBack",
+        "AGESA",
+        "CPU support"
+      ],
+      "snippet": "ASUS TUF GAMING B650M-E uses Socket AM5 and DDR5 memory. Ryzen 7000 CPUs (such as Ryzen 7 7700) are supported natively; Ryzen 9000 CPUs (such as Ryzen 7 9700X) require BIOS 3024 or newer (updatable via rear BIOS FlashBack). Socket AM4 processors like Ryzen 5 5500X3D are physically and electrically incompatible.",
+      "content": "ASUS TUF GAMING B650M-E and TUF GAMING B650M-E WIFI specifications and CPU support list (Socket AM5, AMD B650 chipset, 4x DDR5 DIMM slots, 2x M.2 slots, Micro-ATX). AMD Ryzen 7000 Series processors including AMD Ryzen 7 7700 are supported out of the box on initial factory BIOS versions. AMD Ryzen 9000 Series processors including AMD Ryzen 7 9700X are officially supported starting from BIOS version 3024 (AGESA Combo AM5 PI 1.2.0.0a Patch A); ASUS recommends updating to BIOS 3035 or newer for subsequent AGESA stability and security fixes. Older boards shipped with an earlier factory BIOS may not POST with a Ryzen 9000 CPU until updated; both models feature a rear I/O BIOS FlashBack button so users can flash the renamed BIOS file from a USB drive without installing a supported CPU. Socket AM4 CPUs (such as AMD Ryzen 5 5500X3D) are not compatible with Socket AM5 motherboards."
+    },
+    {
+      "id": "asrock-b760m-pro-rs-d4-official",
+      "scenarios": ["SC-511", "SC-646", "SC-655"],
+      "title": "ASRock B760M Pro RS/D4 WiFi — Official Specifications and Memory Support",
+      "url": "https://www.asrock.com/mb/Intel/B760M%20Pro%20RSD4%20WiFi/index.asp",
+      "provenance": {
+        "source_name": "ASRock Official Product Page",
+        "source_type": "OFFICIAL_MANUFACTURER",
+        "verified_at": "2026-12-14",
+        "technical_conditions": [
+          "Socket LGA1700 supporting 12th, 13th (including Core i5-13400), and 14th Gen Intel Core processors.",
+          "4x DDR4 DIMM slots (Dual Channel, up to DDR4-5333 OC); does not accept DDR5 modules.",
+          "Micro-ATX form factor, Wi-Fi 6E."
+        ]
+      },
+      "search_terms": [
+        "ASRock B760M Pro RS D4 WIFI",
+        "LGA1700",
+        "Intel Core i5-13400",
+        "DDR4",
+        "ADATA XPG D41",
+        "mATX"
+      ],
+      "snippet": "ASRock B760M Pro RS/D4 WiFi features Socket LGA1700 for Intel 12th/13th/14th Gen processors (including Core i5-13400) and 4x DDR4 DIMM slots (compatible with desktop DDR4-3200 kits such as ADATA XPG D41 DDR4; DDR5 is not supported).",
+      "content": "ASRock B760M Pro RS/D4 WiFi Micro-ATX motherboard specifications: Intel B760 chipset, Socket LGA1700 supporting 14th, 13th (including Intel Core i5-13400 out of the box), and 12th Gen Intel Core processors. Memory support: Dual Channel DDR4, 4x DDR4 DIMM slots supporting non-ECC unbuffered desktop DDR4 memory including DDR4-3200 modules (such as ADATA XPG SPECTRIX D41 DDR4 3200MHz) and up to DDR4-5333+ (OC). DDR5 memory modules are physically incompatible with DDR4 slots. Expansion includes PCIe 4.0 x16, dual Hyper M.2 slots, and integrated Wi-Fi 6E."
+    },
+    {
+      "id": "intel-i5-13400-official",
+      "scenarios": ["SC-511", "SC-646", "SC-655"],
+      "title": "Intel Core i5-13400 Processor — Official Product Specifications",
+      "url": "https://www.intel.com/content/www/us/en/products/sku/230495/intel-core-i513400-processor-20m-cache-up-to-4-60-ghz/specifications.html",
+      "provenance": {
+        "source_name": "Intel ARK Official Specifications",
+        "source_type": "OFFICIAL_MANUFACTURER",
+        "verified_at": "2026-12-14",
+        "technical_conditions": [
+          "Socket FCLGA1700, 10 cores (6P + 4E), 16 threads, 65W Processor Base Power / 148W Maximum Turbo Power.",
+          "Integrated memory controller supports both DDR4 up to 3200 MT/s and DDR5 up to 4800 MT/s depending on motherboard slot type.",
+          "Includes Intel UHD Graphics 730."
+        ]
+      },
+      "search_terms": [
+        "Intel Core i5-13400",
+        "LGA1700",
+        "FCLGA1700",
+        "DDR4",
+        "DDR5",
+        "B760M",
+        "B660M"
+      ],
+      "snippet": "Intel Core i5-13400 uses Socket FCLGA1700 (10 cores, 16 threads, 65W base / 148W max turbo) and supports both DDR4-3200 and DDR5-4800 depending on motherboard design.",
+      "content": "Intel Core i5-13400 (13th Gen Raptor Lake) official specifications: Socket FCLGA1700, 10 total cores (6 Performance-cores + 4 Efficient-cores), 16 threads, 20 MB Intel Smart Cache, 2.5 GHz P-core base up to 4.6 GHz max turbo, 65W Processor Base Power, 148W Maximum Turbo Power. Memory types supported: up to DDR5 4800 MT/s or DDR4 3200 MT/s (motherboard must match the chosen memory standard, e.g. DDR4 motherboard with DDR4 RAM). Compatible with Intel 600 and 700 series chipsets (B760 native support; 600-series such as B660/H610 may require updated BIOS)."
+    },
+    {
+      "id": "msi-rtx5070ti-vanguard-power-dimensions",
+      "scenarios": ["SC-619", "SC-649", "SC-653"],
+      "title": "MSI GeForce RTX 5070 Ti 16G VANGUARD SOC — Dimensions and Power Supply Guidance",
+      "url": "https://www.msi.com/Graphics-Card/GeForce-RTX-5070-Ti-16G-VANGUARD-SOC/Specification",
+      "provenance": {
+        "source_name": "MSI Official Specification & PSU Guidance",
+        "source_type": "OFFICIAL_MANUFACTURER",
+        "verified_at": "2026-12-14",
+        "technical_conditions": [
+          "Dimensions: 357 x 151 x 66 mm (~3.3 slots), 16 GB GDDR7, 300W TGP.",
+          "Power connector: 1x 16-pin (12V-2x6); minimum recommended PSU is 750W (850W–1000W recommended when paired with high-power CPUs or overclocking).",
+          "Non-ATX 3.0 PSUs are supported via the bundled 3x 8-pin PCIe to 16-pin adapter ONLY when all 3 connectors are populated with separate dedicated PCIe cables (avoid daisy-chaining) and the 16-pin plug is seated completely until latched.",
+          "Caveat: older non-ATX 3.0 PSUs lack ATX 3.0/3.1 transient power-excursion certification and may trip OCP under sudden spikes."
+        ]
+      },
+      "search_terms": [
+        "MSI GeForce RTX 5070 Ti 16G VANGUARD SOC",
+        "357 mm",
+        "66 mm",
+        "12V-2x6",
+        "16-pin",
+        "ATX 3.0",
+        "3x 8-pin adapter",
+        "750W",
+        "300W"
+      ],
+      "snippet": "MSI RTX 5070 Ti 16G VANGUARD SOC measures 357 x 151 x 66 mm with a 300W TGP and 1x 16-pin (12V-2x6) connector. Minimum recommended PSU is 750W. Non-ATX 3.0 PSUs work via the bundled 3x 8-pin to 16-pin adapter provided all 3 plugs use separate dedicated PCIe cables and the plug clicks fully home, though older PSUs lack ATX 3.0 transient excursion headroom.",
+      "content": "MSI GeForce RTX 5070 Ti 16G VANGUARD SOC official specifications: 16 GB GDDR7 (256-bit), 300W Total Graphics Power (TGP), card dimensions 357 mm length x 151 mm width x 66 mm thickness (~3.3 slots), power input 1x 16-pin (12V-2x6). Recommended minimum power supply is 750W (850W–1000W when paired with high-TDP CPUs such as Core i9 / Ryzen 9). For older non-ATX 3.0/3.1 power supplies without a native 12V-2x6 cable, MSI includes a 3x 8-pin PCIe to 16-pin adapter: all three 8-pin inputs must be connected using separate dedicated PCIe cables from the PSU (do not leave ports empty or rely on daisy-chained pigtails), and the 16-pin latch must be pushed fully flush with zero gap to avoid overheating. Note that non-ATX 3.0 PSUs are not rated for ATX 3.0/3.1 millisecond power excursions and may trip OCP if marginally sized."
+    },
+    {
+      "id": "nvidia-rtx5070ti-msrp-techpowerup",
+      "scenarios": ["SC-619", "SC-649", "SC-653"],
+      "title": "NVIDIA GeForce RTX 5070 Ti Specs, Launch MSRP and Power Review",
+      "url": "https://www.techpowerup.com/gpu-specs/geforce-rtx-5070-ti.c4243",
+      "provenance": {
+        "source_name": "TechPowerUp GPU Database & Review",
+        "source_type": "INDEPENDENT_REVIEW",
+        "verified_at": "2026-12-14",
+        "technical_conditions": [
+          "Official North America baseline launch MSRP: $749 USD (retail/AIB partner prices such as OC models vary regionally and exceed baseline MSRP).",
+          "GB203 GPU, 8,960 CUDA cores, 16 GB GDDR7, 256-bit bus, 896 GB/s bandwidth, 300W TGP, 1x 16-pin 12V-2x6 connector, 750W suggested PSU."
+        ]
+      },
+      "search_terms": [
+        "NVIDIA GeForce RTX 5070 Ti",
+        "MSRP",
+        "749 USD",
+        "300W",
+        "16GB GDDR7",
+        "GB203",
+        "12V-2x6",
+        "750W"
+      ],
+      "snippet": "NVIDIA GeForce RTX 5070 Ti launched at a baseline MSRP of $749 USD with GB203 silicon (8,960 CUDA cores), 16 GB GDDR7 on a 256-bit bus (896 GB/s), 300W TGP, 1x 16-pin 12V-2x6 power connector, and 750W recommended PSU.",
+      "content": "NVIDIA GeForce RTX 5070 Ti (Blackwell architecture, GB203 silicon) technical summary: 8,960 CUDA cores, 16 GB GDDR7 memory across a 256-bit bus (896 GB/s bandwidth), 300W Total Board Power (TGP), single 16-pin 12V-2x6 power connector, 750W suggested minimum PSU. Official NVIDIA baseline launch MSRP is $749 USD in North America (custom AIB overclocked editions such as MSI Vanguard SOC and regional retail listings with VAT typically price above baseline MSRP)."
+    },
+    {
+      "id": "hyte-y40-clearance-techpowerup",
+      "scenarios": ["SC-653"],
+      "title": "HYTE Y40 Mid-Tower Case Review — Vertical GPU Clearance and Cooling",
+      "url": "https://www.techpowerup.com/review/hyte-y40/",
+      "provenance": {
+        "source_name": "TechPowerUp Review quoting HYTE Official Specs",
+        "source_type": "INDEPENDENT_REVIEW",
+        "verified_at": "2026-12-14",
+        "technical_conditions": [
+          "Vertical GPU mount only (PCIe 4.0 riser cable included); horizontal full-height GPU installation is not supported.",
+          "Max GPU length: 422 mm.",
+          "Max GPU thickness: 94 mm (4 full slots); HYTE officially recommends <= 80 mm thickness to preserve airflow gap against the tempered glass panel.",
+          "MSI RTX 5070 Ti 16G VANGUARD SOC (357 mm length x 66 mm thickness) fits within both the 422 mm length limit and the 80 mm recommended airflow thickness (94 mm absolute max)."
+        ]
+      },
+      "search_terms": [
+        "HYTE Y40",
+        "HYTE Y40 Black",
+        "vertical GPU mount",
+        "422 mm",
+        "94 mm",
+        "80 mm",
+        "GPU clearance",
+        "RTX 5070 Ti"
+      ],
+      "snippet": "HYTE Y40 uses mandatory vertical GPU mounting (PCIe 4.0 riser included) with 422 mm max GPU length and 94 mm (4-slot) max thickness; HYTE recommends <= 80 mm card thickness for optimal glass-side airflow.",
+      "content": "HYTE Y40 ATX mid-tower case review and official clearance specifications: supports ATX, Micro-ATX, and Mini-ITX motherboards, CPU coolers up to 183 mm, and top radiators up to 360 mm (side up to 280 mm). Graphics cards must be mounted vertically using the bundled PCIe 4.0 riser cable. Maximum GPU length is 422 mm; maximum vertical GPU thickness is 94 mm (4 full slots), while HYTE recommends keeping GPU thickness at or below 80 mm so intake fans retain sufficient breathing space behind the tempered glass side panel."
+    },
+    {
+      "id": "nzxt-h510-elite-official-specs",
+      "scenarios": ["SC-654"],
+      "title": "NZXT H510 Elite — Official Radiator Support and Clearance Specifications",
+      "url": "https://nzxt.com/product/h510-elite",
+      "provenance": {
+        "source_name": "NZXT Official Product Specifications",
+        "source_type": "OFFICIAL_MANUFACTURER",
+        "verified_at": "2026-12-14",
+        "technical_conditions": [
+          "Front radiator support: up to 280 mm (2x 140mm or 2x 120mm, max 60 mm front fan+radiator clearance).",
+          "Top mount: fan only (1x 120mm or 1x 140mm); NO top radiator support.",
+          "Rear radiator support: up to 120 mm.",
+          "360 mm AIO radiators (such as ASUS ROG Strix LC 360) cannot be installed in front, top, or rear positions.",
+          "GPU length clearance: up to 381 mm without front radiator/fans (approx. 338–368 mm with front radiator/fans); CPU cooler height up to 165 mm."
+        ]
+      },
+      "search_terms": [
+        "NZXT H510 Elite",
+        "radiator support",
+        "360mm",
+        "280mm",
+        "ASUS ROG Strix LC 360",
+        "top mount",
+        "front radiator"
+      ],
+      "snippet": "NZXT H510 Elite supports front radiators up to 280 mm (60 mm max clearance), rear up to 120 mm, and NO top radiator (single 120/140 mm top fan only). A 360 mm radiator cannot fit.",
+      "content": "NZXT H510 Elite Mid-Tower official specifications: Motherboard support Mini-ITX, Micro-ATX, ATX. Radiator support: Front up to 280 mm (max 60 mm combined fan and radiator clearance); Rear up to 120 mm; Top mount supports 1x 120 mm or 1x 140 mm fan only and does not support a radiator. Therefore 360 mm liquid coolers (such as ASUS ROG Strix LC 360) are physically incompatible with the NZXT H510 Elite. GPU clearance is up to 381 mm without front radiator/fans (reduced to roughly 338–368 mm when a front radiator/fan assembly is installed); maximum CPU cooler height is 165 mm."
+    },
+    {
+      "id": "asrock-rx7800xt-phantom-official",
+      "scenarios": ["SC-618", "SC-651"],
+      "title": "ASRock AMD Radeon RX 7800 XT Phantom Gaming 16GB OC — Official Specifications",
+      "url": "https://pg.asrock.com/Graphics-Card/AMD/Radeon%20RX%207800%20XT%20Phantom%20Gaming%2016GB%20OC/index.asp",
+      "provenance": {
+        "source_name": "ASRock Official Product Page",
+        "source_type": "OFFICIAL_MANUFACTURER",
+        "verified_at": "2026-12-14",
+        "technical_conditions": [
+          "Dimensions: 328 x 140 x 52 mm (2.8-slot triple-fan cooler).",
+          "16 GB GDDR6, 256-bit bus, 263W TBP, 2x 8-pin PCIe power connectors, 800W recommended PSU."
+        ]
+      },
+      "search_terms": [
+        "ASRock RX 7800 XT Phantom Gaming 16GB OC",
+        "328 mm",
+        "263W",
+        "800W PSU",
+        "2.8 slot",
+        "Jonsbo C6"
+      ],
+      "snippet": "ASRock RX 7800 XT Phantom Gaming 16GB OC measures 328 x 140 x 52 mm (2.8 slots), features 16 GB GDDR6, 263W TBP, 2x 8-pin connectors, and 800W recommended PSU.",
+      "content": "ASRock AMD Radeon RX 7800 XT Phantom Gaming 16GB OC official specifications: 16 GB GDDR6 (256-bit), boost clock up to 2565 MHz, triple-fan Phantom Gaming 3X cooling system, physical dimensions 328 mm length x 140 mm height x 52 mm thickness (2.8 slots), weight 1450 g. Power connectors: 2x 8-pin PCIe, typical board power 263W, recommended PSU 800W."
+    },
+    {
+      "id": "jonsbo-c6-mini-tower-techpowerup",
+      "scenarios": ["SC-651", "SC-652"],
+      "title": "Jonsbo C6 Mini-Tower Case Specifications — GPU and CPU Cooler Clearances",
+      "url": "https://www.techpowerup.com/news-tags/Jonsbo+C6",
+      "provenance": {
+        "source_name": "TechPowerUp Coverage of Official Jonsbo C6 Specs",
+        "source_type": "INDEPENDENT_REVIEW",
+        "verified_at": "2026-12-14",
+        "technical_conditions": [
+          "Standard Jonsbo C6 Mini Tower (202 x 266 x 295.2 mm, mATX/ITX): max GPU length 200–255 mm (255 mm max; reduced to ~200 mm if a front fan/3.5-inch HDD is installed).",
+          "Max CPU cooler height: 75 mm (due to front-mounted ATX PSU <= 185 mm sitting directly over the CPU socket).",
+          "No AIO liquid cooler radiator support.",
+          "Distinct from Jonsbo C6 MAX (a larger variant supporting 335 mm GPU / 170 mm cooler)."
+        ]
+      },
+      "search_terms": [
+        "Jonsbo C6 Black",
+        "Jonsbo C6 Mini Tower",
+        "255 mm",
+        "75 mm",
+        "max GPU length",
+        "max cooler height",
+        "Noctua NH-U14S",
+        "RX 7800 XT"
+      ],
+      "snippet": "Standard Jonsbo C6 Mini Tower supports GPUs up to 255 mm (200 mm with front fan/HDD) and CPU coolers up to 75 mm due to its ATX PSU layout above the CPU. Distinct from the larger C6 MAX variant.",
+      "content": "Standard Jonsbo C6 Mini Tower (202 x 266 x 295.2 mm) supports Micro-ATX and Mini-ITX motherboards and ATX PSUs up to 185 mm. Because the ATX power supply mounts directly over the motherboard CPU area, maximum CPU cooler height is strictly limited to 75 mm (tall tower coolers such as Noctua NH-U14S at 165 mm cannot close the side panel). Maximum GPU length is 200–255 mm depending on front fan or 3.5-inch drive placement, so long triple-fan GPUs such as the 328 mm ASRock RX 7800 XT Phantom Gaming cannot fit. Note: do not confuse the standard Jonsbo C6 with the larger Jonsbo C6 MAX model."
+    },
+    {
+      "id": "noctua-nh-u14s-official",
+      "scenarios": ["SC-652"],
+      "title": "Noctua NH-U14S — Official Technical Specifications",
+      "url": "https://noctua.at/en/nh-u14s/specification",
+      "provenance": {
+        "source_name": "Noctua Official Specification",
+        "source_type": "OFFICIAL_MANUFACTURER",
+        "verified_at": "2026-12-14",
+        "technical_conditions": [
+          "Height with NF-A15 PWM fan: 165 mm; Width: 150 mm; Depth: 78 mm.",
+          "Supports LGA1700, LGA1200, LGA115x, AM5, AM4."
+        ]
+      },
+      "search_terms": [
+        "Noctua NH-U14S",
+        "165 mm",
+        "cooler height",
+        "Jonsbo C6",
+        "dimensions"
+      ],
+      "snippet": "Noctua NH-U14S single-tower CPU air cooler measures 165 mm in height with the NF-A15 fan attached (150 mm wide, 78 mm deep).",
+      "content": "Noctua NH-U14S official specifications: 140 mm slim single-tower CPU cooler with NF-A15 PWM fan. Height with fan: 165 mm; Width with fan: 150 mm; Depth with fan: 78 mm. Socket compatibility includes Intel LGA1700, LGA1200, LGA115x and AMD AM5, AM4. Requires a PC case with at least 165 mm of CPU cooler height clearance."
+    },
+    {
+      "id": "rx7800xt-rtx5070-review-techpowerup",
+      "scenarios": ["SC-618"],
+      "title": "NVIDIA GeForce RTX 5070 vs AMD Radeon RX 7800 XT — Real-World 1440p Performance, Power and Thermals",
+      "url": "https://www.techpowerup.com/review/nvidia-geforce-rtx-5070-founders-edition/",
+      "provenance": {
+        "source_name": "TechPowerUp Independent GPU Review",
+        "source_type": "INDEPENDENT_REVIEW",
+        "verified_at": "2026-12-14",
+        "technical_conditions": [
+          "NVIDIA RTX 5070 (12 GB GDDR7, 250W TGP, $549 MSRP) draws ~230–250W in gaming, outperforms RX 7800 XT in ray tracing and supports DLSS 4 Multi Frame Generation, but has 12 GB VRAM vs 16 GB.",
+          "AMD RX 7800 XT (16 GB GDDR6, 263W TBP) offers 16 GB VRAM advantage for high-VRAM textures at 1440p/4K, with slightly higher typical gaming power draw (~250–265W) and weaker ray-tracing throughput.",
+          "Actual FPS depends on game title, resolution, raster vs ray tracing, and upscaling (DLSS/FSR)."
+        ]
+      },
+      "search_terms": [
+        "RTX 5070",
+        "RX 7800 XT",
+        "review",
+        "thermals",
+        "power draw",
+        "1440p",
+        "VRAM",
+        "ray tracing",
+        "250W",
+        "263W"
+      ],
+      "snippet": "Independent TechPowerUp testing shows RTX 5070 (12 GB GDDR7, 250W TGP, $549 MSRP) leads RX 7800 XT (16 GB GDDR6, 263W TBP) in ray tracing and efficiency, while RX 7800 XT retains a 16 GB VRAM buffer advantage in VRAM-heavy 1440p/4K scenarios.",
+      "content": "TechPowerUp independent review comparing NVIDIA GeForce RTX 5070 (12 GB GDDR7, 250W rated TGP, $549 launch MSRP) and AMD Radeon RX 7800 XT (16 GB GDDR6, 263W rated TBP). Real-world gaming power consumption averages around 230–250W on RTX 5070 versus 250–265W on RX 7800 XT; noise and thermals depend on specific AIB cooler designs. RTX 5070 holds a clear lead in ray-traced workloads and supports DLSS 4 / Frame Generation, whereas RX 7800 XT provides 16 GB VRAM (4 GB more than RTX 5070) which benefits VRAM-intensive textures at 1440p and 4K. Exact frame rates vary by game, quality preset, and whether upscaling or ray tracing is enabled."
+    },
+    {
+      "id": "monster-hunter-wilds-steam-official",
+      "scenarios": ["SC-513", "SC-620"],
+      "title": "Monster Hunter Wilds on Steam — Official PC System Requirements",
+      "url": "https://store.steampowered.com/app/2246340/Monster_Hunter_Wilds/",
+      "provenance": {
+        "source_name": "Capcom Official Steam Store Page",
+        "source_type": "OFFICIAL_PUBLISHER",
+        "verified_at": "2026-12-14",
+        "technical_conditions": [
+          "Minimum (1080p 30 FPS Lowest, upscaled from 720p): Core i5-10400 / i3-12100 / Ryzen 5 3600, 16 GB RAM, GTX 1660 (6GB) / RX 5500 XT (8GB), 75 GB SSD required.",
+          "Recommended (1080p 60 FPS Medium, with Frame Generation enabled): Core i5-10400 / i3-12100 / Ryzen 5 3600, 16 GB RAM, RTX 2060 Super (8GB) / RX 6600 (8GB), 75 GB SSD required.",
+          "High (1440p 60 FPS High, with upscaling & Frame Generation): Core i5-10400 / i3-12100 / Ryzen 5 3600+, 16 GB RAM, RTX 4060 Ti (8GB) / RX 6700 XT (12GB), 75 GB SSD required.",
+          "SSD is mandatory (DirectStorage supported); integrated graphics are not officially supported."
+        ]
+      },
+      "search_terms": [
+        "Monster Hunter Wilds",
+        "system requirements",
+        "Steam",
+        "1080p",
+        "1440p",
+        "RTX 2060 Super",
+        "RTX 4060 Ti",
+        "RX 6700 XT",
+        "16GB RAM",
+        "75GB SSD",
+        "Frame Generation"
+      ],
+      "snippet": "Monster Hunter Wilds official Steam specs: Minimum (1080p/30fps Lowest, 720p upscale) needs i5-10400/R5 3600, 16 GB RAM, GTX 1660 6GB/RX 5500 XT 8GB, 75 GB SSD. Recommended (1080p/60fps Medium with Frame Generation) needs RTX 2060 Super 8GB/RX 6600 8GB. High (1440p/60fps High with upscaling & Frame Generation) needs RTX 4060 Ti 8GB/RX 6700 XT 12GB.",
+      "content": "Official Capcom PC system requirements for Monster Hunter Wilds (Windows 10/11 64-bit, DirectX 12, 75 GB SSD mandatory — DirectStorage supported; integrated graphics unsupported): Minimum (1080p 30 FPS on Lowest settings, upscaled from 720p native): Intel Core i5-10400, Core i3-12100, or AMD Ryzen 5 3600; 16 GB RAM; NVIDIA GeForce GTX 1660 (6 GB VRAM) or AMD Radeon RX 5500 XT (8 GB VRAM). Recommended (1080p 60 FPS on Medium settings, explicitly factoring Frame Generation enabled): Intel Core i5-10400, Core i3-12100, or AMD Ryzen 5 3600; 16 GB RAM; NVIDIA GeForce RTX 2060 Super (8 GB VRAM) or AMD Radeon RX 6600 (8 GB VRAM). High tier (1440p WQHD 60 FPS on High settings with upscaling and Frame Generation): Intel Core i5-10400/i3-12100 or AMD Ryzen 5 3600 (or better); 16 GB RAM; NVIDIA GeForce RTX 4060 Ti (8 GB VRAM) or AMD Radeon RX 6700 XT (12 GB VRAM)."
+    },
+    {
+      "id": "adobe-premiere-pro-4k-official",
+      "scenarios": ["SC-634"],
+      "title": "Adobe Premiere Pro — Official Windows System Requirements for HD and 4K Editing",
+      "url": "https://helpx.adobe.com/premiere-pro/system-requirements.html",
+      "provenance": {
+        "source_name": "Adobe HelpX Official Documentation",
+        "source_type": "OFFICIAL_PUBLISHER",
+        "verified_at": "2026-12-14",
+        "technical_conditions": [
+          "Minimum (HD): 8 GB RAM, 4 GB GPU VRAM, Intel 6th Gen+ / AMD Ryzen 1000+.",
+          "Recommended (HD): 16 GB RAM.",
+          "Recommended (4K and higher): 32 GB RAM or more, 8 GB GPU VRAM or more, Intel 11th Gen+ (with Quick Sync) or AMD Ryzen 3000 Series+, Windows 11, fast internal SSD for media and cache."
+        ]
+      },
+      "search_terms": [
+        "Adobe Premiere Pro",
+        "system requirements",
+        "4K",
+        "32GB RAM",
+        "8GB VRAM",
+        "Quick Sync",
+        "Windows"
+      ],
+      "snippet": "Adobe Premiere Pro official Windows requirements: Minimum is 8 GB RAM and 4 GB VRAM (16 GB RAM for HD). For 4K and higher workflows, Adobe recommends 32 GB RAM or more, 8 GB GPU VRAM or more, Intel 11th Gen+ (Quick Sync) or AMD Ryzen 3000+, and a fast SSD.",
+      "content": "Adobe Premiere Pro official Windows system requirements (helpx.adobe.com): Minimum specifications for HD editing require 8 GB RAM and at least 4 GB of GPU VRAM (NVIDIA Maxwell or newer, or equivalent AMD/Intel GPU). Recommended baseline for HD media is 16 GB RAM. For 4K and higher resolution workflows, Adobe recommends 32 GB RAM or more, 8 GB of GPU VRAM or more, Intel 11th Gen or newer CPU with Intel Quick Sync (or AMD Ryzen 3000 / Threadripper 3000 series or newer), Windows 11, and fast SSD storage for media and cache."
+    },
+    {
+      "id": "amd-adrenalin-vs-pro-official",
+      "scenarios": ["SC-635"],
+      "title": "AMD Software: Adrenalin Edition vs AMD Software: PRO Edition — Driver Branch Guide",
+      "url": "https://www.amd.com/en/products/software/adrenalin.html",
+      "provenance": {
+        "source_name": "AMD Official Software Documentation",
+        "source_type": "OFFICIAL_MANUFACTURER",
+        "verified_at": "2026-12-14",
+        "technical_conditions": [
+          "Adrenalin Edition: consumer/gaming Radeon RX cards; frequent monthly/day-0 game optimization updates, HYPR-RX, FSR, Anti-Lag, and GPU tuning.",
+          "PRO Edition: enterprise/workstation Radeon PRO cards (and supported workstation workflows); quarterly release cadence, ISV certifications (AutoCAD, SolidWorks, Adobe Creative Cloud, Blender, Maya), stability over day-0 game patches, tuning locked."
+        ]
+      },
+      "search_terms": [
+        "AMD Software",
+        "Adrenalin Edition",
+        "PRO Edition",
+        "driver",
+        "Radeon RX",
+        "Radeon PRO",
+        "ISV certification",
+        "workstation",
+        "gaming"
+      ],
+      "snippet": "AMD Adrenalin Edition is built for Radeon RX gaming with frequent day-0 game updates and tuning tools; AMD PRO Edition is built for Radeon PRO workstations on a slower quarterly cadence with ISV certifications for CAD/3D stability.",
+      "content": "AMD offers two primary Windows graphics driver branches on amd.com: AMD Software: Adrenalin Edition targets consumer Radeon RX graphics cards for gaming, streaming, and general content creation, with rapid monthly and day-0 game launch updates plus features like HYPR-RX, FSR, Anti-Lag, and full performance tuning. AMD Software: PRO Edition targets Radeon PRO workstation graphics cards for CAD, 3D modeling, and enterprise engineering, updated on a slower quarterly cadence with Independent Software Vendor (ISV) certifications (AutoCAD, SolidWorks, Adobe Creative Cloud, Blender, Maya, Revit), prioritizing rock-solid stability and locked factory settings over day-0 game optimizations."
+    },
+    {
+      "id": "gigabyte-a520m-aorus-elite-am4",
+      "scenarios": ["SC-678"],
+      "title": "GIGABYTE A520M AORUS ELITE — Official Socket AM4 Specifications",
+      "url": "https://www.gigabyte.com/Motherboard/A520M-AORUS-ELITE-rev-1x/sp",
+      "provenance": {
+        "source_name": "GIGABYTE Official Specifications",
+        "source_type": "OFFICIAL_MANUFACTURER",
+        "verified_at": "2026-12-14",
+        "technical_conditions": [
+          "Socket AM4, AMD A520 chipset, 4x DDR4 DIMM slots.",
+          "Supports AMD Ryzen 5000 / 4000 G-Series / 3000 Series (AM4) only; incompatible with Socket AM5 CPUs such as Ryzen 9 7900."
+        ]
+      },
+      "search_terms": [
+        "Gigabyte A520M AORUS ELITE",
+        "AM4",
+        "Ryzen 9 7900",
+        "AM5",
+        "DDR4",
+        "socket compatibility"
+      ],
+      "snippet": "GIGABYTE A520M AORUS ELITE uses Socket AM4 and DDR4 memory; it supports AM4 Ryzen 3000/4000G/5000 CPUs only and is incompatible with Socket AM5 CPUs like AMD Ryzen 9 7900.",
+      "content": "GIGABYTE A520M AORUS ELITE official specifications: AMD A520 chipset, Socket AM4, 4x DDR4 DIMM slots, Micro-ATX. Supports Socket AM4 AMD Ryzen 5000, 4000 G-Series, and 3000 Series processors. Socket AM5 processors (such as AMD Ryzen 9 7900, which requires Socket AM5 and DDR5) are physically and electrically incompatible with Socket AM4 motherboards."
+    },
+    {
+      "id": "asus-tuf-1200w-jonsbo-d400-clearance",
+      "scenarios": ["SC-679"],
+      "title": "ASUS TUF Gaming 1200W Gold PSU Dimensions and Jonsbo D400 Case PSU Clearance",
+      "url": "https://www.asus.com/motherboards-components/power-supply-units/tuf-gaming/tuf-gaming-1200g/techspec/",
+      "provenance": {
+        "source_name": "ASUS Official PSU Specifications",
+        "source_type": "OFFICIAL_MANUFACTURER",
+        "verified_at": "2026-12-14",
+        "technical_conditions": [
+          "ASUS TUF Gaming 1200W Gold (TUF-GAMING-1200G) measures 150 x 150 x 86 mm (150 mm PSU length), ATX 3.0.",
+          "Standard ATX mid-tower cases with >= 170–200 mm PSU bay clearance (including Jonsbo D400 Black, max PSU length 200 mm) accommodate 150 mm PSUs with room for cabling."
+        ]
+      },
+      "search_terms": [
+        "ASUS TUF Gaming 1200W",
+        "150 mm",
+        "Jonsbo D400 Black",
+        "PSU length",
+        "200 mm",
+        "ATX"
+      ],
+      "snippet": "ASUS TUF Gaming 1200W Gold measures 150 x 150 x 86 mm (150 mm length), fitting comfortably inside cases with >= 200 mm PSU clearance such as Jonsbo D400 Black.",
+      "content": "ASUS TUF Gaming 1200W Gold (TUF-GAMING-1200G) official specifications: ATX 3.0 compliant, 80 Plus Gold, dimensions 150 x 150 x 86 mm (150 mm length). Because Jonsbo D400 Black supports ATX power supplies up to 200 mm in length, a 150 mm PSU fits with 50 mm of remaining clearance for modular cables."
+    },
+    {
+      "id": "blender-43-official-requirements",
+      "scenarios": ["SC-826"],
+      "title": "Blender 4.3 — Official Hardware Requirements",
+      "url": "https://www.blender.org/download/requirements/",
+      "provenance": {
+        "source_name": "Blender Foundation Official Documentation",
+        "source_type": "OFFICIAL_PUBLISHER",
+        "verified_at": "2026-12-14",
+        "technical_conditions": [
+          "Minimum: 64-bit quad-core CPU with SSE4.2, 8 GB RAM, GPU with 2 GB VRAM supporting OpenGL 4.3.",
+          "Recommended: 8-core CPU, 32 GB RAM, GPU with 8 GB VRAM (NVIDIA RTX / AMD GCN2+ / Intel Arc for Cycles GPU rendering)."
+        ]
+      },
+      "search_terms": [
+        "Blender 4.3",
+        "Blender",
+        "hardware requirements",
+        "32GB RAM",
+        "8GB VRAM",
+        "Cycles",
+        "OpenGL 4.3"
+      ],
+      "snippet": "Blender 4.3 official requirements: Minimum is 8 GB RAM and 2 GB VRAM (OpenGL 4.3). Recommended for 3D modeling and Cycles rendering is an 8-core CPU, 32 GB RAM, and an 8 GB VRAM GPU.",
+      "content": "Blender Foundation official hardware requirements for Blender 4.3 (blender.org): Minimum requirements: 64-bit quad-core CPU with SSE4.2 support, 8 GB RAM, and a graphics card with 2 GB VRAM supporting OpenGL 4.3 (with up-to-date drivers). Recommended requirements for complex scenes and GPU-accelerated Cycles rendering: 8-core CPU, 32 GB RAM, and a GPU with at least 8 GB VRAM (NVIDIA GeForce Maxwell/RTX or newer, AMD GCN 2nd Gen or newer, or Intel Arc)."
+    },
+    {
+      "id": "holdout-compat-b450m-z890-phantom-spirit",
+      "scenarios": ["SC-815", "SC-816", "SC-817", "SC-824"],
+      "title": "AMD Socket AM4 vs AM5 / Intel LGA1851 & Thermalright Phantom Spirit 120 SE Clearance",
+      "url": "https://www.amd.com/en/products/processors/desktops/ryzen/5000-series/amd-ryzen-5-5600x3d.html",
+      "provenance": {
+        "source_name": "AMD & Thermalright Official Specifications",
+        "source_type": "OFFICIAL_MANUFACTURER",
+        "verified_at": "2026-12-14",
+        "technical_conditions": [
+          "AMD Ryzen 5 5600X3D uses Socket AM4 (compatible with B450/B550/X570 AM4 boards with updated BIOS; DDR4 only — DDR5 RAM like Adata XPG Lancer Blade DDR5 is incompatible with B450 AM4 boards).",
+          "AMD Ryzen 7 7800X3D uses Socket AM5 and is incompatible with Intel Z890 (LGA1851) motherboards.",
+          "Thermalright Phantom Spirit 120 SE height is 154 mm."
+        ]
+      },
+      "search_terms": [
+        "Ryzen 5 5600X3D",
+        "B450M",
+        "AM4",
+        "Ryzen 7 7800X3D",
+        "AM5",
+        "Z890",
+        "LGA1851",
+        "Thermalright Phantom Spirit 120 SE",
+        "154 mm",
+        "DDR5",
+        "XPG Lancer Blade"
+      ],
+      "snippet": "Ryzen 5 5600X3D (AM4) works on AM4 B450 motherboards with an updated BIOS (DDR4 only; DDR5 RAM is incompatible). Ryzen 7 7800X3D (AM5) is incompatible with Intel Z890 (LGA1851). Thermalright Phantom Spirit 120 SE is 154 mm tall.",
+      "content": "Hardware compatibility reference: AMD Ryzen 5 5600X3D uses Socket AM4 and DDR4 memory; AM4 B450 motherboards support Ryzen 5000 series CPUs provided a compatible AGESA BIOS update is installed, and B450 boards accept DDR4 only (DDR5 kits such as Adata XPG Lancer Blade DDR5 cannot fit DDR4 slots). AMD Ryzen 7 7800X3D uses Socket AM5 and is physically and electrically incompatible with Intel Z890 (Socket LGA1851) motherboards. Thermalright Phantom Spirit 120 SE dual-tower cooler measures 154 mm in height."
+    }
+  ]
+}

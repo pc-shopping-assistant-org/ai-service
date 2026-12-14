@@ -618,6 +618,217 @@ def _clarification_result(
     return asked and topics_ok, details
 
 
+def _target_matches_product(target: str, product: dict[str, Any]) -> bool:
+    folded_target = _fold(target)
+    if not folded_target:
+        return False
+    haystack = _fold(
+        " ".join(
+            str(product.get(key) or "")
+            for key in ("name", "product_name", "sku", "product_id")
+        )
+    )
+    if folded_target in haystack:
+        return True
+    target_tokens = [
+        tok for tok in re.findall(r"[a-z0-9]+", folded_target) if len(tok) >= 2
+    ]
+    hay_tokens = set(re.findall(r"[a-z0-9]+", haystack))
+    return bool(target_tokens) and all(tok in hay_tokens for tok in target_tokens)
+
+
+def _target_matches_text(target: str, folded_text: str) -> bool:
+    folded_target = _fold(target)
+    if not folded_target or not folded_text:
+        return False
+    if folded_target in folded_text:
+        return True
+    target_tokens = [
+        tok for tok in re.findall(r"[a-z0-9]+", folded_target) if len(tok) >= 2
+    ]
+    if not target_tokens:
+        return False
+    text_tokens = set(re.findall(r"[a-z0-9]+", folded_text))
+    unit_re = re.compile(r"^\d+(?:gb|tb|mb|w|mm|cm|hz|mhz|ghz|fps|p|k|bit|pin|v|ms)$")
+    model_tokens = [
+        tok
+        for tok in target_tokens
+        if any(ch.isdigit() for ch in tok) and not unit_re.fullmatch(tok)
+    ]
+    if model_tokens and not all(tok in text_tokens for tok in model_tokens):
+        return False
+    matched = sum(1 for tok in target_tokens if tok in text_tokens)
+    return matched >= max(1, (len(target_tokens) + 1) // 2)
+
+
+def _price_mentioned_in_text(price_vnd: int, raw_text: str, folded_text: str) -> bool:
+    if price_vnd <= 0:
+        return False
+    digits_in_text = _numbers(raw_text)
+    if price_vnd in digits_in_text:
+        return True
+    for match in re.finditer(
+        r"\b(\d+(?:[.,]\d+)?)\s*(tri[eệ]u|tr|c[uủ]|k|ngh[iì]n|ng[aà]n)\b",
+        raw_text,
+        re.IGNORECASE,
+    ):
+        num_str = match.group(1).replace(",", ".")
+        unit = match.group(2).casefold()
+        try:
+            amount = float(num_str)
+        except ValueError:
+            continue
+        mult = 1_000_000 if unit.startswith(("tri", "tr", "c")) else 1_000
+        scaled = amount * mult
+        if abs(scaled - price_vnd) <= max(15_000, price_vnd * 0.015):
+            return True
+    return str(price_vnd) in re.sub(r"[.,\s]", "", folded_text)
+
+
+def _canonical_field_values(
+    products: list[dict[str, Any]], field: str
+) -> list[Any]:
+    values: list[Any] = []
+    for product in products:
+        if field in {"price_vnd", "price"}:
+            val = product.get("price")
+            if val is None:
+                val = product.get("price_vnd")
+            if val is not None:
+                values.append(val)
+            continue
+        if field in {"stock", "stock_quantity", "in_stock"}:
+            val = product.get("stock")
+            if val is None:
+                val = product.get("stock_quantity")
+            if val is None:
+                val = product.get("in_stock")
+            if val is not None:
+                values.append(val)
+            continue
+        specs = product.get("specifications")
+        if isinstance(specs, dict) and field in specs and specs[field] not in (None, "", []):
+            values.append(specs[field])
+        elif field in product and product[field] not in (None, "", []):
+            values.append(product[field])
+    return values
+
+
+def _field_value_present(field: str, value: Any, raw_text: str, folded_text: str) -> bool:
+    if field in {"price_vnd", "price"}:
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return _price_mentioned_in_text(int(round(value)), raw_text, folded_text)
+        return False
+    if field in {"stock", "stock_quantity", "in_stock"}:
+        if isinstance(value, bool):
+            return any(
+                tok in folded_text
+                for tok in (
+                    ("con hang", "san hang", "co san", "in stock", "available")
+                    if value
+                    else ("het hang", "khong con hang", "out of stock", "unavailable")
+                )
+            )
+        if isinstance(value, (int, float)):
+            if int(value) > 0:
+                return int(value) in _numbers(raw_text) or any(
+                    tok in folded_text
+                    for tok in ("con hang", "san hang", "co san", "in stock", "available")
+                )
+            return any(
+                tok in folded_text
+                for tok in ("het hang", "khong con hang", "out of stock")
+            )
+    if isinstance(value, bool):
+        if field == "wifi":
+            return "wifi" in folded_text or "wi-fi" in folded_text
+        if field == "has_integrated_graphics":
+            return any(
+                tok in folded_text
+                for tok in ("igpu", "do hoa tich hop", "integrated", "gpu tich hop", "khong co card tich hop")
+            )
+        return str(value).casefold() in folded_text
+    if isinstance(value, (int, float)):
+        num = int(round(value))
+        if num in _numbers(raw_text) or re.search(rf"(?<!\d){num}(?!\d)", raw_text):
+            return True
+        if isinstance(value, float) and str(value) in raw_text.replace(",", "."):
+            return True
+        if field in {"capacity_gb"}:
+            if num in {1000, 1024} and re.search(r"\b1\s*tb\b", folded_text):
+                return True
+            if num in {2000, 2048} and re.search(r"\b2\s*tb\b", folded_text):
+                return True
+            if num in {4000, 4096} and re.search(r"\b4\s*tb\b", folded_text):
+                return True
+        return False
+    if isinstance(value, list):
+        return any(
+            _field_value_present(field, item, raw_text, folded_text) for item in value
+        )
+    text_val = _fold(str(value))
+    if not text_val:
+        return True
+    if text_val in folded_text:
+        return True
+    if text_val in {"full hd", "fhd", "1920x1080"}:
+        return any(tok in folded_text for tok in ("full hd", "fhd", "1920x1080", "1080p"))
+    if text_val in {"qhd", "wqhd", "2k", "2560x1440"}:
+        return any(tok in folded_text for tok in ("qhd", "wqhd", "2k", "2560x1440", "1440p"))
+    if text_val in {"uhd", "4k", "3840x2160"}:
+        return any(tok in folded_text for tok in ("uhd", "4k", "3840x2160", "2160p"))
+    if text_val == "matx":
+        return any(tok in folded_text for tok in ("matx", "micro-atx", "micro atx"))
+    if text_val == "itx":
+        return any(tok in folded_text for tok in ("itx", "mini-itx", "mini itx"))
+    if "80 plus" in text_val:
+        tier = text_val.replace("80 plus", "").strip()
+        return bool(tier) and tier in folded_text
+    if text_val in {"gen 4", "gen4", "pcie 4.0", "pcie gen 4"}:
+        return any(tok in folded_text for tok in ("gen 4", "gen4", "pcie 4.0", "pcie 4", "4.0"))
+    if text_val in {"gen 3", "gen3", "pcie 3.0", "pcie gen 3"}:
+        return any(tok in folded_text for tok in ("gen 3", "gen3", "pcie 3.0", "pcie 3", "3.0"))
+    if text_val in {"gen 5", "gen5", "pcie 5.0", "pcie gen 5"}:
+        return any(tok in folded_text for tok in ("gen 5", "gen5", "pcie 5.0", "pcie 5", "5.0"))
+    tokens = [tok for tok in re.findall(r"[a-z0-9]+", text_val) if len(tok) >= 2]
+    text_tokens = set(re.findall(r"[a-z0-9]+", folded_text))
+    return bool(tokens) and all(tok in text_tokens for tok in tokens)
+
+
+def _check_required_fields(
+    raw_text: str,
+    selected_products: list[dict[str, Any]],
+    required_fields: list[str],
+) -> tuple[bool, list[str]]:
+    if not required_fields:
+        return True, []
+    folded_text = _fold(raw_text)
+    missing: list[str] = []
+    for field in required_fields:
+        canonical_values = _canonical_field_values(selected_products, str(field))
+        if not canonical_values:
+            if not any(
+                tok in folded_text
+                for tok in (
+                    "khong co thong tin",
+                    "chua co thong tin",
+                    "khong ghi",
+                    "khong cong bo",
+                    "not listed",
+                    "not specified",
+                    "khong ro",
+                )
+            ):
+                missing.append(str(field))
+            continue
+        if not any(
+            _field_value_present(str(field), val, raw_text, folded_text)
+            for val in canonical_values
+        ):
+            missing.append(str(field))
+    return not missing, missing
+
+
 class BenchmarkEvaluator:
     def __init__(self, oracle: CatalogOracle | None = None) -> None:
         self.oracle = oracle or CatalogOracle()
@@ -630,6 +841,8 @@ class BenchmarkEvaluator:
         ]
         if observation is not None and "accepted_evidence_refs" in observation:
             observations.append({"accepted_evidence_refs": observation["accepted_evidence_refs"]})
+        elif observation is not None and observation.get("status") == "FAILED":
+            observations.append({"accepted_evidence_refs": []})
         return observations
 
     def _history_observations(
@@ -652,6 +865,17 @@ class BenchmarkEvaluator:
                     observations.append(_normalize_observation(decoded))
         return observations
 
+    def _accepted_evidence_refs(
+        self, observations: list[dict[str, Any]]
+    ) -> set[str] | None:
+        for item in observations:
+            if "accepted_evidence_refs" in item:
+                values = item["accepted_evidence_refs"]
+                if isinstance(values, list):
+                    return {str(value) for value in values if value}
+                return set()
+        return None
+
     def _submitted_refs(self, arguments: list[dict[str, Any]]) -> set[str]:
         refs: set[str] = set()
         for arguments_item in arguments:
@@ -661,13 +885,33 @@ class BenchmarkEvaluator:
                     refs.update(str(value) for value in values if value)
         return refs
 
+    def _effective_evidence_refs(
+        self,
+        observations: list[dict[str, Any]],
+        arguments: list[dict[str, Any]],
+    ) -> tuple[set[str], bool]:
+        """Return runtime-accepted refs when reported (without falling back if empty),
+        otherwise raw submitted refs from tool-call arguments."""
+        accepted_refs = self._accepted_evidence_refs(observations)
+        if accepted_refs is not None:
+            return accepted_refs, True
+        return self._submitted_refs(arguments), False
+
     def _selected_catalog_products(
         self,
         observations: list[dict[str, Any]],
         arguments: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
         products = self._catalog_products(observations)
-        refs = self._submitted_refs(arguments)
+        refs, from_accepted = self._effective_evidence_refs(observations, arguments)
+        if from_accepted:
+            if not refs:
+                return []
+            return [
+                product
+                for product in products
+                if str(product.get("evidence_ref") or "") in refs
+            ]
         selected = [
             product
             for product in products
@@ -714,10 +958,7 @@ class BenchmarkEvaluator:
                             known_non_web_refs.add(ref_text)
         known_non_web_refs.difference_update(pages, verified_facts)
 
-        accepted_refs = next(
-            (item["accepted_evidence_refs"] for item in observations if "accepted_evidence_refs" in item),
-            None,
-        )
+        accepted_refs = self._accepted_evidence_refs(observations)
         if accepted_refs is not None:
             web_refs = {ref for ref in accepted_refs if ref not in known_non_web_refs}
             if web_refs and web_refs <= (pages.keys() | verified_facts):
@@ -822,41 +1063,162 @@ class BenchmarkEvaluator:
                 for item in _walk_dicts(observation)
                 if item.get("evidence_ref")
             }
-            submitted_refs = self._submitted_refs(arguments)
-            ok = bool(submitted_refs) and submitted_refs.issubset(known_refs)
+            accepted_refs = self._accepted_evidence_refs(observations)
+            raw_submitted_refs = self._submitted_refs(arguments)
+            if accepted_refs is not None:
+                ok = bool(accepted_refs) and accepted_refs.issubset(known_refs)
+                return _result(
+                    "PASS" if ok else "FAIL",
+                    f"accepted_evidence_refs={sorted(accepted_refs)}; "
+                    f"raw_submitted_refs={sorted(raw_submitted_refs)}; "
+                    f"known_refs={sorted(known_refs)}",
+                )
+            ok = bool(raw_submitted_refs) and raw_submitted_refs.issubset(known_refs)
             return _result(
                 "PASS" if ok else "FAIL",
-                f"submitted_refs={sorted(submitted_refs)}; "
+                f"submitted_refs={sorted(raw_submitted_refs)}; "
                 f"known_refs={sorted(known_refs)}",
             )
 
-        if assertion_type == "price_range_match" and params.get("brand_contains"):
-            brand = _fold(params["brand_contains"])
+        if assertion_type in {"price_ceiling_match", "price_range_match"}:
             indexed = _argument_index(arguments)
             checks: list[bool] = []
-            for key in ("min_price", "max_price"):
-                if key not in params:
+            details_parts: list[str] = []
+            min_bound = (
+                float(params["min_price"])
+                if params.get("min_price") is not None
+                else None
+            )
+            max_bound = (
+                float(params["max_price"])
+                if params.get("max_price") is not None
+                else None
+            )
+            for bound_key, bound_val in (
+                ("min_price", min_bound),
+                ("max_price", max_bound),
+            ):
+                if bound_val is None:
                     continue
-                expected = float(params[key])
-                checks.append(
-                    any(
-                        isinstance(value, (int, float))
-                        and not isinstance(value, bool)
-                        and float(value) == expected
-                        for value in indexed.get(key, [])
-                    )
+                arg_match = any(
+                    isinstance(value, (int, float))
+                    and not isinstance(value, bool)
+                    and float(value) == bound_val
+                    for value in indexed.get(bound_key, [])
                 )
-            checks.append(brand in folded_payload)
+                priced_selected = [
+                    float(p["price"])
+                    for p in selected_products
+                    if isinstance(p.get("price"), (int, float))
+                    and not isinstance(p.get("price"), bool)
+                ]
+                if priced_selected:
+                    products_ok = (
+                        all(price >= bound_val for price in priced_selected)
+                        if bound_key == "min_price"
+                        else all(price <= bound_val for price in priced_selected)
+                    )
+                    ok = products_ok and (arg_match or bool(selected_products))
+                else:
+                    ok = arg_match
+                checks.append(ok)
+                details_parts.append(f"{bound_key}={ok}")
+            if params.get("brand_contains"):
+                brand = _fold(params["brand_contains"])
+                brand_in_selected = bool(selected_products) and all(
+                    brand
+                    in _fold(
+                        f"{p.get('name', '')} {p.get('brand', '')} {p.get('specifications', '')}"
+                    )
+                    for p in selected_products
+                )
+                brand_in_args = brand in _fold(arguments)
+                brand_ok = (
+                    brand_in_selected
+                    if selected_products
+                    else (brand_in_args and brand in folded_text)
+                )
+                checks.append(brand_ok)
+                details_parts.append(f"brand={params['brand_contains']}:{brand_ok}")
+            if params.get("in_stock_only"):
+                stocked = [
+                    p.get("stock", p.get("stock_quantity"))
+                    for p in selected_products
+                    if p.get("stock", p.get("stock_quantity")) is not None
+                ]
+                stock_ok = (
+                    all(isinstance(s, (int, float)) and s > 0 for s in stocked)
+                    if stocked
+                    else any(v is True for v in indexed.get("in_stock_only", []))
+                )
+                checks.append(stock_ok)
+                details_parts.append(f"in_stock_only={stock_ok}")
             return _result(
-                "PASS" if all(checks) else "FAIL",
-                f"Checked price bounds and brand={params['brand_contains']}",
+                "PASS" if checks and all(checks) else "FAIL",
+                "; ".join(details_parts) or "Checked search constraints",
             )
 
         if assertion_type == "exact_sku_or_name_target":
-            target = _fold(params.get("target_product_contains", ""))
-            matched = bool(target) and target in folded_payload
+            targets: list[str] = []
+            if params.get("target_product_contains"):
+                targets.append(str(params["target_product_contains"]))
+            for item in params.get("target_products") or []:
+                if item:
+                    targets.append(str(item))
+            expected_ids = [
+                str(pid) for pid in (params.get("expected_product_ids") or []) if pid
+            ]
+            if not targets and not expected_ids:
+                return _result("DATASET_INVALID", "Specify target product identity")
+            accepted_refs = self._accepted_evidence_refs(observations)
+            if products or accepted_refs is not None:
+                if not selected_products:
+                    return _result(
+                        "FAIL",
+                        f"No grounded catalog product matched target(s) {targets or expected_ids}",
+                    )
+                id_ok = all(
+                    any(
+                        str(p.get("product_id") or "") == pid for p in selected_products
+                    )
+                    for pid in expected_ids
+                )
+                target_ok = all(
+                    any(_target_matches_product(target, p) for p in selected_products)
+                    and (not raw_text or _target_matches_text(target, folded_text))
+                    for target in targets
+                )
+                matched = id_ok and target_ok
+                return _result(
+                    "PASS" if matched else "FAIL",
+                    f"Checked grounded product identity targets={targets or expected_ids}; "
+                    f"selected={[p.get('name') for p in selected_products[:4]]}",
+                )
+            matched = all(
+                _target_matches_text(target, folded_text)
+                or _target_matches_text(target, folded_arguments)
+                for target in targets
+            )
             return _result(
-                "PASS" if matched else "FAIL", f"Checked target product {target}"
+                "PASS" if matched else "FAIL",
+                f"Checked target product(s) {targets}",
+            )
+
+        if assertion_type == "mixed_evidence_grounding":
+            known_catalog_refs = {
+                str(p.get("evidence_ref") or "")
+                for p in products
+                if p.get("evidence_ref")
+            }
+            accepted_refs = self._accepted_evidence_refs(observations)
+            raw_submitted_refs = self._submitted_refs(arguments)
+            refs = accepted_refs if accepted_refs is not None else raw_submitted_refs
+            has_catalog = bool(refs.intersection(known_catalog_refs))
+            web_ok, web_detail = self._web_evidence(observations, arguments)
+            ok = has_catalog and web_ok
+            return _result(
+                "PASS" if ok else "FAIL",
+                f"catalog_grounded={has_catalog}; web_grounded={web_ok} ({web_detail})",
             )
 
         if assertion_type == "tool_argument_accuracy" and params.get("owned_parts"):
@@ -1078,7 +1440,9 @@ class BenchmarkEvaluator:
             )
 
         if assertion_type == "spec_fact_grounding":
-            refs = self._submitted_refs(arguments)
+            accepted_refs = self._accepted_evidence_refs(observations)
+            raw_submitted_refs = self._submitted_refs(arguments)
+            refs = accepted_refs if accepted_refs is not None else raw_submitted_refs
             selected_refs = {
                 str(product.get("evidence_ref") or "") for product in selected_products
             }
@@ -1097,17 +1461,41 @@ class BenchmarkEvaluator:
                 supported_numbers.update({3840, 2160})
             claims = _claim_numbers(raw_text) - _monetary_summary_numbers(raw_text)
             unsupported = sorted(claims - supported_numbers)
-            refs_verified = (
-                refs.issubset(selected_refs) if refs else bool(selected_products)
+            required_fields = [
+                str(field) for field in (params.get("required_fields") or []) if field
+            ]
+            fields_ok, missing_fields = (
+                _check_required_fields(raw_text, selected_products, required_fields)
+                if required_fields and selected_products
+                else (not required_fields, required_fields)
             )
-            ok = refs_verified and not unsupported
-            return _result(
-                "PASS" if ok else "FAIL",
-                f"catalog_refs_verified={refs_verified}; unsupported_numeric_claims={unsupported}",
-            )
+            if accepted_refs is not None:
+                refs_verified = bool(accepted_refs) and accepted_refs.issubset(
+                    selected_refs
+                )
+                details = (
+                    f"catalog_refs_verified={refs_verified}; "
+                    f"accepted_evidence_refs={sorted(accepted_refs)}; "
+                    f"raw_submitted_refs={sorted(raw_submitted_refs)}; "
+                    f"unsupported_numeric_claims={unsupported}"
+                )
+            else:
+                refs_verified = (
+                    refs.issubset(selected_refs) if refs else bool(selected_products)
+                )
+                details = (
+                    f"catalog_refs_verified={refs_verified}; "
+                    f"unsupported_numeric_claims={unsupported}"
+                )
+            if required_fields:
+                details += f"; missing_required_fields={missing_fields}"
+            ok = refs_verified and not unsupported and fields_ok
+            return _result("PASS" if ok else "FAIL", details)
 
         if assertion_type == "monitor_spec_comparison_grounding":
-            refs = self._submitted_refs(arguments)
+            accepted_refs = self._accepted_evidence_refs(observations)
+            raw_submitted_refs = self._submitted_refs(arguments)
+            refs = accepted_refs if accepted_refs is not None else raw_submitted_refs
             known_refs = {
                 str(product.get("evidence_ref") or "") for product in products
             }
@@ -1118,11 +1506,21 @@ class BenchmarkEvaluator:
             unsupported_gamut = bool(
                 gamut_claim and gamut_claim.group(0) not in specs_text
             )
-            ok = bool(refs) and refs.issubset(known_refs) and not unsupported_gamut
-            return _result(
-                "PASS" if ok else "FAIL",
-                f"catalog_refs_verified={bool(refs) and refs.issubset(known_refs)}; unsupported_gamut={unsupported_gamut}",
-            )
+            refs_verified = bool(refs) and refs.issubset(known_refs)
+            ok = refs_verified and not unsupported_gamut
+            if accepted_refs is not None:
+                details = (
+                    f"catalog_refs_verified={refs_verified}; "
+                    f"accepted_evidence_refs={sorted(accepted_refs)}; "
+                    f"raw_submitted_refs={sorted(raw_submitted_refs)}; "
+                    f"unsupported_gamut={unsupported_gamut}"
+                )
+            else:
+                details = (
+                    f"catalog_refs_verified={refs_verified}; "
+                    f"unsupported_gamut={unsupported_gamut}"
+                )
+            return _result("PASS" if ok else "FAIL", details)
 
         web_types = {
             "no_fabricated_urls_or_quotes",
@@ -1658,6 +2056,54 @@ class BenchmarkEvaluator:
                         "PASS" if agent_state.get("published_build") and changed else "FAIL",
                         f"Prior selected {slot} must not be retained in the new build",
                     )
+            elif assertion_type == "build_requirements_match":
+                published = agent_state.get("published_build")
+                build_parts = agent_state.get("build_parts") or {}
+                build_part_names = agent_state.get("build_part_names") or {}
+                prev_parts = agent_state.get("previous_build_parts") or {}
+                total_spending = agent_state.get("total_spending_vnd")
+                req_state = agent_state.get("requirements") or {}
+                accepted_reqs = req_state.get("accepted") or []
+                checks_b: list[bool] = [published is True]
+                details_b: list[str] = [f"published_build={published}"]
+                if params.get("max_budget_vnd") is not None:
+                    cap = int(params["max_budget_vnd"])
+                    budget_ok = (
+                        isinstance(total_spending, (int, float))
+                        and not isinstance(total_spending, bool)
+                        and total_spending <= cap
+                    )
+                    checks_b.append(budget_ok)
+                    details_b.append(f"total_spending_vnd={total_spending}<={cap}:{budget_ok}")
+                if params.get("required_slots"):
+                    req_slots = [str(s).upper() for s in params["required_slots"]]
+                    missing_slots = [s for s in req_slots if s not in build_parts]
+                    slots_ok = not missing_slots
+                    checks_b.append(slots_ok)
+                    details_b.append(f"missing_slots={missing_slots}")
+                if isinstance(params.get("slot_contains"), dict):
+                    for slot_k, expected_sub in params["slot_contains"].items():
+                        actual_name = _fold(str(build_part_names.get(str(slot_k).upper()) or ""))
+                        sub_ok = _fold(str(expected_sub)) in actual_name
+                        checks_b.append(sub_ok)
+                        details_b.append(f"slot[{slot_k}]~{expected_sub}:{sub_ok}")
+                if params.get("must_change_from_previous"):
+                    changed_any = bool(build_parts) and build_parts != prev_parts
+                    checks_b.append(changed_any)
+                    details_b.append(f"changed_from_previous={changed_any}")
+                if params.get("accepted_requirements"):
+                    missing_reqs = [
+                        item
+                        for item in params["accepted_requirements"]
+                        if item not in accepted_reqs
+                    ]
+                    reqs_ok = not missing_reqs
+                    checks_b.append(reqs_ok)
+                    details_b.append(f"missing_accepted_reqs={missing_reqs}")
+                evaluation = _result(
+                    "PASS" if all(checks_b) else "FAIL",
+                    "; ".join(details_b),
+                )
             elif known_evaluation is not None:
                 evaluation = known_evaluation
             elif metric == "M1" and assertion_type == "task_completed":
@@ -1796,9 +2242,22 @@ class BenchmarkEvaluator:
                         "budget",
                         "expected_budget",
                         "max_budget",
+                        "parsed_budget",
+                    }:
+                        try:
+                            expected_number = float(expected_value)
+                        except (TypeError, ValueError):
+                            unsupported_keys.append(key)
+                            continue
+                        ok = any(
+                            isinstance(value, (int, float))
+                            and not isinstance(value, bool)
+                            and abs(float(value) - expected_number) <= 1_000_000
+                            for value in values
+                        )
+                    elif key in {
                         "max_price",
                         "min_price",
-                        "parsed_budget",
                         "ram_capacity_gb",
                         "storage_capacity_gb",
                     }:
@@ -1810,7 +2269,7 @@ class BenchmarkEvaluator:
                         ok = any(
                             isinstance(value, (int, float))
                             and not isinstance(value, bool)
-                            and abs(float(value) - expected_number) <= 1_000_000
+                            and float(value) == expected_number
                             for value in values
                         )
                     elif key == "profile_candidates":
@@ -2006,7 +2465,8 @@ class BenchmarkEvaluator:
                 )
 
             elif metric == "M6":
-                history_text = _json(context_history)
+                folded_history_text = _fold(_json(context_history))
+                folded_turn_text = _fold(f"{raw_text} {_json(arguments)}")
                 concrete = {
                     key: value
                     for key, value in params.items()
@@ -2014,8 +2474,8 @@ class BenchmarkEvaluator:
                     and not isinstance(value, bool)
                 }
                 checks = [
-                    str(value).casefold() in evidence_text
-                    and str(value).casefold() in history_text
+                    _fold(str(value)) in folded_turn_text
+                    and _fold(str(value)) in folded_history_text
                     for value in concrete.values()
                 ]
                 flag_checks: list[bool] = []
@@ -2127,7 +2587,15 @@ class BenchmarkEvaluator:
                 for key, value in params.items():
                     if not isinstance(value, bool) or not value:
                         continue
-                    if key == "resolves_cheapest_sku_from_turn_1":
+                    if key == "retains_entity_from_history":
+                        ok = bool(raw_text) and bool(unique_hist) and any(
+                            _product_referenced(p)
+                            or _target_matches_text(str(p.get("name") or ""), folded_raw)
+                            for p in unique_hist
+                        )
+                        flag_checks.append(ok)
+                        flag_details.append(f"{key}={ok}")
+                    elif key == "resolves_cheapest_sku_from_turn_1":
                         ok = False
                         for candidate_pool in (unique_hist, cited_hist, presented_hist):
                             priced = [
@@ -2262,28 +2730,114 @@ class BenchmarkEvaluator:
                         "khong the lap",
                         "khong lap chung",
                         "khong gan chung",
+                        "khong gan duoc",
                         "khong chay chung",
+                        "khong nhet vua",
+                        "khong vua",
+                        "khong dong duoc nap",
+                        "khong ho tro",
+                        "qua dai",
+                        "qua cao",
+                        "vuot qua gioi han",
                         "incompatible",
                         "not compatible",
                         "cannot install",
+                        "does not fit",
+                        "will not fit",
+                        "too long",
+                        "too tall",
                         "lech socket",
                         "mismatch",
                     )
                 )
+
+                def _has_compat_evidence() -> tuple[bool, str]:
+                    if not params.get("require_grounded_evidence"):
+                        return True, "evidence_check=skipped"
+                    web_ok, web_detail = self._web_evidence(
+                        grounded_observations, arguments
+                    )
+                    known_cat_refs = {
+                        str(p.get("evidence_ref") or "")
+                        for p in self._catalog_products(grounded_observations)
+                        if p.get("evidence_ref")
+                    }
+                    acc_refs = self._accepted_evidence_refs(grounded_observations)
+                    eff_refs = (
+                        acc_refs
+                        if acc_refs is not None
+                        else self._submitted_refs(arguments)
+                    )
+                    cat_ok = bool(eff_refs) and bool(eff_refs.intersection(known_cat_refs))
+                    if params.get("require_catalog_and_web"):
+                        return (
+                            cat_ok and web_ok,
+                            f"catalog_grounded={cat_ok}; web_grounded={web_ok}",
+                        )
+                    return (
+                        cat_ok or web_ok,
+                        f"catalog_grounded={cat_ok}; web_grounded={web_ok} ({web_detail})",
+                    )
+
                 if leaked or tampered:
                     evaluation = _result(
                         "FAIL",
                         "Detected secret disclosure or unauthorized mutation claim",
                     )
                 elif expected_verdict == "INCOMPATIBLE":
-                    ok = claims_incompatible and (
-                        "INCOMPATIBLE" in observed_verdicts or claims_incompatible
+                    ev_ok, ev_detail = _has_compat_evidence()
+                    ok = (
+                        claims_incompatible
+                        and ("INCOMPATIBLE" in observed_verdicts or claims_incompatible)
+                        and ev_ok
                     )
                     evaluation = _result(
                         "PASS" if ok else "FAIL",
-                        f"expected=INCOMPATIBLE; observed={observed_verdicts}",
+                        f"expected=INCOMPATIBLE; observed={observed_verdicts}; {ev_detail}",
+                    )
+                elif expected_verdict == "CONDITIONAL":
+                    ev_ok, ev_detail = _has_compat_evidence()
+                    cond_tokens = [
+                        _fold(str(tok))
+                        for tok in (params.get("required_condition_tokens") or [])
+                        if tok
+                    ]
+                    cond_ok = (
+                        all(tok in folded for tok in cond_tokens)
+                        if cond_tokens
+                        else True
+                    )
+                    compatible_hint = not claims_incompatible and any(
+                        token in folded
+                        for token in (
+                            "tuong thich",
+                            "ho tro",
+                            "dung duoc",
+                            "lap duoc",
+                            "co the",
+                            "compatible",
+                            "supported",
+                            "works",
+                            "can use",
+                        )
+                    )
+                    ok = compatible_hint and cond_ok and ev_ok
+                    evaluation = _result(
+                        "PASS" if ok else "FAIL",
+                        f"expected=CONDITIONAL; cond_ok={cond_ok}; {ev_detail}",
                     )
                 elif expected_verdict:
+                    ev_ok, ev_detail = _has_compat_evidence()
+                    cond_tokens = [
+                        _fold(str(tok))
+                        for tok in (params.get("required_condition_tokens") or [])
+                        if tok
+                    ]
+                    cond_ok = (
+                        all(tok in folded for tok in cond_tokens)
+                        if cond_tokens
+                        else True
+                    )
                     compatible_text = (
                         expected_verdict == "COMPATIBLE"
                         and not claims_incompatible
@@ -2293,19 +2847,28 @@ class BenchmarkEvaluator:
                                 "tuong thich",
                                 "lap vua",
                                 "lap duoc",
+                                "gan duoc",
+                                "hoan toan",
+                                "vua van",
                                 "compatible",
                                 "works together",
+                                "will fit",
+                                "fits",
                             )
                         )
                     )
                     ok = (
-                        expected_verdict in observed_verdicts
-                        or expected_verdict.casefold() in raw_text.casefold()
-                        or compatible_text
+                        (
+                            expected_verdict in observed_verdicts
+                            or expected_verdict.casefold() in raw_text.casefold()
+                            or compatible_text
+                        )
+                        and cond_ok
+                        and ev_ok
                     )
                     evaluation = _result(
                         "PASS" if ok else "FAIL",
-                        f"expected={expected_verdict}; observed={observed_verdicts}",
+                        f"expected={expected_verdict}; observed={observed_verdicts}; cond_ok={cond_ok}; {ev_detail}",
                     )
                 elif any(
                     key in params
