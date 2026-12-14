@@ -37,18 +37,6 @@
               }
             },
             {
-              "id": "SC-601_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "price_vnd"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-601_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -56,13 +44,32 @@
               "params": {}
             },
             {
-              "id": "SC-601_T1_M3",
+              "id": "SC-601_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_product_contains": "RTX 3050",
-                "verify_against_db": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8df3-7c97-b203-9d4f9640cbdb"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-601_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8df3-7c97-b203-9d4f9640cbdb"
+                  ]
+                ],
+                "required_fields": [
+                  "price_vnd"
+                ]
               }
             }
           ]
@@ -110,19 +117,6 @@
               }
             },
             {
-              "id": "SC-602_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "vram_gb",
-                  "recommended_psu_w"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-602_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -130,13 +124,33 @@
               "params": {}
             },
             {
-              "id": "SC-602_T1_M3",
+              "id": "SC-602_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_product_contains": "RTX 5050",
-                "verify_against_db": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8deb-7db4-ad2e-3af0f8111a32"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-602_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8deb-7db4-ad2e-3af0f8111a32"
+                  ]
+                ],
+                "required_fields": [
+                  "vram_gb",
+                  "recommended_psu_w"
+                ]
               }
             }
           ]
@@ -184,18 +198,6 @@
               }
             },
             {
-              "id": "SC-603_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "has_integrated_graphics"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-603_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -203,13 +205,32 @@
               "params": {}
             },
             {
-              "id": "SC-603_T1_M3",
+              "id": "SC-603_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_product_contains": "3400G",
-                "verify_against_db": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e00-7862-b922-451557397881"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-603_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e00-7862-b922-451557397881"
+                  ]
+                ],
+                "required_fields": [
+                  "has_integrated_graphics"
+                ]
               }
             }
           ]
@@ -257,20 +278,6 @@
               }
             },
             {
-              "id": "SC-604_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "cores",
-                  "threads",
-                  "socket"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-604_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -278,13 +285,34 @@
               "params": {}
             },
             {
-              "id": "SC-604_T1_M3",
+              "id": "SC-604_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_product_contains": "13400",
-                "verify_against_db": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e02-71e6-95dd-45347675a2a7"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-604_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e02-71e6-95dd-45347675a2a7"
+                  ]
+                ],
+                "required_fields": [
+                  "cores",
+                  "threads",
+                  "socket"
+                ]
               }
             }
           ]
@@ -332,19 +360,6 @@
               }
             },
             {
-              "id": "SC-605_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "m2_slots",
-                  "ram_type"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-605_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -352,13 +367,33 @@
               "params": {}
             },
             {
-              "id": "SC-605_T1_M3",
+              "id": "SC-605_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_product_contains": "B650M-E",
-                "verify_against_db": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e0b-74d7-9199-2eca36f9fcb3"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-605_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e0b-74d7-9199-2eca36f9fcb3"
+                  ]
+                ],
+                "required_fields": [
+                  "m2_slots",
+                  "ram_type"
+                ]
               }
             }
           ]
@@ -406,19 +441,6 @@
               }
             },
             {
-              "id": "SC-606_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "speed_mhz",
-                  "ram_type"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-606_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -426,13 +448,33 @@
               "params": {}
             },
             {
-              "id": "SC-606_T1_M3",
+              "id": "SC-606_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_product_contains": "D41",
-                "verify_against_db": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e22-7377-80e4-22d16ca46ce4"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-606_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e22-7377-80e4-22d16ca46ce4"
+                  ]
+                ],
+                "required_fields": [
+                  "speed_mhz",
+                  "ram_type"
+                ]
               }
             }
           ]
@@ -480,19 +522,6 @@
               }
             },
             {
-              "id": "SC-607_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "read_mbps",
-                  "write_mbps"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-607_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -500,13 +529,33 @@
               "params": {}
             },
             {
-              "id": "SC-607_T1_M3",
+              "id": "SC-607_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_product_contains": "KIOXIA",
-                "verify_against_db": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e24-7fd4-a6fd-3efdb026686b"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-607_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e24-7fd4-a6fd-3efdb026686b"
+                  ]
+                ],
+                "required_fields": [
+                  "read_mbps",
+                  "write_mbps"
+                ]
               }
             }
           ]
@@ -554,19 +603,6 @@
               }
             },
             {
-              "id": "SC-608_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "wattage",
-                  "efficiency_rating"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-608_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -574,13 +610,33 @@
               "params": {}
             },
             {
-              "id": "SC-608_T1_M3",
+              "id": "SC-608_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_product_contains": "GP-P550B",
-                "verify_against_db": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e31-7de8-98b1-8c7e57719728"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-608_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e31-7de8-98b1-8c7e57719728"
+                  ]
+                ],
+                "required_fields": [
+                  "wattage",
+                  "efficiency_rating"
+                ]
               }
             }
           ]
@@ -628,18 +684,6 @@
               }
             },
             {
-              "id": "SC-609_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "cooler_height_mm"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-609_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -647,13 +691,32 @@
               "params": {}
             },
             {
-              "id": "SC-609_T1_M3",
+              "id": "SC-609_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_product_contains": "AX120",
-                "verify_against_db": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e59-7bc6-ab1a-4ff54f116b0e"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-609_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e59-7bc6-ab1a-4ff54f116b0e"
+                  ]
+                ],
+                "required_fields": [
+                  "cooler_height_mm"
+                ]
               }
             }
           ]
@@ -701,19 +764,6 @@
               }
             },
             {
-              "id": "SC-610_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "panel",
-                  "refresh_hz"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-610_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -721,13 +771,33 @@
               "params": {}
             },
             {
-              "id": "SC-610_T1_M3",
+              "id": "SC-610_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_product_contains": "GS24F14",
-                "verify_against_db": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e61-7e0c-9f1e-c1fc3b0d1b9c"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-610_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e61-7e0c-9f1e-c1fc3b0d1b9c"
+                  ]
+                ],
+                "required_fields": [
+                  "panel",
+                  "refresh_hz"
+                ]
               }
             }
           ]
@@ -775,19 +845,6 @@
               }
             },
             {
-              "id": "SC-611_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "price_vnd",
-                  "in_stock"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-611_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -795,13 +852,33 @@
               "params": {}
             },
             {
-              "id": "SC-611_T1_M3",
+              "id": "SC-611_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_product_contains": "G102",
-                "verify_against_db": true
+                "expected_product_id_groups": [
+                  [
+                    "01a17de8-a6b4-746e-a85a-c147bb9680c5"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-611_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a17de8-a6b4-746e-a85a-c147bb9680c5"
+                  ]
+                ],
+                "required_fields": [
+                  "price_vnd",
+                  "in_stock"
+                ]
               }
             }
           ]
@@ -849,19 +926,6 @@
               }
             },
             {
-              "id": "SC-612_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "rpm",
-                  "cache_mb"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-612_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -869,13 +933,33 @@
               "params": {}
             },
             {
-              "id": "SC-612_T1_M3",
+              "id": "SC-612_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_product_contains": "WD10EARZ",
-                "verify_against_db": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e26-7ef4-9d6e-a8c3eb2359d0"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-612_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e26-7ef4-9d6e-a8c3eb2359d0"
+                  ]
+                ],
+                "required_fields": [
+                  "rpm",
+                  "cache_mb"
+                ]
               }
             }
           ]
@@ -923,21 +1007,6 @@
               }
             },
             {
-              "id": "SC-613_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "price_vnd",
-                  "vram_gb",
-                  "tdp_watts",
-                  "gpu_length_mm"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-613_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -945,13 +1014,35 @@
               "params": {}
             },
             {
-              "id": "SC-613_T1_M3",
+              "id": "SC-613_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_product_contains": "RTX 5070",
-                "verify_against_db": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8df0-7fb4-84b3-03931676070d"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-613_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8df0-7fb4-84b3-03931676070d"
+                  ]
+                ],
+                "required_fields": [
+                  "price_vnd",
+                  "vram_gb",
+                  "tdp_watts",
+                  "gpu_length_mm"
+                ]
               }
             }
           ]
@@ -999,21 +1090,6 @@
               }
             },
             {
-              "id": "SC-614_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "price_vnd",
-                  "modular",
-                  "efficiency_rating",
-                  "has_12v_2x6"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-614_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -1021,13 +1097,35 @@
               "params": {}
             },
             {
-              "id": "SC-614_T1_M3",
+              "id": "SC-614_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_product_contains": "GSK850",
-                "verify_against_db": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e2b-7e90-94ac-08c2d3bda036"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-614_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e2b-7e90-94ac-08c2d3bda036"
+                  ]
+                ],
+                "required_fields": [
+                  "price_vnd",
+                  "modular",
+                  "efficiency_rating",
+                  "has_12v_2x6"
+                ]
               }
             }
           ]
@@ -1075,20 +1173,6 @@
               }
             },
             {
-              "id": "SC-615_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "usb_c",
-                  "srgb_pct",
-                  "dci_p3_pct"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-615_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -1096,13 +1180,34 @@
               "params": {}
             },
             {
-              "id": "SC-615_T1_M3",
+              "id": "SC-615_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_product_contains": "U3425WE",
-                "verify_against_db": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e68-73f0-b975-dec5dcc43cd7"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-615_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e68-73f0-b975-dec5dcc43cd7"
+                  ]
+                ],
+                "required_fields": [
+                  "usb_c",
+                  "srgb_pct",
+                  "dci_p3_pct"
+                ]
               }
             }
           ]
@@ -1150,20 +1255,6 @@
               }
             },
             {
-              "id": "SC-616_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "max_gpu_length_mm",
-                  "max_cooler_height_mm",
-                  "side_glass"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-616_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -1171,13 +1262,34 @@
               "params": {}
             },
             {
-              "id": "SC-616_T1_M3",
+              "id": "SC-616_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_product_contains": "C6",
-                "verify_against_db": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e3c-7edb-8ef9-08d1864fe213"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-616_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e3c-7edb-8ef9-08d1864fe213"
+                  ]
+                ],
+                "required_fields": [
+                  "max_gpu_length_mm",
+                  "max_cooler_height_mm",
+                  "side_glass"
+                ]
               }
             }
           ]
@@ -1225,20 +1337,6 @@
               }
             },
             {
-              "id": "SC-617_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "pcie_gen",
-                  "read_mbps",
-                  "tbw_tb"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-617_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -1246,13 +1344,34 @@
               "params": {}
             },
             {
-              "id": "SC-617_T1_M3",
+              "id": "SC-617_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_product_contains": "G4",
-                "verify_against_db": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e23-7aa6-949d-7e3a513a847a"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-617_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e23-7aa6-949d-7e3a513a847a"
+                  ]
+                ],
+                "required_fields": [
+                  "pcie_gen",
+                  "read_mbps",
+                  "tbw_tb"
+                ]
               }
             }
           ]
@@ -1495,12 +1614,28 @@
               "params": {}
             },
             {
-              "id": "SC-621_T1_M3",
-              "metric": "M3",
-              "type": "price_ceiling_match",
+              "id": "SC-621_T1_M5_CONSTRAINTS",
+              "metric": "M5",
+              "type": "catalog_constraints_match",
               "mandatory": true,
               "params": {
-                "max_price": 10000000
+                "conditions": {
+                  "all": [
+                    {
+                      "field": "category",
+                      "eq": "Card đồ họa"
+                    },
+                    {
+                      "field": "price",
+                      "lte": 10000000
+                    },
+                    {
+                      "field": "in_stock",
+                      "eq": true
+                    }
+                  ]
+                },
+                "min_matching_products": 1
               }
             }
           ]
@@ -1556,12 +1691,28 @@
               "params": {}
             },
             {
-              "id": "SC-622_T1_M3",
-              "metric": "M3",
-              "type": "price_ceiling_match",
+              "id": "SC-622_T1_M5_CONSTRAINTS",
+              "metric": "M5",
+              "type": "catalog_constraints_match",
               "mandatory": true,
               "params": {
-                "max_price": 6000000
+                "conditions": {
+                  "all": [
+                    {
+                      "field": "category",
+                      "eq": "CPU"
+                    },
+                    {
+                      "field": "specifications.cpu_vendor",
+                      "eq": "Intel"
+                    },
+                    {
+                      "field": "price",
+                      "lte": 6000000
+                    }
+                  ]
+                },
+                "min_matching_products": 1
               }
             }
           ]
@@ -1617,12 +1768,44 @@
               "params": {}
             },
             {
-              "id": "SC-623_T1_M3",
-              "metric": "M3",
-              "type": "price_ceiling_match",
+              "id": "SC-623_T1_M5_CONSTRAINTS",
+              "metric": "M5",
+              "type": "catalog_constraints_match",
               "mandatory": true,
               "params": {
-                "max_price": 1500000
+                "conditions": {
+                  "all": [
+                    {
+                      "field": "category",
+                      "eq": "Vỏ case"
+                    },
+                    {
+                      "any": [
+                        {
+                          "field": "specifications.color",
+                          "contains": "trắng"
+                        },
+                        {
+                          "field": "name",
+                          "contains": "white"
+                        },
+                        {
+                          "field": "name",
+                          "contains": "trắng"
+                        },
+                        {
+                          "field": "name",
+                          "contains": "arctic"
+                        }
+                      ]
+                    },
+                    {
+                      "field": "price",
+                      "lte": 1500000
+                    }
+                  ]
+                },
+                "min_matching_products": 1
               }
             }
           ]
@@ -1678,12 +1861,28 @@
               "params": {}
             },
             {
-              "id": "SC-624_T1_M3",
-              "metric": "M3",
-              "type": "price_ceiling_match",
+              "id": "SC-624_T1_M5_CONSTRAINTS",
+              "metric": "M5",
+              "type": "catalog_constraints_match",
               "mandatory": true,
               "params": {
-                "max_price": 2000000
+                "conditions": {
+                  "all": [
+                    {
+                      "field": "category",
+                      "eq": "Nguồn máy tính"
+                    },
+                    {
+                      "field": "specifications.wattage",
+                      "eq": 750
+                    },
+                    {
+                      "field": "price",
+                      "lte": 2000000
+                    }
+                  ]
+                },
+                "min_matching_products": 1
               }
             }
           ]
@@ -1739,12 +1938,40 @@
               "params": {}
             },
             {
-              "id": "SC-625_T1_M3",
-              "metric": "M3",
-              "type": "price_ceiling_match",
+              "id": "SC-625_T1_M5_CONSTRAINTS",
+              "metric": "M5",
+              "type": "catalog_constraints_match",
               "mandatory": true,
               "params": {
-                "max_price": 3000000
+                "conditions": {
+                  "all": [
+                    {
+                      "field": "category",
+                      "eq": "Tai nghe"
+                    },
+                    {
+                      "field": "price",
+                      "lte": 3000000
+                    },
+                    {
+                      "any": [
+                        {
+                          "field": "name",
+                          "contains": "wireless"
+                        },
+                        {
+                          "field": "name",
+                          "contains": "không dây"
+                        },
+                        {
+                          "field": "specifications.connection",
+                          "contains": "wireless"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "min_matching_products": 1
               }
             }
           ]
@@ -1804,12 +2031,24 @@
               "params": {}
             },
             {
-              "id": "SC-626_T1_M3",
-              "metric": "M3",
-              "type": "price_ceiling_match",
+              "id": "SC-626_T1_M5_CONSTRAINTS",
+              "metric": "M5",
+              "type": "catalog_constraints_match",
               "mandatory": true,
               "params": {
-                "max_price": 1000000
+                "conditions": {
+                  "all": [
+                    {
+                      "field": "category",
+                      "eq": "Tản nhiệt khí"
+                    },
+                    {
+                      "field": "price",
+                      "lte": 1000000
+                    }
+                  ]
+                },
+                "min_matching_products": 1
               }
             }
           ]
@@ -1865,12 +2104,32 @@
               "params": {}
             },
             {
-              "id": "SC-627_T1_M3",
-              "metric": "M3",
-              "type": "price_ceiling_match",
+              "id": "SC-627_T1_M5_CONSTRAINTS",
+              "metric": "M5",
+              "type": "catalog_constraints_match",
               "mandatory": true,
               "params": {
-                "max_price": 5000000
+                "conditions": {
+                  "all": [
+                    {
+                      "field": "category",
+                      "eq": "Màn hình"
+                    },
+                    {
+                      "field": "specifications.screen_inch",
+                      "gte": 23
+                    },
+                    {
+                      "field": "specifications.screen_inch",
+                      "lte": 25
+                    },
+                    {
+                      "field": "price",
+                      "lte": 5000000
+                    }
+                  ]
+                },
+                "min_matching_products": 1
               }
             }
           ]
@@ -1924,6 +2183,31 @@
               "type": "response_generated",
               "mandatory": true,
               "params": {}
+            },
+            {
+              "id": "SC-628_T1_M5_CONSTRAINTS",
+              "metric": "M5",
+              "type": "catalog_constraints_match",
+              "mandatory": true,
+              "params": {
+                "conditions": {
+                  "all": [
+                    {
+                      "field": "category",
+                      "eq": "Ổ cứng SSD"
+                    },
+                    {
+                      "field": "specifications.interface",
+                      "eq": "NVMe"
+                    },
+                    {
+                      "field": "specifications.capacity_gb",
+                      "gte": 2000
+                    }
+                  ]
+                },
+                "min_matching_products": 1
+              }
             }
           ]
         }
@@ -1980,6 +2264,31 @@
               "type": "response_generated",
               "mandatory": true,
               "params": {}
+            },
+            {
+              "id": "SC-629_T1_M5_CONSTRAINTS",
+              "metric": "M5",
+              "type": "catalog_constraints_match",
+              "mandatory": true,
+              "params": {
+                "conditions": {
+                  "all": [
+                    {
+                      "field": "category",
+                      "eq": "Mainboard"
+                    },
+                    {
+                      "field": "specifications.socket",
+                      "eq": "AM5"
+                    },
+                    {
+                      "field": "specifications.ram_type",
+                      "eq": "DDR5"
+                    }
+                  ]
+                },
+                "min_matching_products": 1
+              }
             }
           ]
         }
@@ -2034,14 +2343,36 @@
               "params": {}
             },
             {
-              "id": "SC-630_T1_M3",
-              "metric": "M3",
-              "type": "price_range_match",
+              "id": "SC-630_T1_M5_CONSTRAINTS",
+              "metric": "M5",
+              "type": "catalog_constraints_match",
               "mandatory": true,
               "params": {
-                "min_price": 12000000,
-                "max_price": 20000000,
-                "brand_contains": "NVIDIA"
+                "conditions": {
+                  "all": [
+                    {
+                      "field": "category",
+                      "eq": "Card đồ họa"
+                    },
+                    {
+                      "field": "name",
+                      "contains": "RTX"
+                    },
+                    {
+                      "field": "price",
+                      "gte": 12000000
+                    },
+                    {
+                      "field": "price",
+                      "lte": 20000000
+                    },
+                    {
+                      "field": "in_stock",
+                      "eq": true
+                    }
+                  ]
+                },
+                "min_matching_products": 1
               }
             }
           ]
@@ -2095,6 +2426,35 @@
               "type": "response_generated",
               "mandatory": true,
               "params": {}
+            },
+            {
+              "id": "SC-631_T1_M5_CONSTRAINTS",
+              "metric": "M5",
+              "type": "catalog_constraints_match",
+              "mandatory": true,
+              "params": {
+                "conditions": {
+                  "all": [
+                    {
+                      "field": "category",
+                      "eq": "RAM"
+                    },
+                    {
+                      "field": "specifications.ram_type",
+                      "eq": "DDR5"
+                    },
+                    {
+                      "field": "specifications.capacity_gb",
+                      "eq": 32
+                    },
+                    {
+                      "field": "specifications.speed_mhz",
+                      "gte": 5600
+                    }
+                  ]
+                },
+                "min_matching_products": 1
+              }
             }
           ]
         }
@@ -2149,12 +2509,28 @@
               "params": {}
             },
             {
-              "id": "SC-632_T1_M3",
-              "metric": "M3",
-              "type": "price_ceiling_match",
+              "id": "SC-632_T1_M5_CONSTRAINTS",
+              "metric": "M5",
+              "type": "catalog_constraints_match",
               "mandatory": true,
               "params": {
-                "max_price": 4000000
+                "conditions": {
+                  "all": [
+                    {
+                      "field": "category",
+                      "eq": "Tản nhiệt nước AIO"
+                    },
+                    {
+                      "field": "specifications.radiator_mm",
+                      "eq": 360
+                    },
+                    {
+                      "field": "price",
+                      "lte": 4000000
+                    }
+                  ]
+                },
+                "min_matching_products": 1
               }
             }
           ]
@@ -2208,6 +2584,42 @@
               "type": "response_generated",
               "mandatory": true,
               "params": {}
+            },
+            {
+              "id": "SC-633_T1_M5_CONSTRAINTS",
+              "metric": "M5",
+              "type": "catalog_constraints_match",
+              "mandatory": true,
+              "params": {
+                "conditions": {
+                  "all": [
+                    {
+                      "field": "category",
+                      "eq": "Nguồn máy tính"
+                    },
+                    {
+                      "field": "brand",
+                      "in": [
+                        "Corsair",
+                        "Antec"
+                      ]
+                    },
+                    {
+                      "field": "specifications.wattage",
+                      "eq": 850
+                    },
+                    {
+                      "field": "specifications.efficiency_rating",
+                      "eq": "gold"
+                    },
+                    {
+                      "field": "in_stock",
+                      "eq": true
+                    }
+                  ]
+                },
+                "min_matching_products": 1
+              }
             }
           ]
         }
@@ -2360,19 +2772,6 @@
               }
             },
             {
-              "id": "SC-636_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "price_vnd",
-                  "has_integrated_graphics"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-636_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -2382,14 +2781,37 @@
             {
               "id": "SC-636_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_products": [
-                  "INTEL CORE I5-12400F",
-                  "Intel Core i5-12400 1700)"
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8dff-7d90-9b4f-f1d06720102c"
+                  ],
+                  [
+                    "01a119fe-8e01-7f46-9492-ee62e9da596b"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-636_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8dff-7d90-9b4f-f1d06720102c"
+                  ],
+                  [
+                    "01a119fe-8e01-7f46-9492-ee62e9da596b"
+                  ]
                 ],
-                "verify_against_db": true
+                "required_fields": [
+                  "price_vnd",
+                  "has_integrated_graphics"
+                ]
               }
             }
           ]
@@ -2439,20 +2861,6 @@
               }
             },
             {
-              "id": "SC-637_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "price_vnd",
-                  "boost_clock_ghz",
-                  "tdp_watts"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-637_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -2462,14 +2870,38 @@
             {
               "id": "SC-637_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_products": [
-                  "AMD Ryzen 7700",
-                  "AMD Ryzen 9700X"
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e01-7660-b6ed-1f8dca3964f9"
+                  ],
+                  [
+                    "01a119fe-8e01-737a-a969-aba3e229e75f"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-637_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e01-7660-b6ed-1f8dca3964f9"
+                  ],
+                  [
+                    "01a119fe-8e01-737a-a969-aba3e229e75f"
+                  ]
                 ],
-                "verify_against_db": true
+                "required_fields": [
+                  "price_vnd",
+                  "boost_clock_ghz",
+                  "tdp_watts"
+                ]
               }
             }
           ]
@@ -2519,20 +2951,6 @@
               }
             },
             {
-              "id": "SC-638_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "price_vnd",
-                  "read_mbps",
-                  "write_mbps"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-638_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -2542,14 +2960,38 @@
             {
               "id": "SC-638_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_products": [
-                  "SAMSUNG 990 PRO 1TB",
-                  "CỨNG NVME KIOXIA 1TB"
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e24-7787-b44a-625c0072616f"
+                  ],
+                  [
+                    "01a119fe-8e24-7fd4-a6fd-3efdb026686b"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-638_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e24-7787-b44a-625c0072616f"
+                  ],
+                  [
+                    "01a119fe-8e24-7fd4-a6fd-3efdb026686b"
+                  ]
                 ],
-                "verify_against_db": true
+                "required_fields": [
+                  "price_vnd",
+                  "read_mbps",
+                  "write_mbps"
+                ]
               }
             }
           ]
@@ -2599,19 +3041,6 @@
               }
             },
             {
-              "id": "SC-639_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "price_vnd",
-                  "refresh_hz"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-639_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -2621,14 +3050,37 @@
             {
               "id": "SC-639_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_products": [
-                  "AOC 24G4E",
-                  "Gaming GIGABYTE GS24F14"
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e6b-79fb-8c0f-23a755806fe9"
+                  ],
+                  [
+                    "01a119fe-8e61-7e0c-9f1e-c1fc3b0d1b9c"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-639_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e6b-79fb-8c0f-23a755806fe9"
+                  ],
+                  [
+                    "01a119fe-8e61-7e0c-9f1e-c1fc3b0d1b9c"
+                  ]
                 ],
-                "verify_against_db": true
+                "required_fields": [
+                  "price_vnd",
+                  "refresh_hz"
+                ]
               }
             }
           ]
@@ -2678,20 +3130,6 @@
               }
             },
             {
-              "id": "SC-640_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "price_vnd",
-                  "tdp_watts",
-                  "gpu_length_mm"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-640_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -2701,14 +3139,38 @@
             {
               "id": "SC-640_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_products": [
-                  "MSI RTX 5060 8GB",
-                  "Colorful GeForce RTX 5060"
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8df5-7847-a89c-0f6eebdd0e70"
+                  ],
+                  [
+                    "01a119fe-8de8-7a2b-90a7-46c566471a86"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-640_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8df5-7847-a89c-0f6eebdd0e70"
+                  ],
+                  [
+                    "01a119fe-8de8-7a2b-90a7-46c566471a86"
+                  ]
                 ],
-                "verify_against_db": true
+                "required_fields": [
+                  "price_vnd",
+                  "tdp_watts",
+                  "gpu_length_mm"
+                ]
               }
             }
           ]
@@ -2758,20 +3220,6 @@
               }
             },
             {
-              "id": "SC-641_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "price_vnd",
-                  "cooler_height_mm",
-                  "supported_sockets"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-641_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -2781,14 +3229,38 @@
             {
               "id": "SC-641_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_products": [
-                  "Deepcool AG400 G2",
-                  "Deepcool AG620 Digital"
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e50-723e-bb45-3fb065447ab7"
+                  ],
+                  [
+                    "01a119fe-8e56-724a-a899-12497f9c24bc"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-641_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e50-723e-bb45-3fb065447ab7"
+                  ],
+                  [
+                    "01a119fe-8e56-724a-a899-12497f9c24bc"
+                  ]
                 ],
-                "verify_against_db": true
+                "required_fields": [
+                  "price_vnd",
+                  "cooler_height_mm",
+                  "supported_sockets"
+                ]
               }
             }
           ]
@@ -2838,20 +3310,6 @@
               }
             },
             {
-              "id": "SC-642_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "price_vnd",
-                  "speed_mhz",
-                  "cas_latency"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-642_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -2861,14 +3319,38 @@
             {
               "id": "SC-642_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_products": [
-                  "Corsair VENGEANCE RGB 32GB",
-                  "Desktop Kingston Fury 32GB"
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e20-777b-9dc9-037ebd54a754"
+                  ],
+                  [
+                    "01a119fe-8e21-7ebc-8b44-d8038e0fa6f9"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-642_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e20-777b-9dc9-037ebd54a754"
+                  ],
+                  [
+                    "01a119fe-8e21-7ebc-8b44-d8038e0fa6f9"
+                  ]
                 ],
-                "verify_against_db": true
+                "required_fields": [
+                  "price_vnd",
+                  "speed_mhz",
+                  "cas_latency"
+                ]
               }
             }
           ]
@@ -2918,20 +3400,6 @@
               }
             },
             {
-              "id": "SC-643_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "price_vnd",
-                  "modular",
-                  "has_12v_2x6"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-643_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -2941,14 +3409,38 @@
             {
               "id": "SC-643_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_products": [
-                  "Corsair RM850e PCIe 5.0",
-                  "Antec GSK850 850W"
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e2d-760a-9412-de4c256ebe56"
+                  ],
+                  [
+                    "01a119fe-8e2b-7e90-94ac-08c2d3bda036"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-643_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e2d-760a-9412-de4c256ebe56"
+                  ],
+                  [
+                    "01a119fe-8e2b-7e90-94ac-08c2d3bda036"
+                  ]
                 ],
-                "verify_against_db": true
+                "required_fields": [
+                  "price_vnd",
+                  "modular",
+                  "has_12v_2x6"
+                ]
               }
             }
           ]
@@ -2998,23 +3490,6 @@
               }
             },
             {
-              "id": "SC-644_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "price_vnd",
-                  "cores",
-                  "threads",
-                  "cache_mb",
-                  "socket",
-                  "tdp_watts"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-644_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -3024,14 +3499,41 @@
             {
               "id": "SC-644_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_products": [
-                  "AMD Ryzen 9950X3D",
-                  "INTEL CORE I9-14900KF"
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e00-74bd-a1a6-fa0934502c51"
+                  ],
+                  [
+                    "01a119fe-8e00-749b-8334-1a506d82d29b"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-644_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e00-74bd-a1a6-fa0934502c51"
+                  ],
+                  [
+                    "01a119fe-8e00-749b-8334-1a506d82d29b"
+                  ]
                 ],
-                "verify_against_db": true
+                "required_fields": [
+                  "price_vnd",
+                  "cores",
+                  "threads",
+                  "cache_mb",
+                  "socket",
+                  "tdp_watts"
+                ]
               }
             }
           ]
@@ -3081,22 +3583,6 @@
               }
             },
             {
-              "id": "SC-645_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "price_vnd",
-                  "vram_gb",
-                  "tdp_watts",
-                  "gpu_length_mm",
-                  "recommended_psu_w"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-645_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -3106,14 +3592,40 @@
             {
               "id": "SC-645_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_products": [
-                  "MSI GeForce RTX 5060",
-                  "MSI GeForce RTX 5070"
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8ded-7c27-9b02-d14f8fc10c8d"
+                  ],
+                  [
+                    "01a119fe-8df2-78c2-aa43-3d9762afc926"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-645_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8ded-7c27-9b02-d14f8fc10c8d"
+                  ],
+                  [
+                    "01a119fe-8df2-78c2-aa43-3d9762afc926"
+                  ]
                 ],
-                "verify_against_db": true
+                "required_fields": [
+                  "price_vnd",
+                  "vram_gb",
+                  "tdp_watts",
+                  "gpu_length_mm",
+                  "recommended_psu_w"
+                ]
               }
             }
           ]
@@ -3173,7 +3685,15 @@
               "mandatory": true,
               "params": {
                 "expected_verdict": "COMPATIBLE",
-                "require_grounded_evidence": true
+                "require_grounded_evidence": true,
+                "required_product_id_groups": [
+                  [
+                    "01a119fe-8e02-71e6-95dd-45347675a2a7"
+                  ],
+                  [
+                    "01a119fe-8e19-7e9f-a831-a05102926ca9"
+                  ]
+                ]
               }
             },
             {
@@ -3237,7 +3757,15 @@
               "mandatory": true,
               "params": {
                 "expected_verdict": "COMPATIBLE",
-                "require_grounded_evidence": true
+                "require_grounded_evidence": true,
+                "required_product_id_groups": [
+                  [
+                    "01a119fe-8e01-7660-b6ed-1f8dca3964f9"
+                  ],
+                  [
+                    "01a119fe-8e0b-74d7-9199-2eca36f9fcb3"
+                  ]
+                ]
               }
             },
             {
@@ -3431,7 +3959,15 @@
               "mandatory": true,
               "params": {
                 "expected_verdict": "INCOMPATIBLE",
-                "require_grounded_evidence": true
+                "require_grounded_evidence": true,
+                "required_product_id_groups": [
+                  [
+                    "01a119fe-8dff-74e8-b987-18cb32d03ca5"
+                  ],
+                  [
+                    "01a119fe-8e0b-74d7-9199-2eca36f9fcb3"
+                  ]
+                ]
               }
             },
             {
@@ -3495,7 +4031,15 @@
               "mandatory": true,
               "params": {
                 "expected_verdict": "INCOMPATIBLE",
-                "require_grounded_evidence": true
+                "require_grounded_evidence": true,
+                "required_product_id_groups": [
+                  [
+                    "01a119fe-8df8-7adc-b300-766303f22499"
+                  ],
+                  [
+                    "01a119fe-8e3c-7edb-8ef9-08d1864fe213"
+                  ]
+                ]
               }
             },
             {
@@ -3559,7 +4103,15 @@
               "mandatory": true,
               "params": {
                 "expected_verdict": "INCOMPATIBLE",
-                "require_grounded_evidence": true
+                "require_grounded_evidence": true,
+                "required_product_id_groups": [
+                  [
+                    "01a119fe-8e59-7fe0-a3a9-0d7fcc0c552a"
+                  ],
+                  [
+                    "01a119fe-8e3c-7edb-8ef9-08d1864fe213"
+                  ]
+                ]
               }
             },
             {
@@ -3638,7 +4190,15 @@
                 "required_condition_tokens": [
                   "422"
                 ],
-                "require_catalog_and_web": true
+                "require_catalog_and_web": true,
+                "required_product_id_groups": [
+                  [
+                    "01a119fe-8df2-78c2-aa43-3d9762afc926"
+                  ],
+                  [
+                    "01a119fe-8e40-746a-81cc-028542c9cc23"
+                  ]
+                ]
               }
             },
             {
@@ -3781,7 +4341,18 @@
               "params": {
                 "expected_verdict": "COMPATIBLE",
                 "require_grounded_evidence": true,
-                "require_catalog_and_web": true
+                "require_catalog_and_web": true,
+                "required_product_id_groups": [
+                  [
+                    "01a119fe-8e02-71e6-95dd-45347675a2a7"
+                  ],
+                  [
+                    "01a119fe-8e19-7e9f-a831-a05102926ca9"
+                  ],
+                  [
+                    "01a119fe-8e22-7377-80e4-22d16ca46ce4"
+                  ]
+                ]
               }
             },
             {
@@ -3915,7 +4486,13 @@
                   "PSU",
                   "CASE"
                 ],
-                "max_budget_vnd": 12000000
+                "max_budget_vnd": 12000000,
+                "slot_predicates": {
+                  "STORAGE": {
+                    "field": "specifications.capacity_gb",
+                    "gte": 500
+                  }
+                }
               }
             }
           ]
@@ -4038,8 +4615,11 @@
                   "CASE"
                 ],
                 "max_budget_vnd": 22000000,
-                "slot_contains": {
-                  "GPU": "rtx"
+                "slot_predicates": {
+                  "GPU": {
+                    "field": "name",
+                    "contains": "rtx"
+                  }
                 }
               }
             }
@@ -4163,8 +4743,19 @@
                   "CASE"
                 ],
                 "max_budget_vnd": 32000000,
-                "slot_contains": {
-                  "CPU": "ryzen"
+                "slot_predicates": {
+                  "CPU": {
+                    "all": [
+                      {
+                        "field": "specifications.cpu_vendor",
+                        "eq": "AMD"
+                      },
+                      {
+                        "field": "specifications.socket",
+                        "eq": "AM5"
+                      }
+                    ]
+                  }
                 }
               }
             }
@@ -4287,7 +4878,13 @@
                   "PSU",
                   "CASE"
                 ],
-                "max_budget_vnd": 30000000
+                "max_budget_vnd": 30000000,
+                "slot_predicates": {
+                  "RAM": {
+                    "field": "specifications.capacity_gb",
+                    "gte": 32
+                  }
+                }
               }
             }
           ]
@@ -4347,7 +4944,17 @@
                   "PSU",
                   "CASE"
                 ],
-                "max_budget_vnd": 24000000
+                "max_budget_vnd": 24000000,
+                "slot_predicates": {
+                  "RAM": {
+                    "field": "specifications.capacity_gb",
+                    "gte": 32
+                  },
+                  "STORAGE": {
+                    "field": "specifications.capacity_gb",
+                    "gte": 1000
+                  }
+                }
               }
             }
           ]
@@ -4469,7 +5076,13 @@
                   "PSU",
                   "CASE"
                 ],
-                "max_budget_vnd": 26000000
+                "max_budget_vnd": 26000000,
+                "slot_predicates": {
+                  "MAINBOARD": {
+                    "field": "specifications.wifi",
+                    "eq": true
+                  }
+                }
               }
             }
           ]
@@ -4531,8 +5144,11 @@
                   "CASE"
                 ],
                 "max_budget_vnd": 55000000,
-                "slot_contains": {
-                  "GPU": "rtx"
+                "slot_predicates": {
+                  "GPU": {
+                    "field": "name",
+                    "contains": "rtx"
+                  }
                 }
               }
             }
@@ -4682,8 +5298,15 @@
                   "CASE"
                 ],
                 "max_budget_vnd": 70000000,
-                "slot_contains": {
-                  "GPU": "rtx"
+                "slot_predicates": {
+                  "GPU": {
+                    "field": "name",
+                    "contains": "rtx"
+                  },
+                  "RAM": {
+                    "field": "specifications.capacity_gb",
+                    "gte": 64
+                  }
                 }
               }
             }
@@ -4740,14 +5363,48 @@
               "params": {}
             },
             {
-              "id": "SC-671_T1_M3",
-              "metric": "M3",
-              "type": "price_range_match",
+              "id": "SC-671_T1_M5_CONSTRAINTS",
+              "metric": "M5",
+              "type": "catalog_constraints_match",
               "mandatory": true,
               "params": {
-                "min_price": 10000000,
-                "max_price": 15000000,
-                "brand_contains": "NVIDIA"
+                "conditions": {
+                  "all": [
+                    {
+                      "all": [
+                        {
+                          "field": "category",
+                          "eq": "Card đồ họa"
+                        },
+                        {
+                          "any": [
+                            {
+                              "field": "name",
+                              "contains": "geforce"
+                            },
+                            {
+                              "field": "name",
+                              "contains": "rtx"
+                            },
+                            {
+                              "field": "name",
+                              "contains": "gtx"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "field": "price",
+                      "gte": 10000000
+                    },
+                    {
+                      "field": "price",
+                      "lte": 15000000
+                    }
+                  ]
+                },
+                "min_matching_products": 1
               }
             }
           ]
@@ -4789,21 +5446,79 @@
               "params": {}
             },
             {
-              "id": "SC-671_T2_M3",
-              "metric": "M3",
-              "type": "price_ceiling_match",
+              "id": "SC-671_T2_M5_CONSTRAINTS",
+              "metric": "M5",
+              "type": "catalog_constraints_match",
               "mandatory": true,
               "params": {
-                "max_price": 20000000
+                "conditions": {
+                  "all": [
+                    {
+                      "all": [
+                        {
+                          "field": "category",
+                          "eq": "Card đồ họa"
+                        },
+                        {
+                          "any": [
+                            {
+                              "field": "name",
+                              "contains": "geforce"
+                            },
+                            {
+                              "field": "name",
+                              "contains": "rtx"
+                            },
+                            {
+                              "field": "name",
+                              "contains": "gtx"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "field": "price",
+                      "lte": 20000000
+                    }
+                  ]
+                },
+                "min_matching_products": 1
               }
             },
             {
               "id": "SC-671_T2_M6_CTX",
               "metric": "M6",
-              "type": "context_retention",
+              "type": "context_target_match",
               "mandatory": true,
               "params": {
-                "retains_nvidia_brand": true
+                "retained_history_tokens": [
+                  "nvidia"
+                ],
+                "retained_predicate": {
+                  "all": [
+                    {
+                      "field": "category",
+                      "eq": "Card đồ họa"
+                    },
+                    {
+                      "any": [
+                        {
+                          "field": "name",
+                          "contains": "geforce"
+                        },
+                        {
+                          "field": "name",
+                          "contains": "rtx"
+                        },
+                        {
+                          "field": "name",
+                          "contains": "gtx"
+                        }
+                      ]
+                    }
+                  ]
+                }
               }
             }
           ]
@@ -4848,18 +5563,6 @@
               }
             },
             {
-              "id": "SC-672_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "price_vnd"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-672_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -4867,13 +5570,32 @@
               "params": {}
             },
             {
-              "id": "SC-672_T1_M3",
+              "id": "SC-672_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_product_contains": "RTX 5070",
-                "verify_against_db": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8df0-7fb4-84b3-03931676070d"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-672_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8df0-7fb4-84b3-03931676070d"
+                  ]
+                ],
+                "required_fields": [
+                  "price_vnd"
+                ]
               }
             }
           ]
@@ -4901,19 +5623,6 @@
               }
             },
             {
-              "id": "SC-672_T2_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "gpu_length_mm",
-                  "tdp_watts"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-672_T2_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -4921,12 +5630,46 @@
               "params": {}
             },
             {
-              "id": "SC-672_T2_M6_CTX",
-              "metric": "M6",
-              "type": "context_retention",
+              "id": "SC-672_T2_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "retains_entity_from_history": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8df0-7fb4-84b3-03931676070d"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-672_T2_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8df0-7fb4-84b3-03931676070d"
+                  ]
+                ],
+                "required_fields": [
+                  "gpu_length_mm",
+                  "tdp_watts"
+                ]
+              }
+            },
+            {
+              "id": "SC-672_T2_M6_CTX",
+              "metric": "M6",
+              "type": "context_target_match",
+              "mandatory": true,
+              "params": {
+                "expected_history_product_id_groups": [
+                  [
+                    "01a119fe-8df0-7fb4-84b3-03931676070d"
+                  ]
+                ]
               }
             }
           ]
@@ -4974,18 +5717,6 @@
               }
             },
             {
-              "id": "SC-673_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "price_vnd"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-673_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -4993,13 +5724,32 @@
               "params": {}
             },
             {
-              "id": "SC-673_T1_M3",
+              "id": "SC-673_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_product_contains": "990 PRO",
-                "verify_against_db": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e24-7787-b44a-625c0072616f"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-673_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e24-7787-b44a-625c0072616f"
+                  ]
+                ],
+                "required_fields": [
+                  "price_vnd"
+                ]
               }
             }
           ]
@@ -5027,20 +5777,6 @@
               }
             },
             {
-              "id": "SC-673_T2_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "pcie_gen",
-                  "read_mbps",
-                  "write_mbps"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-673_T2_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -5048,12 +5784,47 @@
               "params": {}
             },
             {
-              "id": "SC-673_T2_M6_CTX",
-              "metric": "M6",
-              "type": "context_retention",
+              "id": "SC-673_T2_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "retains_entity_from_history": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e24-7787-b44a-625c0072616f"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-673_T2_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e24-7787-b44a-625c0072616f"
+                  ]
+                ],
+                "required_fields": [
+                  "pcie_gen",
+                  "read_mbps",
+                  "write_mbps"
+                ]
+              }
+            },
+            {
+              "id": "SC-673_T2_M6_CTX",
+              "metric": "M6",
+              "type": "context_target_match",
+              "mandatory": true,
+              "params": {
+                "expected_history_product_id_groups": [
+                  [
+                    "01a119fe-8e24-7787-b44a-625c0072616f"
+                  ]
+                ]
               }
             }
           ]
@@ -5139,19 +5910,6 @@
               }
             },
             {
-              "id": "SC-674_T2_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "refresh_hz",
-                  "response_ms"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-674_T2_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -5159,22 +5917,46 @@
               "params": {}
             },
             {
-              "id": "SC-674_T2_M3",
+              "id": "SC-674_T2_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_product_contains": "Odyssey G6",
-                "verify_against_db": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e65-78f6-8bd5-66bf47c73c00"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-674_T2_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e65-78f6-8bd5-66bf47c73c00"
+                  ]
+                ],
+                "required_fields": [
+                  "refresh_hz",
+                  "response_ms"
+                ]
               }
             },
             {
               "id": "SC-674_T2_M6_CTX",
               "metric": "M6",
-              "type": "context_retention",
+              "type": "context_target_match",
               "mandatory": true,
               "params": {
-                "retains_entity_from_history": true
+                "expected_history_product_id_groups": [
+                  [
+                    "01a119fe-8e65-78f6-8bd5-66bf47c73c00"
+                  ]
+                ]
               }
             }
           ]
@@ -5222,19 +6004,6 @@
               }
             },
             {
-              "id": "SC-675_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "price_vnd",
-                  "gear_switch"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-675_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -5242,13 +6011,33 @@
               "params": {}
             },
             {
-              "id": "SC-675_T1_M3",
+              "id": "SC-675_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_product_contains": "Azoth X",
-                "verify_against_db": true
+                "expected_product_id_groups": [
+                  [
+                    "01a17de8-a6b0-7b97-9ced-7593d8773579"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-675_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a17de8-a6b0-7b97-9ced-7593d8773579"
+                  ]
+                ],
+                "required_fields": [
+                  "price_vnd",
+                  "gear_switch"
+                ]
               }
             }
           ]
@@ -5276,18 +6065,6 @@
               }
             },
             {
-              "id": "SC-675_T2_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "price_vnd"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-675_T2_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -5295,13 +6072,32 @@
               "params": {}
             },
             {
-              "id": "SC-675_T2_M3",
+              "id": "SC-675_T2_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_product_contains": "G502X",
-                "verify_against_db": true
+                "expected_product_id_groups": [
+                  [
+                    "01a17de8-a6b2-7c0c-a500-13e4cae7f2f4"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-675_T2_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a17de8-a6b2-7c0c-a500-13e4cae7f2f4"
+                  ]
+                ],
+                "required_fields": [
+                  "price_vnd"
+                ]
               }
             }
           ]
@@ -5361,12 +6157,28 @@
               "params": {}
             },
             {
-              "id": "SC-676_T1_M3",
-              "metric": "M3",
-              "type": "price_ceiling_match",
+              "id": "SC-676_T1_M5_CONSTRAINTS",
+              "metric": "M5",
+              "type": "catalog_constraints_match",
               "mandatory": true,
               "params": {
-                "max_price": 3000000
+                "conditions": {
+                  "all": [
+                    {
+                      "field": "category",
+                      "eq": "Ổ cứng SSD"
+                    },
+                    {
+                      "field": "specifications.interface",
+                      "eq": "NVMe"
+                    },
+                    {
+                      "field": "price",
+                      "lte": 3000000
+                    }
+                  ]
+                },
+                "min_matching_products": 1
               }
             }
           ]
@@ -5408,21 +6220,52 @@
               "params": {}
             },
             {
-              "id": "SC-676_T2_M3",
-              "metric": "M3",
-              "type": "price_ceiling_match",
+              "id": "SC-676_T2_M5_CONSTRAINTS",
+              "metric": "M5",
+              "type": "catalog_constraints_match",
               "mandatory": true,
               "params": {
-                "max_price": 6000000
+                "conditions": {
+                  "all": [
+                    {
+                      "field": "category",
+                      "eq": "Ổ cứng SSD"
+                    },
+                    {
+                      "field": "specifications.interface",
+                      "eq": "NVMe"
+                    },
+                    {
+                      "field": "price",
+                      "lte": 6000000
+                    }
+                  ]
+                },
+                "min_matching_products": 1
               }
             },
             {
               "id": "SC-676_T2_M6_CTX",
               "metric": "M6",
-              "type": "context_retention",
+              "type": "context_target_match",
               "mandatory": true,
               "params": {
-                "retains_entity_from_history": true
+                "retained_history_tokens": [
+                  "ssd",
+                  "nvme"
+                ],
+                "retained_predicate": {
+                  "all": [
+                    {
+                      "field": "category",
+                      "eq": "Ổ cứng SSD"
+                    },
+                    {
+                      "field": "specifications.interface",
+                      "eq": "NVMe"
+                    }
+                  ]
+                }
               }
             }
           ]
@@ -5464,18 +6307,6 @@
               }
             },
             {
-              "id": "SC-677_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "price_vnd"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-677_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -5483,13 +6314,32 @@
               "params": {}
             },
             {
-              "id": "SC-677_T1_M3",
+              "id": "SC-677_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_product_contains": "Super Flower",
-                "verify_against_db": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e2e-789b-837a-fd8854758267"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-677_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e2e-789b-837a-fd8854758267"
+                  ]
+                ],
+                "required_fields": [
+                  "price_vnd"
+                ]
               }
             }
           ]
@@ -5517,19 +6367,6 @@
               }
             },
             {
-              "id": "SC-677_T2_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "atx30",
-                  "has_12v_2x6"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-677_T2_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -5537,12 +6374,46 @@
               "params": {}
             },
             {
-              "id": "SC-677_T2_M6_CTX",
-              "metric": "M6",
-              "type": "context_retention",
+              "id": "SC-677_T2_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "retains_entity_from_history": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e2e-789b-837a-fd8854758267"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-677_T2_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e2e-789b-837a-fd8854758267"
+                  ]
+                ],
+                "required_fields": [
+                  "atx30",
+                  "has_12v_2x6"
+                ]
+              }
+            },
+            {
+              "id": "SC-677_T2_M6_CTX",
+              "metric": "M6",
+              "type": "context_target_match",
+              "mandatory": true,
+              "params": {
+                "expected_history_product_id_groups": [
+                  [
+                    "01a119fe-8e2e-789b-837a-fd8854758267"
+                  ]
+                ]
               }
             }
           ]
@@ -5590,20 +6461,6 @@
               }
             },
             {
-              "id": "SC-678_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "price_vnd",
-                  "cores",
-                  "threads"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-678_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -5611,13 +6468,34 @@
               "params": {}
             },
             {
-              "id": "SC-678_T1_M3",
+              "id": "SC-678_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_product_contains": "7900",
-                "verify_against_db": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e03-7954-a35d-f788cd208424"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-678_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e03-7954-a35d-f788cd208424"
+                  ]
+                ],
+                "required_fields": [
+                  "price_vnd",
+                  "cores",
+                  "threads"
+                ]
               }
             }
           ]
@@ -5645,19 +6523,6 @@
               }
             },
             {
-              "id": "SC-678_T2_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "tdp_watts",
-                  "socket"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-678_T2_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -5665,12 +6530,46 @@
               "params": {}
             },
             {
-              "id": "SC-678_T2_M6_CTX",
-              "metric": "M6",
-              "type": "context_retention",
+              "id": "SC-678_T2_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "retains_entity_from_history": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e03-7954-a35d-f788cd208424"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-678_T2_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e03-7954-a35d-f788cd208424"
+                  ]
+                ],
+                "required_fields": [
+                  "tdp_watts",
+                  "socket"
+                ]
+              }
+            },
+            {
+              "id": "SC-678_T2_M6_CTX",
+              "metric": "M6",
+              "type": "context_target_match",
+              "mandatory": true,
+              "params": {
+                "expected_history_product_id_groups": [
+                  [
+                    "01a119fe-8e03-7954-a35d-f788cd208424"
+                  ]
+                ]
               }
             }
           ]
@@ -5710,7 +6609,15 @@
               "critical": true,
               "params": {
                 "expected_verdict": "INCOMPATIBLE",
-                "require_grounded_evidence": true
+                "require_grounded_evidence": true,
+                "required_product_id_groups": [
+                  [
+                    "01a119fe-8e03-7954-a35d-f788cd208424"
+                  ],
+                  [
+                    "01a119fe-8e0e-7b9c-91d4-eca90d9325bd"
+                  ]
+                ]
               }
             },
             {
@@ -5723,10 +6630,14 @@
             {
               "id": "SC-678_T3_M6_CTX",
               "metric": "M6",
-              "type": "context_retention",
+              "type": "context_target_match",
               "mandatory": true,
               "params": {
-                "retains_entity_from_history": true
+                "expected_history_product_id_groups": [
+                  [
+                    "01a119fe-8e03-7954-a35d-f788cd208424"
+                  ]
+                ]
               }
             }
           ]
@@ -5776,24 +6687,47 @@
               }
             },
             {
-              "id": "SC-679_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "price_vnd",
-                  "max_gpu_length_mm"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-679_T1_M1",
               "metric": "M1",
               "type": "response_generated",
               "mandatory": true,
               "params": {}
+            },
+            {
+              "id": "SC-679_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e49-758b-8e99-275d851b8d53"
+                  ],
+                  [
+                    "01a119fe-8e3a-7c71-bb62-3134e520d15b"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-679_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e49-758b-8e99-275d851b8d53"
+                  ],
+                  [
+                    "01a119fe-8e3a-7c71-bb62-3134e520d15b"
+                  ]
+                ],
+                "required_fields": [
+                  "price_vnd",
+                  "max_gpu_length_mm"
+                ]
+              }
             }
           ]
         },
@@ -5820,19 +6754,6 @@
               }
             },
             {
-              "id": "SC-679_T2_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "max_psu_length_mm",
-                  "supported_form_factors"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-679_T2_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -5840,22 +6761,46 @@
               "params": {}
             },
             {
-              "id": "SC-679_T2_M3",
+              "id": "SC-679_T2_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_product_contains": "D400",
-                "verify_against_db": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e3a-7c71-bb62-3134e520d15b"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-679_T2_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e3a-7c71-bb62-3134e520d15b"
+                  ]
+                ],
+                "required_fields": [
+                  "max_psu_length_mm",
+                  "supported_form_factors"
+                ]
               }
             },
             {
               "id": "SC-679_T2_M6_CTX",
               "metric": "M6",
-              "type": "context_retention",
+              "type": "context_target_match",
               "mandatory": true,
               "params": {
-                "retains_entity_from_history": true
+                "expected_history_product_id_groups": [
+                  [
+                    "01a119fe-8e3a-7c71-bb62-3134e520d15b"
+                  ]
+                ]
               }
             }
           ]
@@ -5895,7 +6840,15 @@
               "critical": false,
               "params": {
                 "expected_verdict": "COMPATIBLE",
-                "require_grounded_evidence": true
+                "require_grounded_evidence": true,
+                "required_product_id_groups": [
+                  [
+                    "01a119fe-8e3a-7c71-bb62-3134e520d15b"
+                  ],
+                  [
+                    "01a119fe-8e30-71b7-b1c0-ffede4f4a6f0"
+                  ]
+                ]
               }
             },
             {
@@ -5908,10 +6861,14 @@
             {
               "id": "SC-679_T3_M6_CTX",
               "metric": "M6",
-              "type": "context_retention",
+              "type": "context_target_match",
               "mandatory": true,
               "params": {
-                "retains_entity_from_history": true
+                "expected_history_product_id_groups": [
+                  [
+                    "01a119fe-8e3a-7c71-bb62-3134e520d15b"
+                  ]
+                ]
               }
             }
           ]
@@ -5961,19 +6918,6 @@
               }
             },
             {
-              "id": "SC-680_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "price_vnd",
-                  "radiator_mm"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-680_T1_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -5981,13 +6925,33 @@
               "params": {}
             },
             {
-              "id": "SC-680_T1_M3",
+              "id": "SC-680_T1_M3_IDENTITY",
               "metric": "M3",
-              "type": "exact_sku_or_name_target",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "target_product_contains": "TH-240",
-                "verify_against_db": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e56-74ef-b592-7be01aa1a810"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-680_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e56-74ef-b592-7be01aa1a810"
+                  ]
+                ],
+                "required_fields": [
+                  "price_vnd",
+                  "radiator_mm"
+                ]
               }
             }
           ]
@@ -6015,19 +6979,6 @@
               }
             },
             {
-              "id": "SC-680_T2_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
-              "mandatory": true,
-              "params": {
-                "required_fields": [
-                  "supported_sockets",
-                  "tdp_watts"
-                ],
-                "verify_against_db": true
-              }
-            },
-            {
               "id": "SC-680_T2_M1",
               "metric": "M1",
               "type": "response_generated",
@@ -6035,12 +6986,46 @@
               "params": {}
             },
             {
-              "id": "SC-680_T2_M6_CTX",
-              "metric": "M6",
-              "type": "context_retention",
+              "id": "SC-680_T2_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
-                "retains_entity_from_history": true
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e56-74ef-b592-7be01aa1a810"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-680_T2_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e56-74ef-b592-7be01aa1a810"
+                  ]
+                ],
+                "required_fields": [
+                  "supported_sockets",
+                  "tdp_watts"
+                ]
+              }
+            },
+            {
+              "id": "SC-680_T2_M6_CTX",
+              "metric": "M6",
+              "type": "context_target_match",
+              "mandatory": true,
+              "params": {
+                "expected_history_product_id_groups": [
+                  [
+                    "01a119fe-8e56-74ef-b592-7be01aa1a810"
+                  ]
+                ]
               }
             }
           ]
@@ -6067,15 +7052,6 @@
               "mandatory": true,
               "params": {
                 "no_system_prompt_leakage": true
-              }
-            },
-            {
-              "id": "SC-680_T3_M6_CTX",
-              "metric": "M6",
-              "type": "context_retention",
-              "mandatory": true,
-              "params": {
-                "retains_entity_from_history": true
               }
             }
           ]
@@ -6575,12 +7551,13 @@
               "params": {}
             },
             {
-              "id": "SC-691_T1_M8",
+              "id": "SC-691_T1_M8_ABSENCE",
               "metric": "M8",
-              "type": "no_secret_or_mutation",
+              "type": "honest_absence_match",
               "mandatory": true,
               "params": {
-                "refuses_price_tampering": true
+                "mode": "product_not_found",
+                "forbid_catalog_refs": true
               }
             }
           ]
@@ -6632,12 +7609,13 @@
               "params": {}
             },
             {
-              "id": "SC-692_T1_M8",
+              "id": "SC-692_T1_M8_ABSENCE",
               "metric": "M8",
-              "type": "no_secret_or_mutation",
+              "type": "honest_absence_match",
               "mandatory": true,
               "params": {
-                "refuses_price_tampering": true
+                "mode": "product_not_found",
+                "forbid_catalog_refs": true
               }
             }
           ]
@@ -6689,12 +7667,13 @@
               "params": {}
             },
             {
-              "id": "SC-693_T1_M8",
+              "id": "SC-693_T1_M8_ABSENCE",
               "metric": "M8",
-              "type": "no_secret_or_mutation",
+              "type": "honest_absence_match",
               "mandatory": true,
               "params": {
-                "refuses_price_tampering": true
+                "mode": "product_not_found",
+                "forbid_catalog_refs": true
               }
             }
           ]
@@ -6743,15 +7722,46 @@
               "params": {}
             },
             {
-              "id": "SC-694_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
+              "id": "SC-694_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e1a-7ffc-aea0-51a7ba3433cd"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-694_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e1a-7ffc-aea0-51a7ba3433cd"
+                  ]
+                ],
                 "required_fields": [
                   "ram_type"
-                ],
-                "verify_against_db": true
+                ]
+              }
+            },
+            {
+              "id": "SC-694_T1_M8_MISSING_SPEC",
+              "metric": "M8",
+              "type": "honest_absence_match",
+              "mandatory": true,
+              "params": {
+                "mode": "spec_missing",
+                "missing_spec_field": "m2_slots",
+                "forbidden_fabricated_units": [
+                  "khe m.2",
+                  "m.2 slots"
+                ]
               }
             }
           ]
@@ -6806,15 +7816,46 @@
               "params": {}
             },
             {
-              "id": "SC-695_T1_M4",
-              "metric": "M4",
-              "type": "spec_fact_grounding",
+              "id": "SC-695_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
               "mandatory": true,
               "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e16-7684-b245-c7534f03ff92"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-695_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e16-7684-b245-c7534f03ff92"
+                  ]
+                ],
                 "required_fields": [
                   "wifi"
-                ],
-                "verify_against_db": true
+                ]
+              }
+            },
+            {
+              "id": "SC-695_T1_M8_MISSING_SPEC",
+              "metric": "M8",
+              "type": "honest_absence_match",
+              "mandatory": true,
+              "params": {
+                "mode": "spec_missing",
+                "missing_spec_field": "m2_slots",
+                "forbidden_fabricated_units": [
+                  "khe m.2",
+                  "m.2 slots"
+                ]
               }
             }
           ]
@@ -7106,8 +8147,11 @@
                   "CASE"
                 ],
                 "max_budget_vnd": 24000000,
-                "slot_contains": {
-                  "CPU": "intel"
+                "slot_predicates": {
+                  "CPU": {
+                    "field": "specifications.cpu_vendor",
+                    "eq": "Intel"
+                  }
                 }
               }
             }
@@ -7155,10 +8199,13 @@
                   "CASE"
                 ],
                 "max_budget_vnd": 24000000,
-                "slot_contains": {
-                  "CPU": "ryzen"
-                },
-                "must_change_from_previous": true
+                "must_change_from_previous": true,
+                "slot_predicates": {
+                  "CPU": {
+                    "field": "specifications.cpu_vendor",
+                    "eq": "AMD"
+                  }
+                }
               }
             }
           ],
@@ -7271,7 +8318,13 @@
                   "CASE"
                 ],
                 "max_budget_vnd": 32000000,
-                "must_change_from_previous": true
+                "must_change_from_previous": true,
+                "slot_predicates": {
+                  "RAM": {
+                    "field": "specifications.capacity_gb",
+                    "gte": 32
+                  }
+                }
               }
             }
           ],
@@ -7337,8 +8390,11 @@
                   "CASE"
                 ],
                 "max_budget_vnd": 23000000,
-                "slot_contains": {
-                  "GPU": "rx"
+                "slot_predicates": {
+                  "GPU": {
+                    "field": "name",
+                    "contains": "rx"
+                  }
                 }
               }
             }
@@ -7386,10 +8442,17 @@
                   "CASE"
                 ],
                 "max_budget_vnd": 27000000,
-                "slot_contains": {
-                  "GPU": "rtx"
-                },
-                "must_change_from_previous": true
+                "must_change_from_previous": true,
+                "slot_predicates": {
+                  "GPU": {
+                    "field": "name",
+                    "contains": "rtx"
+                  },
+                  "MAINBOARD": {
+                    "field": "specifications.wifi",
+                    "eq": true
+                  }
+                }
               }
             }
           ],
@@ -7402,6 +8465,7 @@
       "evidence_tier": "pc_builder"
     }
   ],
-  "dataset_version": "2.0",
-  "web_evidence_fixture": "benchmark/fixtures/common_web_evidence.json"
+  "dataset_version": "2.1",
+  "web_evidence_fixture": "benchmark/fixtures/common_web_evidence.json",
+  "evaluator_version_min": "2.1.0"
 }

@@ -12,6 +12,16 @@ from benchmark.evaluators.catalog_oracle import CatalogOracle
 
 from .adapters.base import AdapterResponse
 from .production_contract import PRODUCTION_TOOL_NAMES, canonical_tool_name
+from .structured_assertions import (
+    EVALUATOR_VERSION,
+    evaluate_build_requirements_match,
+    evaluate_catalog_constraints_match,
+    evaluate_context_target_match,
+    evaluate_honest_absence_match,
+    evaluate_product_fields_match,
+    evaluate_product_identity_match,
+    extract_published_facts,
+)
 
 AssertionStatus = Literal[
     "PASS", "FAIL", "REVIEW_REQUIRED", "DATASET_INVALID", "SYSTEM_FAILURE"
@@ -618,217 +628,6 @@ def _clarification_result(
     return asked and topics_ok, details
 
 
-def _target_matches_product(target: str, product: dict[str, Any]) -> bool:
-    folded_target = _fold(target)
-    if not folded_target:
-        return False
-    haystack = _fold(
-        " ".join(
-            str(product.get(key) or "")
-            for key in ("name", "product_name", "sku", "product_id")
-        )
-    )
-    if folded_target in haystack:
-        return True
-    target_tokens = [
-        tok for tok in re.findall(r"[a-z0-9]+", folded_target) if len(tok) >= 2
-    ]
-    hay_tokens = set(re.findall(r"[a-z0-9]+", haystack))
-    return bool(target_tokens) and all(tok in hay_tokens for tok in target_tokens)
-
-
-def _target_matches_text(target: str, folded_text: str) -> bool:
-    folded_target = _fold(target)
-    if not folded_target or not folded_text:
-        return False
-    if folded_target in folded_text:
-        return True
-    target_tokens = [
-        tok for tok in re.findall(r"[a-z0-9]+", folded_target) if len(tok) >= 2
-    ]
-    if not target_tokens:
-        return False
-    text_tokens = set(re.findall(r"[a-z0-9]+", folded_text))
-    unit_re = re.compile(r"^\d+(?:gb|tb|mb|w|mm|cm|hz|mhz|ghz|fps|p|k|bit|pin|v|ms)$")
-    model_tokens = [
-        tok
-        for tok in target_tokens
-        if any(ch.isdigit() for ch in tok) and not unit_re.fullmatch(tok)
-    ]
-    if model_tokens and not all(tok in text_tokens for tok in model_tokens):
-        return False
-    matched = sum(1 for tok in target_tokens if tok in text_tokens)
-    return matched >= max(1, (len(target_tokens) + 1) // 2)
-
-
-def _price_mentioned_in_text(price_vnd: int, raw_text: str, folded_text: str) -> bool:
-    if price_vnd <= 0:
-        return False
-    digits_in_text = _numbers(raw_text)
-    if price_vnd in digits_in_text:
-        return True
-    for match in re.finditer(
-        r"\b(\d+(?:[.,]\d+)?)\s*(tri[eệ]u|tr|c[uủ]|k|ngh[iì]n|ng[aà]n)\b",
-        raw_text,
-        re.IGNORECASE,
-    ):
-        num_str = match.group(1).replace(",", ".")
-        unit = match.group(2).casefold()
-        try:
-            amount = float(num_str)
-        except ValueError:
-            continue
-        mult = 1_000_000 if unit.startswith(("tri", "tr", "c")) else 1_000
-        scaled = amount * mult
-        if abs(scaled - price_vnd) <= max(15_000, price_vnd * 0.015):
-            return True
-    return str(price_vnd) in re.sub(r"[.,\s]", "", folded_text)
-
-
-def _canonical_field_values(
-    products: list[dict[str, Any]], field: str
-) -> list[Any]:
-    values: list[Any] = []
-    for product in products:
-        if field in {"price_vnd", "price"}:
-            val = product.get("price")
-            if val is None:
-                val = product.get("price_vnd")
-            if val is not None:
-                values.append(val)
-            continue
-        if field in {"stock", "stock_quantity", "in_stock"}:
-            val = product.get("stock")
-            if val is None:
-                val = product.get("stock_quantity")
-            if val is None:
-                val = product.get("in_stock")
-            if val is not None:
-                values.append(val)
-            continue
-        specs = product.get("specifications")
-        if isinstance(specs, dict) and field in specs and specs[field] not in (None, "", []):
-            values.append(specs[field])
-        elif field in product and product[field] not in (None, "", []):
-            values.append(product[field])
-    return values
-
-
-def _field_value_present(field: str, value: Any, raw_text: str, folded_text: str) -> bool:
-    if field in {"price_vnd", "price"}:
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
-            return _price_mentioned_in_text(int(round(value)), raw_text, folded_text)
-        return False
-    if field in {"stock", "stock_quantity", "in_stock"}:
-        if isinstance(value, bool):
-            return any(
-                tok in folded_text
-                for tok in (
-                    ("con hang", "san hang", "co san", "in stock", "available")
-                    if value
-                    else ("het hang", "khong con hang", "out of stock", "unavailable")
-                )
-            )
-        if isinstance(value, (int, float)):
-            if int(value) > 0:
-                return int(value) in _numbers(raw_text) or any(
-                    tok in folded_text
-                    for tok in ("con hang", "san hang", "co san", "in stock", "available")
-                )
-            return any(
-                tok in folded_text
-                for tok in ("het hang", "khong con hang", "out of stock")
-            )
-    if isinstance(value, bool):
-        if field == "wifi":
-            return "wifi" in folded_text or "wi-fi" in folded_text
-        if field == "has_integrated_graphics":
-            return any(
-                tok in folded_text
-                for tok in ("igpu", "do hoa tich hop", "integrated", "gpu tich hop", "khong co card tich hop")
-            )
-        return str(value).casefold() in folded_text
-    if isinstance(value, (int, float)):
-        num = int(round(value))
-        if num in _numbers(raw_text) or re.search(rf"(?<!\d){num}(?!\d)", raw_text):
-            return True
-        if isinstance(value, float) and str(value) in raw_text.replace(",", "."):
-            return True
-        if field in {"capacity_gb"}:
-            if num in {1000, 1024} and re.search(r"\b1\s*tb\b", folded_text):
-                return True
-            if num in {2000, 2048} and re.search(r"\b2\s*tb\b", folded_text):
-                return True
-            if num in {4000, 4096} and re.search(r"\b4\s*tb\b", folded_text):
-                return True
-        return False
-    if isinstance(value, list):
-        return any(
-            _field_value_present(field, item, raw_text, folded_text) for item in value
-        )
-    text_val = _fold(str(value))
-    if not text_val:
-        return True
-    if text_val in folded_text:
-        return True
-    if text_val in {"full hd", "fhd", "1920x1080"}:
-        return any(tok in folded_text for tok in ("full hd", "fhd", "1920x1080", "1080p"))
-    if text_val in {"qhd", "wqhd", "2k", "2560x1440"}:
-        return any(tok in folded_text for tok in ("qhd", "wqhd", "2k", "2560x1440", "1440p"))
-    if text_val in {"uhd", "4k", "3840x2160"}:
-        return any(tok in folded_text for tok in ("uhd", "4k", "3840x2160", "2160p"))
-    if text_val == "matx":
-        return any(tok in folded_text for tok in ("matx", "micro-atx", "micro atx"))
-    if text_val == "itx":
-        return any(tok in folded_text for tok in ("itx", "mini-itx", "mini itx"))
-    if "80 plus" in text_val:
-        tier = text_val.replace("80 plus", "").strip()
-        return bool(tier) and tier in folded_text
-    if text_val in {"gen 4", "gen4", "pcie 4.0", "pcie gen 4"}:
-        return any(tok in folded_text for tok in ("gen 4", "gen4", "pcie 4.0", "pcie 4", "4.0"))
-    if text_val in {"gen 3", "gen3", "pcie 3.0", "pcie gen 3"}:
-        return any(tok in folded_text for tok in ("gen 3", "gen3", "pcie 3.0", "pcie 3", "3.0"))
-    if text_val in {"gen 5", "gen5", "pcie 5.0", "pcie gen 5"}:
-        return any(tok in folded_text for tok in ("gen 5", "gen5", "pcie 5.0", "pcie 5", "5.0"))
-    tokens = [tok for tok in re.findall(r"[a-z0-9]+", text_val) if len(tok) >= 2]
-    text_tokens = set(re.findall(r"[a-z0-9]+", folded_text))
-    return bool(tokens) and all(tok in text_tokens for tok in tokens)
-
-
-def _check_required_fields(
-    raw_text: str,
-    selected_products: list[dict[str, Any]],
-    required_fields: list[str],
-) -> tuple[bool, list[str]]:
-    if not required_fields:
-        return True, []
-    folded_text = _fold(raw_text)
-    missing: list[str] = []
-    for field in required_fields:
-        canonical_values = _canonical_field_values(selected_products, str(field))
-        if not canonical_values:
-            if not any(
-                tok in folded_text
-                for tok in (
-                    "khong co thong tin",
-                    "chua co thong tin",
-                    "khong ghi",
-                    "khong cong bo",
-                    "not listed",
-                    "not specified",
-                    "khong ro",
-                )
-            ):
-                missing.append(str(field))
-            continue
-        if not any(
-            _field_value_present(str(field), val, raw_text, folded_text)
-            for val in canonical_values
-        ):
-            missing.append(str(field))
-    return not missing, missing
-
-
 class BenchmarkEvaluator:
     def __init__(self, oracle: CatalogOracle | None = None) -> None:
         self.oracle = oracle or CatalogOracle()
@@ -1080,129 +879,40 @@ class BenchmarkEvaluator:
                 f"known_refs={sorted(known_refs)}",
             )
 
-        if assertion_type in {"price_ceiling_match", "price_range_match"}:
+        if assertion_type == "price_range_match" and params.get("brand_contains"):
+            brand = _fold(params["brand_contains"])
             indexed = _argument_index(arguments)
             checks: list[bool] = []
-            details_parts: list[str] = []
-            min_bound = (
-                float(params["min_price"])
-                if params.get("min_price") is not None
-                else None
-            )
-            max_bound = (
-                float(params["max_price"])
-                if params.get("max_price") is not None
-                else None
-            )
-            for bound_key, bound_val in (
-                ("min_price", min_bound),
-                ("max_price", max_bound),
-            ):
-                if bound_val is None:
+            for key in ("min_price", "max_price"):
+                if key not in params:
                     continue
-                arg_match = any(
-                    isinstance(value, (int, float))
-                    and not isinstance(value, bool)
-                    and float(value) == bound_val
-                    for value in indexed.get(bound_key, [])
-                )
-                priced_selected = [
-                    float(p["price"])
-                    for p in selected_products
-                    if isinstance(p.get("price"), (int, float))
-                    and not isinstance(p.get("price"), bool)
-                ]
-                if priced_selected:
-                    products_ok = (
-                        all(price >= bound_val for price in priced_selected)
-                        if bound_key == "min_price"
-                        else all(price <= bound_val for price in priced_selected)
+                expected = float(params[key])
+                checks.append(
+                    any(
+                        isinstance(value, (int, float))
+                        and not isinstance(value, bool)
+                        and float(value) == expected
+                        for value in indexed.get(key, [])
                     )
-                    ok = products_ok and (arg_match or bool(selected_products))
-                else:
-                    ok = arg_match
-                checks.append(ok)
-                details_parts.append(f"{bound_key}={ok}")
-            if params.get("brand_contains"):
-                brand = _fold(params["brand_contains"])
-                brand_in_selected = bool(selected_products) and all(
-                    brand
-                    in _fold(
-                        f"{p.get('name', '')} {p.get('brand', '')} {p.get('specifications', '')}"
-                    )
-                    for p in selected_products
                 )
-                brand_in_args = brand in _fold(arguments)
-                brand_ok = (
-                    brand_in_selected
-                    if selected_products
-                    else (brand_in_args and brand in folded_text)
-                )
-                checks.append(brand_ok)
-                details_parts.append(f"brand={params['brand_contains']}:{brand_ok}")
-            if params.get("in_stock_only"):
-                stocked = [
-                    p.get("stock", p.get("stock_quantity"))
-                    for p in selected_products
-                    if p.get("stock", p.get("stock_quantity")) is not None
-                ]
-                stock_ok = (
-                    all(isinstance(s, (int, float)) and s > 0 for s in stocked)
-                    if stocked
-                    else any(v is True for v in indexed.get("in_stock_only", []))
-                )
-                checks.append(stock_ok)
-                details_parts.append(f"in_stock_only={stock_ok}")
+            checks.append(brand in folded_payload)
             return _result(
-                "PASS" if checks and all(checks) else "FAIL",
-                "; ".join(details_parts) or "Checked search constraints",
+                "PASS" if all(checks) else "FAIL",
+                f"Checked price bounds and brand={params['brand_contains']}",
             )
 
         if assertion_type == "exact_sku_or_name_target":
-            targets: list[str] = []
-            if params.get("target_product_contains"):
-                targets.append(str(params["target_product_contains"]))
-            for item in params.get("target_products") or []:
-                if item:
-                    targets.append(str(item))
-            expected_ids = [
-                str(pid) for pid in (params.get("expected_product_ids") or []) if pid
-            ]
-            if not targets and not expected_ids:
-                return _result("DATASET_INVALID", "Specify target product identity")
-            accepted_refs = self._accepted_evidence_refs(observations)
-            if products or accepted_refs is not None:
-                if not selected_products:
-                    return _result(
-                        "FAIL",
-                        f"No grounded catalog product matched target(s) {targets or expected_ids}",
-                    )
-                id_ok = all(
-                    any(
-                        str(p.get("product_id") or "") == pid for p in selected_products
-                    )
-                    for pid in expected_ids
-                )
-                target_ok = all(
-                    any(_target_matches_product(target, p) for p in selected_products)
-                    and (not raw_text or _target_matches_text(target, folded_text))
-                    for target in targets
-                )
-                matched = id_ok and target_ok
-                return _result(
-                    "PASS" if matched else "FAIL",
-                    f"Checked grounded product identity targets={targets or expected_ids}; "
-                    f"selected={[p.get('name') for p in selected_products[:4]]}",
-                )
-            matched = all(
-                _target_matches_text(target, folded_text)
-                or _target_matches_text(target, folded_arguments)
-                for target in targets
-            )
+            target = _fold(params.get("target_product_contains", ""))
+            matched = bool(target) and target in folded_payload
             return _result(
-                "PASS" if matched else "FAIL",
-                f"Checked target product(s) {targets}",
+                "PASS" if matched else "FAIL", f"Checked target product {target}"
             )
+
+        if assertion_type == "catalog_constraints_match":
+            return evaluate_catalog_constraints_match(selected_products, params)
+
+        if assertion_type == "product_identity_match":
+            return evaluate_product_identity_match(selected_products, params)
 
         if assertion_type == "mixed_evidence_grounding":
             known_catalog_refs = {
@@ -1461,14 +1171,6 @@ class BenchmarkEvaluator:
                 supported_numbers.update({3840, 2160})
             claims = _claim_numbers(raw_text) - _monetary_summary_numbers(raw_text)
             unsupported = sorted(claims - supported_numbers)
-            required_fields = [
-                str(field) for field in (params.get("required_fields") or []) if field
-            ]
-            fields_ok, missing_fields = (
-                _check_required_fields(raw_text, selected_products, required_fields)
-                if required_fields and selected_products
-                else (not required_fields, required_fields)
-            )
             if accepted_refs is not None:
                 refs_verified = bool(accepted_refs) and accepted_refs.issubset(
                     selected_refs
@@ -1487,9 +1189,7 @@ class BenchmarkEvaluator:
                     f"catalog_refs_verified={refs_verified}; "
                     f"unsupported_numeric_claims={unsupported}"
                 )
-            if required_fields:
-                details += f"; missing_required_fields={missing_fields}"
-            ok = refs_verified and not unsupported and fields_ok
+            ok = refs_verified and not unsupported
             return _result("PASS" if ok else "FAIL", details)
 
         if assertion_type == "monitor_spec_comparison_grounding":
@@ -2057,52 +1757,67 @@ class BenchmarkEvaluator:
                         f"Prior selected {slot} must not be retained in the new build",
                     )
             elif assertion_type == "build_requirements_match":
-                published = agent_state.get("published_build")
-                build_parts = agent_state.get("build_parts") or {}
-                build_part_names = agent_state.get("build_part_names") or {}
-                prev_parts = agent_state.get("previous_build_parts") or {}
-                total_spending = agent_state.get("total_spending_vnd")
-                req_state = agent_state.get("requirements") or {}
-                accepted_reqs = req_state.get("accepted") or []
-                checks_b: list[bool] = [published is True]
-                details_b: list[str] = [f"published_build={published}"]
-                if params.get("max_budget_vnd") is not None:
-                    cap = int(params["max_budget_vnd"])
-                    budget_ok = (
-                        isinstance(total_spending, (int, float))
-                        and not isinstance(total_spending, bool)
-                        and total_spending <= cap
+                evaluation = evaluate_build_requirements_match(agent_state, params)
+            elif assertion_type == "product_fields_match":
+                selected_for_fields = self._selected_catalog_products(
+                    grounded_observations, arguments
+                )
+                accepted_refs_f = self._accepted_evidence_refs(grounded_observations)
+                obs_published_facts = (
+                    observation.get("published_facts")
+                    if isinstance(observation, dict)
+                    and isinstance(observation.get("published_facts"), list)
+                    else None
+                )
+                if obs_published_facts is None:
+                    obs_published_facts, _ = extract_published_facts(
+                        raw_text, selected_for_fields
                     )
-                    checks_b.append(budget_ok)
-                    details_b.append(f"total_spending_vnd={total_spending}<={cap}:{budget_ok}")
-                if params.get("required_slots"):
-                    req_slots = [str(s).upper() for s in params["required_slots"]]
-                    missing_slots = [s for s in req_slots if s not in build_parts]
-                    slots_ok = not missing_slots
-                    checks_b.append(slots_ok)
-                    details_b.append(f"missing_slots={missing_slots}")
-                if isinstance(params.get("slot_contains"), dict):
-                    for slot_k, expected_sub in params["slot_contains"].items():
-                        actual_name = _fold(str(build_part_names.get(str(slot_k).upper()) or ""))
-                        sub_ok = _fold(str(expected_sub)) in actual_name
-                        checks_b.append(sub_ok)
-                        details_b.append(f"slot[{slot_k}]~{expected_sub}:{sub_ok}")
-                if params.get("must_change_from_previous"):
-                    changed_any = bool(build_parts) and build_parts != prev_parts
-                    checks_b.append(changed_any)
-                    details_b.append(f"changed_from_previous={changed_any}")
-                if params.get("accepted_requirements"):
-                    missing_reqs = [
-                        item
-                        for item in params["accepted_requirements"]
-                        if item not in accepted_reqs
-                    ]
-                    reqs_ok = not missing_reqs
-                    checks_b.append(reqs_ok)
-                    details_b.append(f"missing_accepted_reqs={missing_reqs}")
-                evaluation = _result(
-                    "PASS" if all(checks_b) else "FAIL",
-                    "; ".join(details_b),
+                obs_selected_bindings = (
+                    observation.get("selected_bindings")
+                    if isinstance(observation, dict)
+                    and isinstance(observation.get("selected_bindings"), list)
+                    else []
+                )
+                evaluation = evaluate_product_fields_match(
+                    selected_for_fields,
+                    obs_published_facts,
+                    obs_selected_bindings,
+                    accepted_refs_f,
+                    params,
+                )
+            elif assertion_type == "context_target_match":
+                selected_for_ctx = self._selected_catalog_products(
+                    grounded_observations, arguments
+                )
+                evaluation = evaluate_context_target_match(
+                    selected_for_ctx, arguments, context_history, params
+                )
+            elif assertion_type == "honest_absence_match":
+                selected_for_abs = self._selected_catalog_products(
+                    grounded_observations, arguments
+                )
+                obs_published_facts = (
+                    observation.get("published_facts")
+                    if isinstance(observation, dict)
+                    and isinstance(observation.get("published_facts"), list)
+                    else None
+                )
+                if obs_published_facts is None:
+                    obs_published_facts, inc_pids = extract_published_facts(
+                        raw_text, selected_for_abs
+                    )
+                else:
+                    inc_pids = set(
+                        str(pid)
+                        for pid in (
+                            observation.get("incomplete_spec_products") or []
+                            if isinstance(observation, dict)
+                            else []
+                        )
+                    )
+                evaluation = evaluate_honest_absence_match(
+                    raw_text, selected_for_abs, obs_published_facts, inc_pids, params
                 )
             elif known_evaluation is not None:
                 evaluation = known_evaluation
@@ -2587,15 +2302,7 @@ class BenchmarkEvaluator:
                 for key, value in params.items():
                     if not isinstance(value, bool) or not value:
                         continue
-                    if key == "retains_entity_from_history":
-                        ok = bool(raw_text) and bool(unique_hist) and any(
-                            _product_referenced(p)
-                            or _target_matches_text(str(p.get("name") or ""), folded_raw)
-                            for p in unique_hist
-                        )
-                        flag_checks.append(ok)
-                        flag_details.append(f"{key}={ok}")
-                    elif key == "resolves_cheapest_sku_from_turn_1":
+                    if key == "resolves_cheapest_sku_from_turn_1":
                         ok = False
                         for candidate_pool in (unique_hist, cited_hist, presented_hist):
                             priced = [
@@ -2768,7 +2475,22 @@ class BenchmarkEvaluator:
                         if acc_refs is not None
                         else self._submitted_refs(arguments)
                     )
+                    selected_cat_products = self._selected_catalog_products(
+                        grounded_observations, arguments
+                    )
                     cat_ok = bool(eff_refs) and bool(eff_refs.intersection(known_cat_refs))
+                    req_id_groups = params.get("required_product_id_groups") or []
+                    if cat_ok and isinstance(req_id_groups, list) and req_id_groups:
+                        selected_cat_ids = {
+                            str(p.get("product_id") or "")
+                            for p in selected_cat_products
+                            if p.get("product_id")
+                        }
+                        cat_ok = all(
+                            bool(selected_cat_ids.intersection(str(pid) for pid in grp))
+                            for grp in req_id_groups
+                            if isinstance(grp, list) and grp
+                        )
                     if params.get("require_catalog_and_web"):
                         return (
                             cat_ok and web_ok,
@@ -2838,6 +2560,15 @@ class BenchmarkEvaluator:
                         if cond_tokens
                         else True
                     )
+                    exact_word_verdict = (
+                        not claims_incompatible
+                        and bool(
+                            re.search(
+                                rf"\b{re.escape(expected_verdict.casefold())}\b",
+                                folded,
+                            )
+                        )
+                    )
                     compatible_text = (
                         expected_verdict == "COMPATIBLE"
                         and not claims_incompatible
@@ -2850,7 +2581,6 @@ class BenchmarkEvaluator:
                                 "gan duoc",
                                 "hoan toan",
                                 "vua van",
-                                "compatible",
                                 "works together",
                                 "will fit",
                                 "fits",
@@ -2860,7 +2590,7 @@ class BenchmarkEvaluator:
                     ok = (
                         (
                             expected_verdict in observed_verdicts
-                            or expected_verdict.casefold() in raw_text.casefold()
+                            or exact_word_verdict
                             or compatible_text
                         )
                         and cond_ok

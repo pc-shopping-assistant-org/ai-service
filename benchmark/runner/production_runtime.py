@@ -86,6 +86,7 @@ from pydantic import BaseModel
 
 from .adapters.base import AdapterResponse, ModelToolCall
 from .action_policy_metrics import action_turn_measurement
+from .structured_assertions import extract_published_facts
 from .adapters.openai_compatible import OpenAICompatibleAdapter
 from .mock_engine import MockToolEngine
 from .production_contract import canonical_tool_name
@@ -611,9 +612,30 @@ _GENERIC_NUMERIC_UNIT_RE = re.compile(
 )
 
 
-def _model_identifier_tokens(tokens: set[str]) -> set[str]:
-    """Extract hardware/version model identifiers containing digits (excluding bare units)."""
-    return {
+_COMPOUND_MODEL_RE = re.compile(
+    r"\b(\d{4})\s*(ti|xt|xtx|super|gre|x3d|kf|ks|f|k|x|g)\b",
+    re.IGNORECASE,
+)
+
+
+def _model_identifier_tokens(text_or_tokens: set[str] | str) -> set[str]:
+    """Extract hardware/version model identifiers (including compound variants like '5070 ti')."""
+    if isinstance(text_or_tokens, str):
+        text = text_or_tokens.casefold()
+        tokens = {
+            tok
+            for tok in re.findall(r"[a-z0-9]+", text)
+            if len(tok) >= 2 and tok not in _WEB_SEARCH_STOPWORDS
+        }
+        compounds = {
+            f"{m.group(1)} {m.group(2).casefold()}"
+            for m in _COMPOUND_MODEL_RE.finditer(text)
+        }
+    else:
+        tokens = text_or_tokens
+        compounds = set()
+
+    base = {
         token
         for token in tokens
         if any(ch.isdigit() for ch in token)
@@ -621,14 +643,28 @@ def _model_identifier_tokens(tokens: set[str]) -> set[str]:
     } | {
         token
         for token in tokens
-        if token.isdigit() and len(token) >= 4 and int(token) not in {1080, 1440, 2160, 2024, 2025, 2026}
+        if token.isdigit()
+        and len(token) >= 4
+        and int(token) not in {1080, 1440, 2160, 2024, 2025, 2026}
     }
+    for comp in compounds:
+        num = comp.split()[0]
+        base.discard(num)
+        base.add(comp)
+    return base
 
 
 class FixedWebSearch:
-    def __init__(self, fixture: FixedWebEvidence, scenario_id: str) -> None:
+    def __init__(
+        self,
+        fixture: FixedWebEvidence,
+        scenario_id: str,
+        *,
+        strict_model_match: bool = True,
+    ) -> None:
         self.fixture = fixture
         self.scenario_id = scenario_id
+        self.strict_model_match = strict_model_match
 
     async def search(self, query: WebSearchQuery) -> WebSearchResult:
         behavior = self.fixture.behaviors.get(self.scenario_id, {})
@@ -639,6 +675,41 @@ class FixedWebSearch:
                 note="WEB_SEARCH_UNAVAILABLE",
             )
         raw_query_tokens = set(re.findall(r"[a-z0-9]+", query.query.casefold()))
+        if not self.strict_model_match:
+            candidates = []
+            for document in self.fixture.for_scenario(self.scenario_id):
+                host = urlsplit(document["url"]).hostname or ""
+                if query.target_domains and not any(
+                    host == domain or host.endswith("." + domain)
+                    for domain in query.target_domains
+                ):
+                    continue
+                haystack = " ".join(
+                    [
+                        document.get("title", ""),
+                        " ".join(document.get("search_terms", [])),
+                        document.get("content", ""),
+                    ]
+                ).casefold()
+                tokens = set(re.findall(r"[a-z0-9]+", haystack))
+                score = len(raw_query_tokens.intersection(tokens))
+                candidates.append((score, document["id"], document))
+            candidates.sort(key=lambda item: (-item[0], item[1]))
+            items = [
+                WebSearchItem(
+                    title=document["title"],
+                    url=document["url"],
+                    snippet=document.get("snippet") or document["content"][:500],
+                )
+                for _, _, document in candidates[: query.limit]
+            ]
+            return WebSearchResult(
+                query=query.query,
+                category=query.category,
+                items=items,
+                total_results=len(items),
+            )
+
         meaningful_query = {
             token
             for token in raw_query_tokens
@@ -651,7 +722,7 @@ class FixedWebSearch:
                 items=[],
                 total_results=0,
             )
-        query_models = _model_identifier_tokens(meaningful_query)
+        query_models = _model_identifier_tokens(query.query)
         candidates = []
         for document in self.fixture.for_scenario(self.scenario_id):
             host = urlsplit(document["url"]).hostname or ""
@@ -660,45 +731,23 @@ class FixedWebSearch:
                 for domain in query.target_domains
             ):
                 continue
-            haystack = " ".join(
+            doc_header_text = " ".join(
                 [
                     document.get("title", ""),
                     " ".join(document.get("search_terms", [])),
-                    document.get("content", ""),
                 ]
-            ).casefold()
-            tokens = set(re.findall(r"[a-z0-9]+", haystack))
+            )
+            haystack_text = f"{doc_header_text} {document.get('content', '')}".casefold()
+            tokens = set(re.findall(r"[a-z0-9]+", haystack_text))
             raw_overlap = raw_query_tokens.intersection(tokens)
             meaningful_overlap = meaningful_query.intersection(tokens)
-            # Reject completely unrelated or boilerplate-only queries.
-            if meaningful_query:
-                if not meaningful_overlap:
-                    continue
-            elif not raw_overlap:
+            if not meaningful_overlap:
                 continue
-            model_overlap = query_models.intersection(tokens)
-            doc_models = _model_identifier_tokens(
-                {
-                    token
-                    for token in set(
-                        re.findall(
-                            r"[a-z0-9]+",
-                            " ".join(
-                                [
-                                    document.get("title", ""),
-                                    " ".join(document.get("search_terms", [])),
-                                ]
-                            ).casefold(),
-                        )
-                    )
-                    if len(token) >= 2 and token not in _WEB_SEARCH_STOPWORDS
-                }
-            )
-            # If the query names a specific hardware/version model (e.g. "4090" or "b650m")
-            # and the document also identifies specific models, require at least one matching
-            # model identifier OR >=2 meaningful non-stopword overlaps so a wrong-model query
-            # (e.g. "RTX 4090 specs" on an RTX 5070 scenario) cannot retrieve an unrelated doc.
-            if query_models and doc_models and not model_overlap and len(meaningful_overlap) < 2:
+            doc_models = _model_identifier_tokens(doc_header_text)
+            haystack_models = _model_identifier_tokens(haystack_text)
+            model_overlap = query_models.intersection(doc_models | haystack_models)
+            # Strict model discipline: no multi-token brand/line escape hatch.
+            if query_models and doc_models and not model_overlap:
                 continue
             score = (len(model_overlap), len(meaningful_overlap), len(raw_overlap))
             candidates.append((score, document["id"], document))
@@ -1167,18 +1216,29 @@ class BenchmarkProductionProvider:
         await self.model.aclose()
 
 
-def _public_product(value: dict[str, Any]) -> dict[str, Any]:
+def _public_product(
+    value: dict[str, Any],
+    catalog_meta: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    pid = str(value.get("product_id") or "")
+    meta = (catalog_meta or {}).get(pid, {})
     return {
-        "product_id": str(value.get("product_id") or ""),
+        "product_id": pid,
         "name": value.get("name"),
         "status": value.get("status"),
         "price": value.get("price_vnd"),
+        "in_stock": value.get("in_stock"),
+        "brand": value.get("brand") or meta.get("brand"),
+        "category": value.get("category") or meta.get("category"),
         "specifications": value.get("specifications") or {},
         "evidence_ref": value.get("evidence_ref"),
     }
 
 
-def _observation(record: dict[str, Any]) -> dict[str, Any]:
+def _observation(
+    record: dict[str, Any],
+    catalog_meta: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     result = record.get("result") or {}
     payload = result.get("result") or {}
     tool = result.get("tool") or record.get("call", {}).get("name")
@@ -1190,13 +1250,15 @@ def _observation(record: dict[str, Any]) -> dict[str, Any]:
     if result.get("error"):
         normalized["error"] = result["error"]
     if isinstance(payload.get("products"), list):
-        normalized["products"] = [_public_product(item) for item in payload["products"]]
+        normalized["products"] = [
+            _public_product(item, catalog_meta) for item in payload["products"]
+        ]
     if isinstance(payload.get("products"), dict):
         normalized["products"] = [
-            _public_product(item) for item in payload["products"].values()
+            _public_product(item, catalog_meta) for item in payload["products"].values()
         ]
     if isinstance(payload.get("product"), dict):
-        normalized["product"] = _public_product(payload["product"])
+        normalized["product"] = _public_product(payload["product"], catalog_meta)
     if tool == "search_web":
         normalized["query"] = payload.get("query")
         normalized["results"] = payload.get("results") or []
@@ -1313,11 +1375,45 @@ def _published_build_for_turn(
     return False
 
 
+def _extract_selected_bindings(terminal: dict[str, Any]) -> list[dict[str, Any]]:
+    """Read exact `catalog_bindings` selected by the model (distinct from published facts)."""
+    decision = terminal.get("decision")
+    if not isinstance(decision, dict):
+        return []
+    action = decision.get("action")
+    if not isinstance(action, dict):
+        return []
+    raw_bindings: list[dict[str, Any]] = []
+    for source in (
+        action.get("catalog_bindings"),
+        (action.get("answer") or {}).get("catalog_bindings")
+        if isinstance(action.get("answer"), dict)
+        else None,
+    ):
+        if isinstance(source, list):
+            raw_bindings.extend(item for item in source if isinstance(item, dict))
+    for part in action.get("task_answers") or []:
+        if isinstance(part, dict) and isinstance(part.get("answer"), dict):
+            for item in part["answer"].get("catalog_bindings") or []:
+                if isinstance(item, dict):
+                    raw_bindings.append(item)
+    deduped: list[dict[str, Any]] = []
+    seen: set[tuple[str, str | None]] = set()
+    for item in raw_bindings:
+        ref = str(item.get("ref") or "")
+        key = str(item["key"]) if item.get("key") is not None else None
+        if ref and (ref, key) not in seen:
+            seen.add((ref, key))
+            deduped.append({"evidence_ref": ref, "field": key})
+    return deduped
+
+
 def _agent_state(
     accepted: AcceptedConversationSnapshot,
     previous: AcceptedConversationSnapshot,
     *,
     current_build_refs: set[str] | None = None,
+    variant_meta: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Project only deterministic public state needed by benchmark assertions."""
     pending = accepted.flexible
@@ -1341,6 +1437,20 @@ def _agent_state(
     proposal = pending.pending_proposal
     build = accepted.public_build
     previous_build = previous.public_build
+    build_part_specs: dict[str, dict[str, Any]] = {}
+    if build is not None:
+        for part in build.parts:
+            vid = str(part.variant_id) if part.variant_id else ""
+            meta = (variant_meta or {}).get(vid, {})
+            build_part_specs[part.slot.value] = {
+                "product_id": meta.get("product_id", ""),
+                "variant_id": vid,
+                "name": part.name,
+                "brand": meta.get("brand"),
+                "category": meta.get("category"),
+                "spending_vnd": part.spending_vnd,
+                "specifications": meta.get("specifications") or {},
+            }
     return {
         "status": pending.status,
         "waiting_message": pending.waiting_message,
@@ -1356,6 +1466,7 @@ def _agent_state(
         "build_part_names": {
             part.slot.value: part.name for part in build.parts if part.name
         } if build is not None else {},
+        "build_part_specs": build_part_specs,
         "total_spending_vnd": build.total_spending_vnd if build is not None else None,
         "previous_build_parts": {
             part.slot.value: str(part.variant_id)
@@ -1393,9 +1504,30 @@ class ProductionAgentRuntime:
         self.action_policy_mode = action_policy_mode
         self.routing_mode = routing_mode
         self.catalog = _frozen_catalog(str(catalog_path.resolve()))
+        raw_catalog_rows = json.loads(catalog_path.read_text(encoding="utf-8"))
+        self._catalog_meta: dict[str, dict[str, Any]] = {}
+        self._variant_meta: dict[str, dict[str, Any]] = {}
+        for row in raw_catalog_rows if isinstance(raw_catalog_rows, list) else []:
+            if not isinstance(row, dict):
+                continue
+            pid = str(row.get("product_id") or "")
+            meta = {
+                "product_id": pid,
+                "brand": row.get("brand_name"),
+                "category": row.get("category_name"),
+                "specifications": row.get("specifications") or {},
+            }
+            if pid:
+                self._catalog_meta[pid] = meta
+            for variant in row.get("variants") or []:
+                if isinstance(variant, dict) and variant.get("variant_id"):
+                    self._variant_meta[str(variant["variant_id"])] = meta
         if web_evidence_path is not None:
             fixture = _fixed_web_evidence(str(web_evidence_path.resolve()))
-            web_search = FixedWebSearch(fixture, scenario_id)
+            strict_web = web_evidence_path.name != "web_evidence.json"
+            web_search = FixedWebSearch(
+                fixture, scenario_id, strict_model_match=strict_web
+            )
             web_reader = FixedWebReader(fixture, scenario_id)
         else:
             web_search = UnavailableWebSearch()
@@ -1525,7 +1657,7 @@ class ProductionAgentRuntime:
             ledger = terminal.get("ledger") or []
             stage = "tool_observations"
             observations = [
-                _observation(record)
+                _observation(record, self._catalog_meta)
                 for record in ledger
                 if (record.get("result") or {}).get("status") == "COMPLETED"
             ]
@@ -1573,11 +1705,30 @@ class ProductionAgentRuntime:
                 accepted,
                 self.accepted,
                 current_build_refs=current_build_refs,
+                variant_meta=self._variant_meta,
             )
             published = (
                 accepted.flexible.response or accepted.flexible.answer
                 if accepted.flexible
                 else None
+            )
+            accepted_refs = list(published.evidence_refs) if published else []
+            selected_bindings = _extract_selected_bindings(terminal)
+            accepted_products = [
+                prod
+                for obs_item in observations
+                for prod in (
+                    obs_item.get("products")
+                    if isinstance(obs_item.get("products"), list)
+                    else [obs_item["product"]]
+                    if isinstance(obs_item.get("product"), dict)
+                    else []
+                )
+                if isinstance(prod, dict)
+                and str(prod.get("evidence_ref") or "") in set(accepted_refs)
+            ]
+            published_facts, incomplete_spec_products = extract_published_facts(
+                text, accepted_products
             )
             trace.append({"event": "agent_state", **agent_state})
             usage: Counter[str] = Counter()
@@ -1674,7 +1825,10 @@ class ProductionAgentRuntime:
                 "status": "SUCCESS",
                 "tools_executed": observations,
                 "agent_state": agent_state,
-                "accepted_evidence_refs": published.evidence_refs if published else [],
+                "accepted_evidence_refs": accepted_refs,
+                "selected_bindings": selected_bindings,
+                "published_facts": published_facts,
+                "incomplete_spec_products": sorted(incomplete_spec_products),
             },
             trace,
         )

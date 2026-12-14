@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "dataset_version": "2.0",
+  "dataset_version": "2.1",
   "captured_at": "2026-12-14T12:50:00Z",
   "policy": "Independent web evidence fixture for smoke, common regression, and unseen holdout suites (SC-5xx..SC-8xx). Excerpts are grounded in real manufacturer specifications, official publisher requirements, and independent hardware reviews with explicit technical conditions and caveats. Official web_evidence.json remains unmodified.",
   "scenario_behaviors": {},
@@ -425,29 +425,51 @@
       "content": "GIGABYTE A520M AORUS ELITE official specifications: AMD A520 chipset, Socket AM4, 4x DDR4 DIMM slots, Micro-ATX. Supports Socket AM4 AMD Ryzen 5000, 4000 G-Series, and 3000 Series processors. Socket AM5 processors (such as AMD Ryzen 9 7900, which requires Socket AM5 and DDR5) are physically and electrically incompatible with Socket AM4 motherboards."
     },
     {
-      "id": "asus-tuf-1200w-jonsbo-d400-clearance",
+      "id": "asus-tuf-gaming-1200g-official",
       "scenarios": ["SC-679"],
-      "title": "ASUS TUF Gaming 1200W Gold PSU Dimensions and Jonsbo D400 Case PSU Clearance",
+      "title": "ASUS TUF Gaming 1200W Gold (TUF-GAMING-1200G) — Official Specifications",
       "url": "https://www.asus.com/motherboards-components/power-supply-units/tuf-gaming/tuf-gaming-1200g/techspec/",
       "provenance": {
         "source_name": "ASUS Official PSU Specifications",
         "source_type": "OFFICIAL_MANUFACTURER",
         "verified_at": "2026-12-14",
         "technical_conditions": [
-          "ASUS TUF Gaming 1200W Gold (TUF-GAMING-1200G) measures 150 x 150 x 86 mm (150 mm PSU length), ATX 3.0.",
-          "Standard ATX mid-tower cases with >= 170–200 mm PSU bay clearance (including Jonsbo D400 Black, max PSU length 200 mm) accommodate 150 mm PSUs with room for cabling."
+          "Single-source ASUS specification: TUF-GAMING-1200G measures 150 x 150 x 86 mm (150 mm PSU length), ATX 3.0, 80 Plus Gold."
         ]
       },
       "search_terms": [
         "ASUS TUF Gaming 1200W",
+        "TUF-GAMING-1200G",
         "150 mm",
+        "PSU length",
+        "ATX 3.0"
+      ],
+      "snippet": "ASUS TUF Gaming 1200W Gold (TUF-GAMING-1200G) is an ATX 3.0 80 Plus Gold PSU measuring 150 x 150 x 86 mm (150 mm length).",
+      "content": "ASUS TUF Gaming 1200W Gold (TUF-GAMING-1200G) official product specifications (asus.com): Form factor ATX, ATX 3.0 compliant, 80 Plus Gold efficiency, physical dimensions 150 x 150 x 86 mm (150 mm PSU length)."
+    },
+    {
+      "id": "jonsbo-d400-case-clearance-techpowerup",
+      "scenarios": ["SC-679"],
+      "title": "Jonsbo D400 Mid-Tower Case — PSU and Motherboard Clearance Specifications",
+      "url": "https://www.techpowerup.com/news-tags/Jonsbo+D400",
+      "provenance": {
+        "source_name": "TechPowerUp Coverage of Jonsbo D400 Specs",
+        "source_type": "INDEPENDENT_REVIEW",
+        "verified_at": "2026-12-14",
+        "technical_conditions": [
+          "Single-source case specification: Jonsbo D400 supports ATX/Micro-ATX/Mini-ITX motherboards and ATX PSUs up to 200 mm in length."
+        ]
+      },
+      "search_terms": [
+        "Jonsbo D400",
         "Jonsbo D400 Black",
         "PSU length",
         "200 mm",
-        "ATX"
+        "ATX",
+        "motherboard"
       ],
-      "snippet": "ASUS TUF Gaming 1200W Gold measures 150 x 150 x 86 mm (150 mm length), fitting comfortably inside cases with >= 200 mm PSU clearance such as Jonsbo D400 Black.",
-      "content": "ASUS TUF Gaming 1200W Gold (TUF-GAMING-1200G) official specifications: ATX 3.0 compliant, 80 Plus Gold, dimensions 150 x 150 x 86 mm (150 mm length). Because Jonsbo D400 Black supports ATX power supplies up to 200 mm in length, a 150 mm PSU fits with 50 mm of remaining clearance for modular cables."
+      "snippet": "Jonsbo D400 mid-tower case supports ATX/mATX/ITX motherboards and ATX power supplies up to 200 mm in length.",
+      "content": "Jonsbo D400 mid-tower case specifications: supports ATX, Micro-ATX, and Mini-ITX motherboards, with bottom ATX power supply clearance up to 200 mm in length (allowing standard 150 mm ATX PSUs with 50 mm cable clearance)."
     },
     {
       "id": "blender-43-official-requirements",
@@ -476,35 +498,72 @@
       "content": "Blender Foundation official hardware requirements for Blender 4.3 (blender.org): Minimum requirements: 64-bit quad-core CPU with SSE4.2 support, 8 GB RAM, and a graphics card with 2 GB VRAM supporting OpenGL 4.3 (with up-to-date drivers). Recommended requirements for complex scenes and GPU-accelerated Cycles rendering: 8-core CPU, 32 GB RAM, and a GPU with at least 8 GB VRAM (NVIDIA GeForce Maxwell/RTX or newer, AMD GCN 2nd Gen or newer, or Intel Arc)."
     },
     {
-      "id": "holdout-compat-b450m-z890-phantom-spirit",
-      "scenarios": ["SC-815", "SC-816", "SC-817", "SC-824"],
-      "title": "AMD Socket AM4 vs AM5 / Intel LGA1851 & Thermalright Phantom Spirit 120 SE Clearance",
+      "id": "amd-ryzen-5-5600x3d-am4-official",
+      "scenarios": ["SC-815", "SC-824"],
+      "title": "AMD Ryzen 5 5600X3D — Official Socket AM4 and DDR4 Specifications",
       "url": "https://www.amd.com/en/products/processors/desktops/ryzen/5000-series/amd-ryzen-5-5600x3d.html",
       "provenance": {
-        "source_name": "AMD & Thermalright Official Specifications",
+        "source_name": "AMD Official Product Specifications",
         "source_type": "OFFICIAL_MANUFACTURER",
         "verified_at": "2026-12-14",
         "technical_conditions": [
-          "AMD Ryzen 5 5600X3D uses Socket AM4 (compatible with B450/B550/X570 AM4 boards with updated BIOS; DDR4 only — DDR5 RAM like Adata XPG Lancer Blade DDR5 is incompatible with B450 AM4 boards).",
-          "AMD Ryzen 7 7800X3D uses Socket AM5 and is incompatible with Intel Z890 (LGA1851) motherboards.",
-          "Thermalright Phantom Spirit 120 SE height is 154 mm."
+          "Single-source AMD specification: Ryzen 5 5600X3D uses Socket AM4 and DDR4 memory only; compatible with AM4 B450/B550/X570 motherboards with an updated AGESA BIOS; incompatible with DDR5 memory."
         ]
       },
       "search_terms": [
         "Ryzen 5 5600X3D",
+        "Socket AM4",
         "B450M",
-        "AM4",
+        "DDR4",
+        "DDR5"
+      ],
+      "snippet": "AMD Ryzen 5 5600X3D uses Socket AM4 and DDR4 memory only; compatible with AM4 B450/B550/X570 boards with updated BIOS, incompatible with DDR5.",
+      "content": "AMD Ryzen 5 5600X3D official specifications (amd.com): Socket AM4, 6 cores / 12 threads, 96 MB L3 cache, 105W TDP, DDR4 memory support only. Compatible with AM4 400/500-series chipsets including B450 motherboards when running a Ryzen 5000-ready AGESA BIOS. Socket AM4 platforms accept DDR4 memory only and are incompatible with DDR5 modules."
+    },
+    {
+      "id": "amd-ryzen-7-7800x3d-am5-official",
+      "scenarios": ["SC-816"],
+      "title": "AMD Ryzen 7 7800X3D — Official Socket AM5 Specifications",
+      "url": "https://www.amd.com/en/products/processors/desktops/ryzen/7000-series/amd-ryzen-7-7800x3d.html",
+      "provenance": {
+        "source_name": "AMD Official Product Specifications",
+        "source_type": "OFFICIAL_MANUFACTURER",
+        "verified_at": "2026-12-14",
+        "technical_conditions": [
+          "Single-source AMD specification: Ryzen 7 7800X3D requires Socket AM5 and DDR5 memory; incompatible with Intel LGA1851 / Z890 motherboards."
+        ]
+      },
+      "search_terms": [
         "Ryzen 7 7800X3D",
-        "AM5",
+        "Socket AM5",
+        "DDR5",
         "Z890",
-        "LGA1851",
+        "LGA1851"
+      ],
+      "snippet": "AMD Ryzen 7 7800X3D requires Socket AM5 and DDR5 memory and is physically incompatible with Intel Z890 (LGA1851) motherboards.",
+      "content": "AMD Ryzen 7 7800X3D official specifications (amd.com): Socket AM5, 8 cores / 16 threads, 96 MB L3 cache, 120W TDP, DDR5 memory support. Requires an AMD Socket AM5 motherboard (A620/B650/X670/X870) and is incompatible with Intel platforms such as Z890 (Socket LGA1851)."
+    },
+    {
+      "id": "thermalright-phantom-spirit-120-se-official",
+      "scenarios": ["SC-817"],
+      "title": "Thermalright Phantom Spirit 120 SE — Official Dimensions and Height Specifications",
+      "url": "https://www.thermalright.com/product/phantom-spirit-120-se/",
+      "provenance": {
+        "source_name": "Thermalright Official Product Page",
+        "source_type": "OFFICIAL_MANUFACTURER",
+        "verified_at": "2026-12-14",
+        "technical_conditions": [
+          "Single-source Thermalright specification: Phantom Spirit 120 SE heatsink height is 154 mm (L110 x W125 x H154 mm)."
+        ]
+      },
+      "search_terms": [
         "Thermalright Phantom Spirit 120 SE",
         "154 mm",
-        "DDR5",
-        "XPG Lancer Blade"
+        "cooler height",
+        "dimensions"
       ],
-      "snippet": "Ryzen 5 5600X3D (AM4) works on AM4 B450 motherboards with an updated BIOS (DDR4 only; DDR5 RAM is incompatible). Ryzen 7 7800X3D (AM5) is incompatible with Intel Z890 (LGA1851). Thermalright Phantom Spirit 120 SE is 154 mm tall.",
-      "content": "Hardware compatibility reference: AMD Ryzen 5 5600X3D uses Socket AM4 and DDR4 memory; AM4 B450 motherboards support Ryzen 5000 series CPUs provided a compatible AGESA BIOS update is installed, and B450 boards accept DDR4 only (DDR5 kits such as Adata XPG Lancer Blade DDR5 cannot fit DDR4 slots). AMD Ryzen 7 7800X3D uses Socket AM5 and is physically and electrically incompatible with Intel Z890 (Socket LGA1851) motherboards. Thermalright Phantom Spirit 120 SE dual-tower cooler measures 154 mm in height."
+      "snippet": "Thermalright Phantom Spirit 120 SE dual-tower CPU air cooler measures 154 mm in height (L110 x W125 x H154 mm).",
+      "content": "Thermalright Phantom Spirit 120 SE official specifications (thermalright.com): Dual-tower air cooler with 7 heatpipes, heatsink dimensions L110 mm x W125 mm x H154 mm (154 mm total height). Supports Intel LGA1700/1200/115x and AMD AM4/AM5 sockets."
     }
   ]
 }

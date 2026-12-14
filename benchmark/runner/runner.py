@@ -30,6 +30,7 @@ from .adapters.openai_compatible import OpenAICompatibleAdapter
 from .adapters.qwen_adapter import QwenAdapter
 from .config import BenchmarkConfig, load_config
 from .evaluator import (
+    EVALUATOR_VERSION,
     AssertionResult,
     BenchmarkEvaluator,
     TestCaseEvaluation,
@@ -1081,6 +1082,7 @@ class BenchmarkRunner:
             json.dumps(
                 {
                     "run_id": self.run_id,
+                    "evaluator_version": EVALUATOR_VERSION,
                     "created_at": datetime.now(timezone.utc).isoformat(),
                     "models": models,
                     "repetitions": self.config.repetitions,
