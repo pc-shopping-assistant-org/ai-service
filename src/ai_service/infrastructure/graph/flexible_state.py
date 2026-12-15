@@ -73,6 +73,7 @@ from ai_service.capabilities.assistant.stateful_contracts import (
     ClarificationReplyV1,
     UnitClarificationReplyV1,
 )
+from ai_service.infrastructure.action_observability import observe_action
 
 FLEXIBLE_GRAPH_VERSION = "native-flexible-react-v2-managed"
 
@@ -442,6 +443,14 @@ class FlexibleRuntime:
             (missing or [])[:6],
             [a.value for a in next_actions] if next_actions is not None else "ALL",
             state.get("phase"),
+        )
+        observe_action(
+            "react_repair",
+            count=count,
+            max_repairs=self.limits.max_repairs,
+            code=str(code),
+            phase=state.get("phase"),
+            exhausted=count > self.limits.max_repairs,
         )
         if count > self.limits.max_repairs:
             raise ValueError("REACT_VALIDATION_EXHAUSTED")

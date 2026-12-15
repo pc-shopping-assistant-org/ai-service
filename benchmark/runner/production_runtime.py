@@ -1840,10 +1840,39 @@ class ProductionAgentRuntime:
                 usage=dict(usage),
                 latency_ms=elapsed,
             )
+            control_names = {"propose_requirements", "submit_result", "ask_clarification"}
+            model_calls = len(events)
+            tool_calls = sum(
+                1 for call in partial_calls if call.name not in control_names
+            )
+            repair_events = [
+                ev for ev in action_events if ev.get("event") == "react_repair"
+            ]
+            repairs = max(
+                (int(ev.get("count") or 0) for ev in repair_events),
+                default=len(repair_events),
+            )
             return (
                 response,
-                {"status": "FAILED", "tools_executed": []},
+                {
+                    "status": "FAILED",
+                    "tools_executed": [],
+                    "agent_state": {"published_build": False},
+                    "accepted_evidence_refs": [],
+                    "selected_bindings": [],
+                    "published_facts": [],
+                    "incomplete_spec_products": [],
+                },
                 [
+                    {
+                        "event": "production_graph",
+                        "graph_version": FLEXIBLE_GRAPH_VERSION,
+                        "status": "FAILED",
+                        "model_calls": model_calls,
+                        "tool_calls": tool_calls,
+                        "repairs": repairs,
+                        "phase": "FAILED",
+                    },
                     *events,
                     *action_events,
                     action_turn_measurement(turn.get("expected", {}), action_events, events, elapsed),
@@ -1851,6 +1880,9 @@ class ProductionAgentRuntime:
                         "event": "production_graph_error",
                         "graph_version": FLEXIBLE_GRAPH_VERSION,
                         "stage": stage,
+                        "model_calls": model_calls,
+                        "tool_calls": tool_calls,
+                        "repairs": repairs,
                         "exception_type": type(exc).__name__,
                         "exception_detail": detail,
                         **provider_metadata,

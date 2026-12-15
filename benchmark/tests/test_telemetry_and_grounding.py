@@ -886,3 +886,116 @@ def test_production_runtime_end_to_end_accepted_refs_across_modes(
     assert evaluation.outcome == "PASS", [
         (a.assertion_type, a.status, a.details) for a in evaluation.assertion_results
     ]
+
+
+def test_failed_graph_turn_preserves_model_calls_tool_calls_and_repairs_telemetry() -> None:
+    """When graph.ainvoke raises REACT_VALIDATION_EXHAUSTED, telemetry must still record
+    non-zero model_calls, tool_calls, repairs, and consistent empty observation keys."""
+
+    class FailingModel:
+        def __init__(self) -> None:
+            self.events: list[dict[str, Any]] = []
+            self._step = 0
+
+        def bind_tools(self, tools: Any, **kwargs: Any) -> "FailingModel":
+            return self
+
+        async def ainvoke(self, messages: Any) -> AIMessage:
+            self._step += 1
+            if self._step == 1:
+                tool_calls = [
+                    {
+                        "id": "call_1",
+                        "name": "search_catalog",
+                        "args": {"query": "RTX 4060"},
+                    }
+                ]
+                self.events.append(
+                    {
+                        "event": "model_response",
+                        "step": self._step,
+                        "tool_calls": [
+                            {
+                                "call_id": "call_1",
+                                "name": "search_catalog",
+                                "arguments": {"query": "RTX 4060"},
+                            }
+                        ],
+                        "usage": {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120},
+                        "latency_ms": 50.0,
+                        "valid": True,
+                    }
+                )
+                return AIMessage(content="", tool_calls=tool_calls)
+            # Subsequent steps: submit invalid unknown ref repeatedly until repair budget exhausts
+            bad_calls = [
+                {
+                    "id": f"sub_{self._step}",
+                    "name": "submit_result",
+                    "args": {
+                        "results": [
+                            {
+                                "explanation": "Sản phẩm giá tốt.",
+                                "refs": ["catalog:product:nonexistent"],
+                            }
+                        ]
+                    },
+                }
+            ]
+            self.events.append(
+                {
+                    "event": "model_response",
+                    "step": self._step,
+                    "tool_calls": [
+                        {
+                            "call_id": f"sub_{self._step}",
+                            "name": "submit_result",
+                            "arguments": bad_calls[0]["args"],
+                        }
+                    ],
+                    "usage": {"prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150},
+                    "latency_ms": 60.0,
+                    "valid": True,
+                }
+            )
+            return AIMessage(content="", tool_calls=bad_calls)
+
+    class Provider:
+        name = "qwen"
+        submission_mode = "native"
+
+        def __init__(self) -> None:
+            self.model = FailingModel()
+
+        def create_model(self) -> FailingModel:
+            return self.model
+
+    runtime = ProductionAgentRuntime(
+        GeminiAdapter(api_key="unused"),
+        BENCHMARK_ROOT / "fixtures" / "catalog_snapshot.json",
+        max_model_calls=8,
+        provider=Provider(),
+    )
+    turn = {
+        "turn_index": 1,
+        "user_input": "Tìm giá RTX 4060 đang bán ở shop",
+        "expected": {"tools": ["search_catalog"]},
+        "assertions": [],
+    }
+    response, observation, trace = asyncio.run(runtime.run_turn(turn))
+
+    assert observation["status"] == "FAILED"
+    assert observation["accepted_evidence_refs"] == []
+    assert observation["published_facts"] == []
+    assert observation["agent_state"]["published_build"] is False
+    assert response.format_error and "REACT_VALIDATION_EXHAUSTED" in response.format_error
+
+    graph_ev = next(ev for ev in trace if ev.get("event") == "production_graph")
+    err_ev = next(ev for ev in trace if ev.get("event") == "production_graph_error")
+    assert graph_ev["status"] == "FAILED"
+    assert graph_ev["model_calls"] >= 4
+    assert graph_ev["tool_calls"] == 1
+    assert graph_ev["repairs"] >= 3
+    assert err_ev["model_calls"] == graph_ev["model_calls"]
+    assert err_ev["repairs"] == graph_ev["repairs"]
+    assert response.usage["total_tokens"] > 0
