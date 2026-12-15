@@ -7,9 +7,7 @@ from ai_service.capabilities.assistant.requirements.contracts import (
 from ai_service.capabilities.assistant.requirements.resolver import (
     RequirementDraft,
 )
-from ai_service.capabilities.assistant.source_quotes import QuotedRequirementDraft
 from ai_service.infrastructure.providers.requirement_extractor import (
-    NativeRequirementExtractor,
     build_requirement_extraction_request,
 )
 
@@ -48,74 +46,6 @@ class Budget:
         if self.denied:
             raise ValueError("CALL_BUDGET_EXHAUSTED")
         return await dispatch()
-
-
-@pytest.mark.asyncio
-async def test_native_extraction_uses_requirement_only_contract_and_durable_boundary():
-    message = "Build 25 triệu"
-    provider = Provider(
-        {
-            "items": [
-                {
-                    "subject": "SETUP",
-                    "predicate": "budget",
-                    "operator": "LTE",
-                    "value": {"kind": "QUANTITY", "amount": 25_000_000, "unit": "VND"},
-                    "quote": message,
-                }
-            ]
-        }
-    )
-    budget = Budget()
-    result = await NativeRequirementExtractor(provider, budget).extract(
-        message, CanonicalRequirementState()
-    )
-    assert result.schema_version == 2
-    assert result.items[0].value.amount == 25_000_000
-    assert provider.model.schema is QuotedRequirementDraft
-    assert budget.reservations[0][0] == "MODEL"
-    assert message in provider.model.messages[-1][1]
-
-
-@pytest.mark.asyncio
-async def test_extraction_cannot_dispatch_when_budget_denies():
-    provider = Provider({"items": []})
-    with pytest.raises(ValueError, match="CALL_BUDGET_EXHAUSTED"):
-        await NativeRequirementExtractor(provider, Budget(denied=True)).extract(
-            "Build PC", CanonicalRequirementState()
-        )
-    assert provider.model.messages == []
-
-
-@pytest.mark.asyncio
-async def test_invalid_native_output_is_not_silently_converted_to_empty_patch():
-    provider = Provider(
-        {
-            "items": [
-                {
-                    "subject": "GPU",
-                    "predicate": "identity",
-                    "value": {"kind": "REFERENCE", "variant_id": "invented"},
-                    "quote": "RTX",
-                }
-            ]
-        }
-    )
-    with pytest.raises(ValidationError):
-        await NativeRequirementExtractor(provider, Budget()).extract(
-            "RTX GPU", CanonicalRequirementState()
-        )
-
-
-@pytest.mark.asyncio
-async def test_requirement_extraction_schema_does_not_register_tasks():
-    provider = Provider({"items": []})
-
-    await NativeRequirementExtractor(provider, Budget()).extract(
-        "Build PC 25 triệu", CanonicalRequirementState()
-    )
-
-    assert "tasks" not in provider.model.schema.model_fields
 
 
 def test_requirement_extraction_prompt_does_not_ask_for_task_registration():

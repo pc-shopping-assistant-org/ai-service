@@ -7,10 +7,19 @@ import pytest_asyncio
 from pydantic import ValidationError
 
 from ai_service.api.dependencies import get_assistant_service
+from ai_service.application.deterministic_answer_generator import (
+    DeterministicAnswerGenerator,
+)
 from ai_service.application.ports.assistant import AssistantUseCase
+from ai_service.application.use_cases.assistant import AssistantService
+from ai_service.capabilities.assistant.graphs.comparison import normalize_comparison
+from ai_service.capabilities.assistant.graphs.shopping import normalize_shopping
+from ai_service.config.settings import get_settings
+from ai_service.context.manager import ConversationManager
+from ai_service.infrastructure.graph.langgraph_runner import LangGraphRunner
 from ai_service.main import app
 from ai_service.schemas.response import ApiResponse
-from ai_service.services.assistant_service import AssistantService
+from ai_service.services.retriever import BackendCatalogRetriever
 
 
 @pytest_asyncio.fixture
@@ -24,7 +33,17 @@ async def api_client() -> AsyncIterator[httpx.AsyncClient]:
         async def get_product(self, product_id: UUID) -> dict | None:
             return None
 
-    service = AssistantService(CatalogFixture())
+    backend = CatalogFixture()
+    runtime_settings = get_settings()
+    service = AssistantService(
+        backend_client=backend,
+        context_manager=ConversationManager(runtime_settings),
+        answer_generator=DeterministicAnswerGenerator(),
+        retriever=BackendCatalogRetriever(backend),
+        settings=runtime_settings,
+        shopping_graph_runner=LangGraphRunner(normalize_shopping),
+        comparison_graph_runner=LangGraphRunner(normalize_comparison),
+    )
 
     async def assistant_override() -> AssistantUseCase:
         return service

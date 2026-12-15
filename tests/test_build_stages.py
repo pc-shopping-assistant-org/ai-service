@@ -3,7 +3,6 @@ from uuid import uuid4
 
 import pytest
 
-from ai_service.capabilities.assistant.build_presenter import to_public_build
 from ai_service.capabilities.assistant.build_stages import (
     ExplanationConfigV1,
     explain_build_stage,
@@ -186,69 +185,3 @@ async def test_empty_explanation_is_not_a_completed_success(realistic_catalog):
         )
     assert stage.state.explanation.status == StageStatus.NOT_STARTED
     assert stage.state.optimization.status == StageStatus.COMPLETED
-
-
-def test_public_build_uses_real_skus_exact_spending_and_labeled_synthetic_parts(
-    realistic_catalog,
-):
-    state, catalog, versions = inputs(realistic_catalog)
-    gpu = next(row for row in catalog if row.component.category.value == "GPU")
-    state = apply_turn_patch(
-        state,
-        TurnPatchV1(
-            schema_version=1,
-            owned_parts={
-                "GPU": {"op": "SET", "value": {"variant_id": gpu.variant_id}},
-            },
-        ),
-        source=ConstraintSource.USER,
-    )
-    stage = optimize_build_stage(state, catalog, versions)
-    view = to_public_build(stage)
-    assert view is not None
-    assert view.total_spending_vnd == sum(part.spending_vnd for part in view.parts)
-    owned = next(part for part in view.parts if part.slot.value == "GPU")
-    assert (
-        owned.variant_id == gpu.variant_id
-        and owned.is_owned
-        and owned.spending_vnd == 0
-    )
-    assert all(
-        part.variant_id in {row.variant_id for row in catalog}
-        or part.synthetic_kind is not None
-        for part in view.parts
-    )
-    assert "input_hash" not in view.model_dump_json()
-
-
-def test_infeasible_and_clarification_do_not_expose_a_fake_current_build(
-    realistic_catalog,
-):
-    state, catalog, versions = inputs(realistic_catalog, budget=1)
-    assert to_public_build(optimize_build_stage(state, catalog, versions)) is None
-    assert (
-        to_public_build(optimize_build_stage(ConsultationStateV1(), catalog, versions))
-        is None
-    )
-
-
-def test_generated_igpu_and_stock_cooler_ids_are_not_exposed_as_catalog_skus(
-    realistic_catalog,
-):
-    state, catalog, versions = inputs(realistic_catalog, budget=13_000_000)
-    state = apply_turn_patch(
-        state,
-        TurnPatchV1(
-            schema_version=1,
-            constraints={"use_case": {"op": "SET", "value": "OFFICE_BUDGET"}},
-        ),
-        source=ConstraintSource.USER,
-    )
-    view = to_public_build(optimize_build_stage(state, catalog, versions))
-    assert view is not None
-    synthetic = [part for part in view.parts if part.synthetic_kind is not None]
-    assert {part.synthetic_kind for part in synthetic} == {
-        "INTEGRATED_GPU",
-        "STOCK_COOLER",
-    }
-    assert all(part.variant_id is None and part.spending_vnd == 0 for part in synthetic)

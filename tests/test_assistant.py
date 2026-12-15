@@ -4,17 +4,43 @@ from uuid import UUID
 
 import pytest
 
-from ai_service.config.settings import Settings
-from ai_service.context.manager import ConversationManager
-from ai_service.schemas.conversation import (
+from ai_service.application.deterministic_answer_generator import (
+    DeterministicAnswerGenerator,
+)
+from ai_service.application.use_cases.assistant import AssistantService
+from ai_service.capabilities.assistant.graphs.comparison import normalize_comparison
+from ai_service.capabilities.assistant.graphs.shopping import normalize_shopping
+from ai_service.capabilities.assistant.schemas import (
     ChatRequest,
     CompareRequest,
     ConsultRequest,
     SearchRequest,
 )
-from ai_service.services.answer_generator import ModelAnswerGenerator
-from ai_service.services.assistant_service import AssistantService
+from ai_service.config.settings import Settings, get_settings
+from ai_service.context.manager import ConversationManager
+from ai_service.infrastructure.graph.langgraph_runner import LangGraphRunner
+from ai_service.infrastructure.providers.model_answer_generator import (
+    ModelAnswerGenerator,
+)
 from ai_service.services.retriever import BackendCatalogRetriever
+
+
+def _make_service(
+    backend,
+    context_manager=None,
+    answer_generator=None,
+    retriever=None,
+) -> AssistantService:
+    runtime_settings = get_settings()
+    return AssistantService(
+        backend_client=backend,
+        context_manager=context_manager or ConversationManager(runtime_settings),
+        answer_generator=answer_generator or DeterministicAnswerGenerator(),
+        retriever=retriever or BackendCatalogRetriever(backend),
+        settings=runtime_settings,
+        shopping_graph_runner=LangGraphRunner(normalize_shopping),
+        comparison_graph_runner=LangGraphRunner(normalize_comparison),
+    )
 
 
 class FakeBackend:
@@ -54,7 +80,7 @@ class RecordingRetriever:
 @pytest.mark.asyncio
 async def test_chat_uses_static_message_and_keeps_context() -> None:
     manager = ConversationManager()
-    service = AssistantService(FakeBackend(), manager)
+    service = _make_service(FakeBackend(), manager)
 
     response = await service.chat(ChatRequest(message="tìm laptop gaming"))
 
@@ -69,7 +95,7 @@ async def test_chat_uses_static_message_and_keeps_context() -> None:
 async def test_stream_chat_emits_enveloped_deltas_and_persists_complete_answer() -> None:
     generator = FakeStreamingAnswerGenerator()
     manager = ConversationManager()
-    service = AssistantService(
+    service = _make_service(
         FakeBackend(),
         context_manager=manager,
         answer_generator=generator,
@@ -96,7 +122,7 @@ async def test_stream_chat_emits_enveloped_deltas_and_persists_complete_answer()
 @pytest.mark.asyncio
 async def test_chat_planner_preserves_non_retrieval_intent() -> None:
     retriever = RecordingRetriever()
-    response = await AssistantService(FakeBackend(), retriever=retriever).chat(
+    response = await _make_service(FakeBackend(), retriever=retriever).chat(
         ChatRequest(message="so sánh hai laptop này")
     )
 
@@ -108,7 +134,7 @@ async def test_chat_planner_preserves_non_retrieval_intent() -> None:
 @pytest.mark.asyncio
 async def test_configured_answer_generator_is_grounded_and_keeps_envelope_key() -> None:
     generator = FakeAnswerGenerator("grounded model answer")
-    response = await AssistantService(FakeBackend(), answer_generator=generator).consult(
+    response = await _make_service(FakeBackend(), answer_generator=generator).consult(
         ConsultRequest(query="laptop cho sinh vien")
     )
 
@@ -158,7 +184,7 @@ async def test_search_returns_static_no_result_key_when_catalog_is_empty() -> No
         async def search_products(self, query: str, limit: int = 10) -> list[dict]:
             return []
 
-    response = await AssistantService(EmptyBackend()).search(SearchRequest(query="unknown"))
+    response = await _make_service(EmptyBackend()).search(SearchRequest(query="unknown"))
 
     assert response.message == "AI_SEARCH_NO_RESULTS"
     assert response.data is not None
@@ -169,7 +195,7 @@ async def test_search_returns_static_no_result_key_when_catalog_is_empty() -> No
 async def test_search_uses_injected_retriever_boundary() -> None:
     retriever = RecordingRetriever()
 
-    response = await AssistantService(
+    response = await _make_service(
         FakeBackend(),
         retriever=retriever,
     ).search(SearchRequest(query="laptop cho sinh vien", limit=7))
@@ -184,7 +210,7 @@ async def test_search_uses_injected_retriever_boundary() -> None:
 async def test_shopping_graph_normalizes_query_before_retrieval() -> None:
     retriever = RecordingRetriever()
 
-    response = await AssistantService(
+    response = await _make_service(
         FakeBackend(),
         retriever=retriever,
     ).consult(ConsultRequest(query="  laptop   cho   sinh vien  "))
@@ -226,7 +252,7 @@ async def test_backend_catalog_retriever_expands_meaningful_terms_when_phrase_mi
 async def test_compare_requires_and_returns_requested_products() -> None:
     first = UUID("00000000-0000-0000-0000-000000000001")
     second = UUID("00000000-0000-0000-0000-000000000002")
-    response = await AssistantService(FakeBackend()).compare(
+    response = await _make_service(FakeBackend()).compare(
         CompareRequest(product_ids=[first, second])
     )
 

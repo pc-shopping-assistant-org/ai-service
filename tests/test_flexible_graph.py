@@ -260,8 +260,7 @@ async def test_advice_cannot_complete_build_or_claim_infeasibility_without_proof
 async def test_confirmed_merge_keeps_old_ledger_but_hides_stale_pairs_from_model():
     from test_flexible_contracts import pending_proposal
 
-    from ai_service.capabilities.assistant.react.contracts import ToolCall
-    from ai_service.infrastructure.graph.react import ToolRecord
+    from ai_service.capabilities.assistant.react.contracts import ToolCall, ToolRecord
 
     canonical, owner, conversation, pending, reply = pending_proposal()
     trusted = context(canonical)

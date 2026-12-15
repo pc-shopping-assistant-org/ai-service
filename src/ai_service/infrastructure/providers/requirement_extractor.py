@@ -19,12 +19,10 @@ from ai_service.capabilities.assistant.requirements.quantity_clarification impor
 from ai_service.capabilities.assistant.requirements.resolver import (
     ChoiceDraft,
     PendingDraft,
-    RequirementDraft,
 )
 from ai_service.capabilities.assistant.source_quotes import (
     QuotedChoice,
     QuotedPendingAmendment,
-    QuotedRequirementDraft,
     QuotedUnitChoice,
 )
 from ai_service.capabilities.pc_builder.schemas import UseCaseProfile
@@ -261,28 +259,6 @@ class NativeRequirementExtractor:
         return await self.attempts.invoke(
             AttemptKind.MODEL,
             "requirements:choose:v1",
-            canonical_hash(payload),
-            dispatch,
-        )
-
-    async def extract(
-        self, message: str, state: CanonicalRequirementState
-    ) -> RequirementDraft:
-        prompt, payload = build_requirement_extraction_request(message, state)
-
-        async def dispatch() -> RequirementDraft:
-            output = await self._generate(
-                QuotedRequirementDraft,
-                prompt,
-                payload,
-                operation=LLMOperation.REQUIREMENT_EXTRACT,
-            )
-            # Refusal/malformed output is an error, never an empty successful patch.
-            return QuotedRequirementDraft.model_validate(output).bind(message)
-
-        return await self.attempts.invoke(
-            AttemptKind.MODEL,
-            "requirements:extract:v2:" + canonical_hash(payload),
             canonical_hash(payload),
             dispatch,
         )

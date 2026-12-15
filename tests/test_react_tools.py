@@ -140,77 +140,6 @@ async def test_catalog_product_renders_clean_anchor_without_raw_spec_dump():
     assert "{'" not in answer.text and "['" not in answer.text
 
 
-def test_compatibility_check_renders_verdict_issues_and_power_summary():
-    from ai_service.capabilities.assistant.react.contracts import (
-        CompatibilityCheckResult,
-        CompatibilityPairVerdict,
-        CompatibilityPowerSummary,
-        ToolResult,
-    )
-
-    catalog, trusted = Catalog(), context()
-    board = catalog.product.model_copy(
-        update={
-            "product_id": uuid4(),
-            "name": "Canonical Mainboard",
-            "evidence_ref": "catalog:mb:1",
-        }
-    )
-    refs = [catalog.product.evidence_ref, board.evidence_ref]
-    compat_payload = CompatibilityCheckResult(
-        overall="INCOMPATIBLE",
-        products=[catalog.product, board],
-        results=[
-            CompatibilityPairVerdict(
-                rule="cpu_mainboard_socket",
-                status="INCOMPATIBLE",
-                slot_a="CPU",
-                slot_b="MAINBOARD",
-                message="Socket AM5 không khớp LGA1700.",
-                suggestion="Đổi sang mainboard socket AM5.",
-            )
-        ],
-        power=CompatibilityPowerSummary(
-            estimated_tdp_watts=420,
-            recommended_psu_watts=650,
-            selected_psu_watts=550,
-            is_sufficient=False,
-            headroom_watts=-100,
-            note="Thiếu công suất dự phòng.",
-        ),
-    )
-    record = ToolResult(
-        tool_call_id="compat-1",
-        tool=ToolName.CHECK_BUILD_COMPATIBILITY,
-        input_hash="0" * 64,
-        constraints_revision=0,
-        status="COMPLETED",
-        result=compat_payload,
-        evidence_refs=refs,
-    )
-    explanation = {
-        "text": "Hai linh kiện hiện không lắp chung được do lệch socket và nguồn thiếu công suất.",
-        "evidence_refs": refs,
-    }
-    answer = validate_answer(
-        AnswerCandidate(
-            text="unused",
-            evidence_refs=refs,
-            explanation=explanation,
-        ),
-        [record],
-        trusted,
-        [CompletionRequirement(kind="ANSWER")],
-    )
-    assert answer.text.startswith(explanation["text"])
-    assert "Kết quả kiểm tra tương thích: Không tương thích" in answer.text
-    assert "CPU ↔ MAINBOARD" in answer.text
-    assert "Socket AM5 không khớp LGA1700." in answer.text
-    assert "Đổi sang mainboard socket AM5." in answer.text
-    assert "TDP ước tính ~420W" in answer.text
-    assert "PSU đang chọn: 550W (chưa đủ công suất, dư -100W)" in answer.text
-
-
 def test_state_aware_exposure_keeps_reads_and_requires_compiled_build(
     realistic_catalog,
 ):
@@ -225,7 +154,6 @@ def test_state_aware_exposure_keeps_reads_and_requires_compiled_build(
     )
     ready = context(state(), rows(realistic_catalog))
     assert ToolName.BUILD_PC not in allowed_tools(ready)
-    assert ToolName.CHECK_BUILD_COMPATIBILITY not in allowed_tools(ready)
     for name in allowed_tools(ready):
         doc = TOOL_SCHEMAS[name].__doc__
         assert doc and doc.strip(), f"Missing docstring for {name}"
@@ -505,65 +433,3 @@ async def test_compare_products_resolves_keywords_in_single_turn_without_prior_s
     )
     assert not_found.status == "REJECTED"
     assert not_found.error == "PRODUCT_NOT_FOUND"
-
-
-@pytest.mark.asyncio
-async def test_check_build_compatibility_evaluates_catalog_parts_and_rejects_missing():
-    now = datetime.now(UTC)
-    cpu_am5 = ProductEvidence(
-        product_id=uuid4(),
-        name="AMD Ryzen 5 7600",
-        price_vnd=5_200_000,
-        specifications={"socket": "AM5", "tdp_watts": 65},
-        evidence_ref="catalog:cpu:am5",
-        retrieved_at=now,
-    )
-    mb_am5 = ProductEvidence(
-        product_id=uuid4(),
-        name="MSI B650M Gaming",
-        price_vnd=3_800_000,
-        specifications={"socket": "AM5", "ram_type": "DDR5", "ram_slots": 4},
-        evidence_ref="catalog:mb:am5",
-        retrieved_at=now,
-    )
-    mb_lga = ProductEvidence(
-        product_id=uuid4(),
-        name="ASUS B760M-A",
-        price_vnd=3_400_000,
-        specifications={"socket": "LGA1700", "ram_type": "DDR5", "ram_slots": 4},
-        evidence_ref="catalog:mb:lga",
-        retrieved_at=now,
-    )
-    by_id = {p.product_id: p for p in (cpu_am5, mb_am5, mb_lga)}
-
-    class CompatCatalog:
-        async def get(self, product_id):
-            return by_id.get(product_id)
-
-        async def search(self, query, limit):
-            return list(by_id.values())[:limit]
-
-    from ai_service.infrastructure.hardware import LocalHardwareRuleEngine
-
-    dispatcher = ToolDispatcher(
-        CompatCatalog(),
-        PCBuildApplicationService(),
-        rule_engine=LocalHardwareRuleEngine(),
-    )
-    trusted = context()
-
-    ok = await dispatcher.execute(
-        ToolCall(
-            call_id="compat-ok",
-            name="check_build_compatibility",
-            arguments={
-                "slots": {
-                    "CPU": str(cpu_am5.product_id),
-                    "MAINBOARD": str(mb_am5.product_id),
-                }
-            },
-        ),
-        trusted,
-    )
-    assert ok.status == "REJECTED"
-    assert ok.error == "PREREQUISITE_MISSING"

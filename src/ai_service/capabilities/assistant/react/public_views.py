@@ -40,7 +40,6 @@ from .actions import FinalOutcome
 from .contracts import (
     CatalogResult,
     ComparisonResult,
-    CompatibilityCheckResult,
     DetailsResult,
     ToolRecord,
 )
@@ -160,9 +159,7 @@ def public_tool_products(
             [payload.product]
             if isinstance(payload, DetailsResult)
             else payload.products
-            if isinstance(
-                payload, (CatalogResult, ComparisonResult, CompatibilityCheckResult)
-            )
+            if isinstance(payload, (CatalogResult, ComparisonResult))
             else []
         )
         same_run = run_id is None or record.origin_run_id == run_id
@@ -172,10 +169,7 @@ def public_tool_products(
                 same_run
                 and item.product_id not in products
                 and (
-                    isinstance(
-                        payload,
-                        (DetailsResult, ComparisonResult, CompatibilityCheckResult),
-                    )
+                    isinstance(payload, (DetailsResult, ComparisonResult))
                     or (
                         isinstance(payload, CatalogResult)
                         and bool(answer_text)

@@ -33,10 +33,6 @@ from ai_service.capabilities.pc_builder.application.service import (
     PCBuildApplicationService,
 )
 from ai_service.capabilities.web_search.presets import WebSearchPresets
-from ai_service.infrastructure.graph.react import (
-    ReactDecision,
-    build_react_graph,
-)
 from ai_service.infrastructure.search.trafilatura_reader import TrafilaturaReader
 
 
@@ -370,99 +366,6 @@ async def test_validate_answer_rejects_web_evidence_for_build_requirement() -> N
         )
 
 
-class WebResearchModel:
-    def __init__(self, fps_found: bool = True) -> None:
-        self.fps_found = fps_found
-        self.step = 0
-
-    async def decide(
-        self, message: str, transcript: list, allowed: tuple, repair: bool, context=None
-    ) -> ReactDecision:
-        self.step += 1
-        if len(transcript) == 0:
-            return ReactDecision(
-                calls=[
-                    ToolCall(
-                        call_id="s1",
-                        name="search_web",
-                        arguments={
-                            "query": "RTX 4070 Super Black Myth Wukong 1440p FPS benchmark"
-                        },
-                    )
-                ]
-            )
-        if len(transcript) == 1:
-            search_item = transcript[0].result.result.results[0]
-            return ReactDecision(
-                calls=[
-                    ToolCall(
-                        call_id="r1",
-                        name="read_web_page",
-                        arguments={"url": search_item.url},
-                    )
-                ]
-            )
-        read_res = transcript[1].result
-        if self.fps_found:
-            text = "Theo benchmark thực tế, RTX 4070 Super đạt trung bình 72 FPS ở 1440p thiết lập Very High."
-        else:
-            text = (
-                "Nguồn bài viết không cung cấp số liệu FPS cụ thể cho thiết lập 1440p."
-            )
-        return ReactDecision(
-            answer=AnswerCandidate(
-                text=text,
-                evidence_refs=read_res.evidence_refs,
-                web_excerpts=[
-                    WebExcerpt(
-                        evidence_ref=read_res.evidence_refs[0],
-                        quote=read_res.result.content[:2000],
-                    )
-                ],
-            )
-        )
-
-
-@pytest.mark.asyncio
-async def test_full_react_web_research_loop() -> None:
-    search_client = MockSearchClient()
-    reader = MockWebPageReader(
-        content="RTX 4070 Super Black Myth Wukong: 1440p Very High average 72 FPS."
-    )
-    dispatcher = ToolDispatcher(
-        Catalog(), PCBuildApplicationService(), search_client, reader
-    )
-    ctx = context()
-    budget = Budget()
-
-    model = WebResearchModel(fps_found=True)
-    graph = build_react_graph(
-        model,
-        dispatcher,
-        ctx,
-        [CompletionRequirement(kind="ANSWER")],
-        budget,
-    )
-
-    result = await graph.ainvoke(
-        {
-            "message": "RTX 4070 Super chơi Black Myth Wukong ở 1440p được bao nhiêu FPS?",
-            "ledger": [],
-        }
-    )
-
-    assert result["phase"] == "READY_TO_PUBLISH"
-    assert len(result["ledger"]) == 2
-    assert result["ledger"][0]["call"]["name"] == "search_web"
-    assert result["ledger"][1]["call"]["name"] == "read_web_page"
-    assert "72 FPS" in result["answer"]["text"]
-    assert "Nguồn tham khảo:" in result["answer"]["text"]
-    assert (
-        "https://example.com/reviews/rtx-4070-super-wukong" in result["answer"]["text"]
-    )
-    assert budget.calls == result["model_calls"] + 2
-
-
 @pytest.mark.asyncio
 async def test_long_web_article_is_bounded_and_can_continue() -> None:
     content = "Thông số phần cứng. " * 10_000 + "\n1440p Very High: 72 FPS."
@@ -503,16 +406,6 @@ async def test_long_web_article_is_bounded_and_can_continue() -> None:
     assert "72 FPS" in last.result.content
     assert last.result.next_offset is None
     assert first.evidence_refs != last.evidence_refs
-
-    graph = build_react_graph(
-        WebResearchModel(),
-        dispatcher,
-        ctx,
-        [CompletionRequirement(kind="ANSWER")],
-        Budget(),
-    )
-    result = await graph.ainvoke({"message": "Read this review"})
-    assert result["phase"] == "READY_TO_PUBLISH"
 
 
 @pytest.mark.asyncio
@@ -571,44 +464,6 @@ async def test_web_answer_rejects_model_authored_links():
             ctx,
             [CompletionRequirement(kind="ANSWER")],
         )
-
-
-@pytest.mark.asyncio
-async def test_react_web_research_handles_missing_benchmark_without_hallucinating() -> (
-    None
-):
-    search_client = MockSearchClient()
-    reader = MockWebPageReader(
-        content="RTX 4070 Super is a powerful card with 12GB VRAM. Game runs smoothly."
-    )
-    dispatcher = ToolDispatcher(
-        Catalog(), PCBuildApplicationService(), search_client, reader
-    )
-    ctx = context()
-    budget = Budget()
-
-    model = WebResearchModel(fps_found=False)
-    graph = build_react_graph(
-        model,
-        dispatcher,
-        ctx,
-        [CompletionRequirement(kind="ANSWER")],
-        budget,
-    )
-
-    result = await graph.ainvoke(
-        {
-            "message": "RTX 4070 Super chơi Black Myth Wukong ở 1440p được bao nhiêu FPS?",
-            "ledger": [],
-        }
-    )
-
-    assert result["phase"] == "READY_TO_PUBLISH"
-    # Model explicitly reports missing benchmark rather than inventing numbers
-    assert "chưa xác thực thông số/điều kiện đo" in result["answer"]["text"]
-    assert "12GB VRAM" in result["answer"]["text"]
-    assert "72 FPS" not in result["answer"]["text"]
-    assert "Nguồn tham khảo:" in result["answer"]["text"]
 
 
 @pytest.mark.asyncio

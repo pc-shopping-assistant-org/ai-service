@@ -36,7 +36,6 @@ from .contracts import (
     AnswerCandidate,
     CatalogResult,
     ComparisonResult,
-    CompatibilityCheckResult,
     DetailsResult,
     ProductEvidence,
     ResearchResult,
@@ -400,14 +399,6 @@ def _supports(
         return _catalog(need, item, refs, context, answer, allow_missing_specs)
     payload = item.result
     models = _models(need.subject)
-    if isinstance(payload, CompatibilityCheckResult):
-        return (
-            need.tool == ToolName.RESEARCH_COMPATIBILITY
-            and not official_request(need.clause)
-            and payload.overall != "UNKNOWN"
-            and bool(payload.results)
-            and models <= _models(_fold(" ".join(p.name for p in payload.products)))
-        )
     if isinstance(payload, ResearchResult) and payload.tool != need.tool:
         return False
     manufacturer = _MANUFACTURER.search(need.clause)

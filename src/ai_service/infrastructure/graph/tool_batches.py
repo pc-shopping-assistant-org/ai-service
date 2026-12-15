@@ -28,7 +28,6 @@ _TOOL_STAGES: dict[str, AgentActivityStage] = {
     ToolName.SEARCH_CATALOG.value: AgentActivityStage.SEARCHING_CATALOG,
     ToolName.GET_PRODUCT_DETAILS.value: AgentActivityStage.LOADING_DETAILS,
     ToolName.COMPARE_PRODUCTS.value: AgentActivityStage.COMPARING,
-    ToolName.CHECK_BUILD_COMPATIBILITY.value: AgentActivityStage.CHECKING_COMPATIBILITY,
     ToolName.BUILD_PC.value: AgentActivityStage.BUILDING_PC,
     ToolName.SEARCH_WEB.value: AgentActivityStage.SEARCHING_WEB,
     ToolName.READ_WEB_PAGE.value: AgentActivityStage.SEARCHING_WEB,

@@ -82,11 +82,9 @@ async def test_export_react_prompt_is_runtime_prompt_with_canonical_tool_pairs()
 
 @pytest.mark.asyncio
 async def test_export_structured_prompt_schema_matches_runtime():
-    from test_native_requirement_extractor import Budget
-    from test_native_requirement_extractor import Provider as DraftProvider
-
+    from ai_service.capabilities.assistant.source_quotes import QuotedRequirementDraft
     from ai_service.infrastructure.providers.requirement_extractor import (
-        NativeRequirementExtractor,
+        build_requirement_extraction_request,
     )
 
     loaded = load_dataset(PILOT)
@@ -95,16 +93,16 @@ async def test_export_structured_prompt_schema_matches_runtime():
     )
     snapshot = loaded.snapshots[record.snapshot_id]
     example = build_example(record, snapshot)
-    provider = DraftProvider(json.loads(example["target"]["content"]))
-    extractor = NativeRequirementExtractor(provider, Budget())
-    await extractor.extract(record.message, snapshot.context.requirements)
+    prompt, payload = build_requirement_extraction_request(
+        record.message, snapshot.context.requirements
+    )
     assert example["request"]["messages"] == [
-        {"role": "system" if role == "system" else "user", "content": content}
-        for role, content in provider.model.messages
+        {"role": "system", "content": prompt},
+        {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
     ]
     assert (
         example["request"]["response_format"]["json_schema"]["schema"]
-        == provider.model.schema.model_json_schema()
+        == QuotedRequirementDraft.model_json_schema()
     )
     assert "start" not in example["target"]["content"]
     assert "end" not in example["target"]["content"]

@@ -25,7 +25,6 @@ from .contracts import (
     CatalogFields,
     CatalogResult,
     ComparisonResult,
-    CompatibilityCheckResult,
     CompletionRequirement,
     ConsultationExplanation,
     DetailsResult,
@@ -504,7 +503,6 @@ def resolve_result_selection(
                     CatalogResult,
                     DetailsResult,
                     ComparisonResult,
-                    CompatibilityCheckResult,
                 ),
             )
         ]
@@ -601,7 +599,6 @@ def resolve_result_selection(
                 CatalogResult,
                 DetailsResult,
                 ComparisonResult,
-                CompatibilityCheckResult,
             ),
         )
         for record in selected
@@ -620,7 +617,6 @@ def resolve_result_selection(
                                 CatalogResult,
                                 DetailsResult,
                                 ComparisonResult,
-                                CompatibilityCheckResult,
                             ),
                         )
                         for ref in record.result.evidence_refs

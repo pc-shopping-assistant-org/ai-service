@@ -14,7 +14,6 @@ from ai_service.application.errors import (
     CatalogCategoryUnresolvedError,
 )
 from ai_service.application.ports.hardware import (
-    EXTRA_HARDWARE_SPEC_FIELDS,
     ComponentCategory,
     ComponentSpec,
     HardwareRuleEngine,
@@ -34,10 +33,6 @@ from ai_service.capabilities.assistant.requirements.build import (
 )
 from ai_service.capabilities.assistant.requirements.compiler import compile_requirements
 from ai_service.capabilities.assistant.requirements.search_report import search_report
-from ai_service.capabilities.pc_builder.application.build_check import (
-    SLOT_CATEGORIES,
-    check_build,
-)
 from ai_service.capabilities.pc_builder.application.service import (
     PCBuildApplicationService,
 )
@@ -57,12 +52,8 @@ from .contracts import (
     AnswerCandidate,
     BuildResult,
     CatalogResult,
-    CheckBuildCompatibilityArgs,
     CompareProductsArgs,
     ComparisonResult,
-    CompatibilityCheckResult,
-    CompatibilityPairVerdict,
-    CompatibilityPowerSummary,
     CompletionRequirement,
     DetailsResult,
     ProductCatalog,
@@ -155,35 +146,6 @@ def project_current_tools(
     ]
 
 
-_COMPONENT_SPEC_FIELDS = (
-    set(ComponentSpec.model_fields) - {"id", "name", "category", "price", "extra_specs"}
-) | EXTRA_HARDWARE_SPEC_FIELDS | {"storage_media"}
-
-
-def _component_from_evidence(
-    product: ProductEvidence, category: ComponentCategory
-) -> ComponentSpec:
-    fields = {
-        key: value
-        for key, value in product.specifications.items()
-        if key in _COMPONENT_SPEC_FIELDS
-    }
-    raw: dict[str, object] = {
-        **fields,
-        "id": product.product_id,
-        "name": product.name,
-        "category": category,
-        "price": product.price_vnd or 0,
-    }
-    try:
-        return ComponentSpec.model_validate(raw)
-    except ValidationError as error:
-        unreadable = {str(problem["loc"][0]) for problem in error.errors() if problem["loc"]}
-        return ComponentSpec.model_validate(
-            {k: v for k, v in raw.items() if k not in unreadable - {"id", "name", "category"}}
-        )
-
-
 class ToolDispatcher:
     def __init__(
         self,
@@ -200,12 +162,6 @@ class ToolDispatcher:
         self._reader = reader
         self.source_policy = source_policy or ResearchSourcePolicy()
         self._rule_engine = rule_engine
-
-    @property
-    def rule_engine(self) -> HardwareRuleEngine:
-        if self._rule_engine is None:
-            raise ValueError("Hardware rule engine adapter is not configured")
-        return self._rule_engine
 
     @property
     def search_client(self) -> WebSearchClient:
@@ -265,7 +221,6 @@ class ToolDispatcher:
                 CatalogResult
                 | DetailsResult
                 | ComparisonResult
-                | CompatibilityCheckResult
                 | BuildResult
                 | SearchWebResult
                 | ReadWebPageResult
@@ -349,49 +304,6 @@ class ToolDispatcher:
                     products.append(chosen)
                     seen_ids.add(chosen.product_id)
                 payload = ComparisonResult(products=products)
-            elif isinstance(args, CheckBuildCompatibilityArgs):
-                products = []
-                checked_parts: dict[str, ComponentSpec] = {}
-                for slot, identifier in args.slots.items():
-                    found = await self.catalog.get(identifier)
-                    if found is None:
-                        return rejected(ToolError.PRODUCT_NOT_FOUND)
-                    found = ProductEvidence.model_validate(found.model_dump())
-                    if found.product_id != identifier:
-                        raise ValueError("Canonical product identity mismatch")
-                    products.append(found)
-                    checked_parts[slot] = _component_from_evidence(
-                        found, SLOT_CATEGORIES[slot]
-                    )
-                verdict = check_build(self.rule_engine, checked_parts)
-                payload = CompatibilityCheckResult(
-                    overall=verdict.overall.value,
-                    products=products,
-                    results=[
-                        CompatibilityPairVerdict(
-                            rule=item.rule,
-                            status=item.status.value,
-                            slot_a=item.slot_a,
-                            slot_b=item.slot_b,
-                            message=item.message[:500] if item.message else None,
-                            suggestion=item.suggestion[:500] if item.suggestion else None,
-                            missing_attributes=list(item.missing_attributes)[:16],
-                        )
-                        for item in verdict.results[:16]
-                    ],
-                    power=(
-                        CompatibilityPowerSummary(
-                            estimated_tdp_watts=verdict.power.estimated_tdp_watts,
-                            recommended_psu_watts=verdict.power.recommended_psu_watts,
-                            selected_psu_watts=verdict.power.selected_psu_watts,
-                            is_sufficient=verdict.power.is_sufficient,
-                            headroom_watts=verdict.power.headroom_watts,
-                            note=verdict.power.note[:500],
-                        )
-                        if verdict.power is not None
-                        else None
-                    ),
-                )
             elif isinstance(args, SearchWebArgs):
                 raw = await self.search_client.search(
                     WebSearchQuery(query=args.query, limit=args.limit)
@@ -521,50 +433,6 @@ class ToolDispatcher:
             result=payload,
             evidence_refs=[p.evidence_ref for p in products],
         )
-
-
-_COMPATIBILITY_STATUS_LABELS: dict[str, str] = {
-    "COMPATIBLE": "Tương thích",
-    "WARNING": "Cần lưu ý",
-    "INCOMPATIBLE": "Không tương thích",
-}
-
-
-def _format_compatibility_block(payload: CompatibilityCheckResult) -> str:
-    overall_label = _COMPATIBILITY_STATUS_LABELS.get(payload.overall, payload.overall)
-    lines = [f"### Kết quả kiểm tra tương thích: {overall_label}"]
-    issues = [item for item in payload.results if item.status != "COMPATIBLE"]
-    if issues:
-        for item in issues:
-            status_label = _COMPATIBILITY_STATUS_LABELS.get(item.status, item.status)
-            pair = f"{item.slot_a} ↔ {item.slot_b}" if item.slot_b else item.slot_a
-            detail = item.message or item.rule
-            suggestion = f" *Gợi ý:* {item.suggestion}" if item.suggestion else ""
-            lines.append(f"- **{pair}** ({status_label}): {detail}{suggestion}")
-    else:
-        lines.append(
-            "- Tất cả các linh kiện đã kiểm tra đều tương thích về mặt kỹ thuật."
-        )
-    if payload.power is not None:
-        power_parts = [
-            f"TDP ước tính ~{payload.power.estimated_tdp_watts}W",
-            f"PSU khuyến nghị từ {payload.power.recommended_psu_watts}W",
-        ]
-        if payload.power.selected_psu_watts is not None:
-            psu_status = (
-                "đủ công suất" if payload.power.is_sufficient else "chưa đủ công suất"
-            )
-            headroom = (
-                f", dư {payload.power.headroom_watts}W"
-                if payload.power.headroom_watts is not None
-                else ""
-            )
-            power_parts.append(
-                f"PSU đang chọn: {payload.power.selected_psu_watts}W ({psu_status}{headroom})"
-            )
-        note = f" — {payload.power.note}" if payload.power.note else ""
-        lines.append(f"- **Nguồn điện:** {' · '.join(power_parts)}{note}")
-    return "\n".join(lines)
 
 
 def _format_product_fallback_lines(products: list[ProductEvidence]) -> str:
@@ -845,7 +713,7 @@ def validate_answer(
                     else payload.products
                     if isinstance(
                         payload,
-                        (CatalogResult, ComparisonResult, CompatibilityCheckResult),
+                        (CatalogResult, ComparisonResult),
                     )
                     else []
                 )
@@ -1019,21 +887,6 @@ def validate_answer(
                 )
                 rendered.add(key)
                 has_verified_evidence = True
-        elif isinstance(payload, CompatibilityCheckResult):
-            compat_key = f"compat:{id(payload)}"
-            selected_products = [
-                product
-                for product in payload.products
-                if product.evidence_ref in selected
-                and product.evidence_ref not in rendered
-            ]
-            if selected_products or compat_key not in rendered:
-                canonical_blocks.append(_format_compatibility_block(payload))
-                rendered.add(compat_key)
-                has_verified_evidence = True
-                for product in selected_products:
-                    rendered.add(product.evidence_ref)
-                    fallback_catalog_products.append(product)
         elif isinstance(payload, (DetailsResult, CatalogResult, ComparisonResult)):
             products = (
                 [payload.product]

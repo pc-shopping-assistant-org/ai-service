@@ -28,6 +28,10 @@ from ai_service.application.call_attempts import (
     AttemptStatus,
     ExecutionClaim,
 )
+from ai_service.capabilities.assistant.public_contracts import (
+    ClarificationItemV1,
+    PublicClarificationV1,
+)
 from ai_service.capabilities.assistant.react.action_policy import (
     RequestIntent,
     TurnRoute,
@@ -46,7 +50,8 @@ from ai_service.capabilities.assistant.requirements.contracts import (
     CanonicalRequirementState,
 )
 from ai_service.capabilities.assistant.source_quotes import (
-    QuotedRequirementDraft,
+    QuotedUnitChoice,
+    QuotedUnitSelection,
 )
 from ai_service.config.models import ModelDefinition, ResolvedModelEntry
 from ai_service.config.settings import Settings
@@ -535,8 +540,12 @@ async def test_requirement_and_task_extractors_record_usage_via_include_raw(
 
         async def ainvoke(self, _messages):
             parsed: Any
-            if self.schema is QuotedRequirementDraft:
-                parsed = QuotedRequirementDraft(items=[])
+            if self.schema is QuotedUnitChoice:
+                parsed = QuotedUnitChoice(
+                    selections=[
+                        QuotedUnitSelection(item_index=0, unit="GB", quote="GB")
+                    ]
+                )
             elif self.schema is TurnRoute:
                 parsed = TurnRoute(
                     intents=[RequestIntent.BUILD],
@@ -578,16 +587,28 @@ async def test_requirement_and_task_extractors_record_usage_via_include_raw(
     req_ext = NativeRequirementExtractor(_Provider(), attempts)
     task_ext = NativeTaskExtractor(_Provider(), attempts)
 
+    unit_options = PublicClarificationV1(
+        pending_message_id=uuid4(),
+        constraints_revision=0,
+        items=[
+            ClarificationItemV1(
+                item_index=0,
+                reason="QUANTITY_UNIT_REQUIRED",
+                quantity_amount=32,
+                unit_options=["GB", "TB"],
+            )
+        ],
+    )
     with execution_trace(execution):
-        draft = await req_ext.extract("Build PC 25 triệu", CanonicalRequirementState())
+        unit_choice = await req_ext.choose_unit("32 GB", unit_options)
         route = await task_ext.route({"user_message": "Build PC 25 triệu"})
-    assert draft.items == []
+    assert unit_choice.selections[0].unit == "GB"
     assert route.intents == [RequestIntent.BUILD]
 
     metrics = _collect_metrics(metric_reader)
     ops = {p["attributes"]["operation"] for p in metrics["ai_llm_calls"]}
     assert {
-        LLMOperation.REQUIREMENT_EXTRACT.value,
+        LLMOperation.CLARIFICATION_UNIT.value,
         LLMOperation.ACTION_ROUTE.value,
     } <= ops
     assert metrics["ai_agent_run_model_calls"][0]["sum"] == 2
