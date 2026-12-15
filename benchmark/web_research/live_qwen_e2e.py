@@ -491,8 +491,10 @@ class _ObservingDispatcher(ToolDispatcher):
         self.offered_passage_refs: list[str] = []
         self.page_contents_by_ref: dict[str, str] = {}
 
-    async def execute(self, call: ToolCall, context: ToolContext) -> ToolResult:
-        res = await super().execute(call, context)
+    async def execute(
+        self, call: ToolCall, context: ToolContext, *args: Any, **kwargs: Any
+    ) -> ToolResult:
+        res = await super().execute(call, context, *args, **kwargs)
         if res.status == "COMPLETED" and isinstance(res.result, ResearchResult):
             dumped = res.model_dump(mode="json")
             self.research_ledger_bytes += len(
