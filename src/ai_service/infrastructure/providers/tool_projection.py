@@ -14,7 +14,9 @@ from ai_service.capabilities.assistant.react.contracts import (
     ToolCall,
     ToolResult,
 )
-from ai_service.capabilities.assistant.react.web_research import web_page_passages
+from ai_service.capabilities.assistant.react.web_retrieval import (
+    select_relevant_passages,
+)
 
 
 def _clip(text: str, limit: int) -> str:
@@ -36,7 +38,7 @@ def _base_payload(
     return payload
 
 
-def _source(page: ReadWebPageResult) -> dict[str, Any]:
+def _source(page: ReadWebPageResult, *, query: str | None = None) -> dict[str, Any]:
     source: dict[str, Any] = {
         "url": page.final_url or page.url,
         "status": page.status.value,
@@ -46,16 +48,26 @@ def _source(page: ReadWebPageResult) -> dict[str, Any]:
     if page.evidence_ref:
         source["evidence_ref"] = page.evidence_ref
     if page.content:
-        source["content"] = page.content
         if page.evidence_ref:
-            passages = web_page_passages(page.content)
-            if len(passages) == 1:
-                source["passage_refs"] = [f"{page.evidence_ref}#p1"]
-            elif len(passages) > 1:
+            selected, total_passages = select_relevant_passages(page.content, query)
+            if len(selected) == 1 and total_passages == 1:
+                source["content"] = selected[0].text
+                source["passage_refs"] = [f"{page.evidence_ref}#p{selected[0].index}"]
+            elif selected:
+                # Project ONLY selected top-K passages with immutable #pN indices;
+                # never duplicate full `content` alongside `passages`.
+                source["total_passages"] = total_passages
+                source["projected_passages"] = len(selected)
                 source["passages"] = [
-                    {"ref": f"{page.evidence_ref}#p{idx}", "text": chunk}
-                    for idx, chunk in enumerate(passages, 1)
+                    {
+                        "ref": f"{page.evidence_ref}#p{passage.index}",
+                        **({"heading": passage.heading} if passage.heading else {}),
+                        "text": passage.text,
+                    }
+                    for passage in selected
                 ]
+        else:
+            source["content"] = page.content
     if page.facts:
         source["facts"] = [item.model_dump(mode="json") for item in page.facts]
     return source
@@ -70,7 +82,7 @@ def _section(section: ResearchSection) -> dict[str, Any]:
         # Query history/domains/hashes are replay data; the model only needs
         # to know which source tiers produced nothing to avoid overclaiming.
         "tiers": {step.tier.value: step.status.value for step in section.search_steps},
-        "sources": [_source(page) for page in section.pages],
+        "sources": [_source(page, query=section.query) for page in section.pages],
     }
 
 
@@ -90,14 +102,24 @@ def _research_payload(result: ToolResult, research: ResearchResult, limit: int) 
 
     if len(encoded().encode()) <= limit:
         return encoded()
-    # Share the remaining budget across page contents. Evidence refs and facts
-    # are never dropped: a model cannot cite a source it no longer sees.
+    # First trim trailing passages gracefully while keeping immutable #pN indices intact.
     sources = [s for sec in projected["sections"] for s in sec["sources"]]
-    contents = [s for s in sources if "content" in s]
     payload["projection"] = {"truncated": True}
+    while len(encoded().encode()) > limit:
+        trimmable = [s for s in sources if isinstance(s.get("passages"), list) and len(s["passages"]) > 1]
+        if not trimmable:
+            break
+        widest = max(trimmable, key=lambda s: len(s["passages"]))
+        widest["passages"].pop()
+        widest["projected_passages"] = len(widest["passages"])
+    if len(encoded().encode()) <= limit:
+        return encoded()
+    # Final fallback: clip remaining text fields proportionally, never dropping evidence_refs or facts.
+    contents = [s for s in sources if "content" in s or s.get("passages")]
     for source in sources:
         source.pop("passages", None)
         source.pop("passage_refs", None)
+        source.pop("projected_passages", None)
     for source in contents:
         source["content"] = ""
     overhead = len(encoded().encode())

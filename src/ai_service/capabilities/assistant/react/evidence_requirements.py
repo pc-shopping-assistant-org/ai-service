@@ -389,7 +389,7 @@ def argument_conflict(args: Contract, message: str, context: ToolContext) -> str
             return conflict
     elif isinstance(args, ResearchHardwareArgs):
         clauses = tuple(c for c in clauses if official_request(c)) or clauses
-        supplied = args.model
+        supplied = " ".join(args.subjects)
     elif isinstance(args, ResearchCompatibilityArgs):
         clauses = tuple(c for c in clauses if _FIT.search(c)) or clauses
         supplied = args.part_a + " " + args.part_b

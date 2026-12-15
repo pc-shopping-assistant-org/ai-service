@@ -38,6 +38,7 @@ from ai_service.capabilities.pc_builder.application.service import (
     PCBuildApplicationService,
 )
 from ai_service.capabilities.web_search.research_contracts import (
+    MAX_RESEARCH_CALLS_PER_TURN,
     ResearchCompatibilityArgs,
     ResearchDriverArgs,
     ResearchHardwareArgs,
@@ -213,6 +214,48 @@ class ToolDispatcher:
             ToolName.READ_WEB_PAGE,
         }:
             return rejected(ToolError.PREREQUISITE_MISSING)
+        research_tools = {
+            ToolName.RESEARCH_HARDWARE,
+            ToolName.RESEARCH_COMPATIBILITY,
+            ToolName.RESEARCH_WORKLOAD,
+            ToolName.RESEARCH_PC_BUILD,
+            ToolName.RESEARCH_DRIVER,
+        }
+        if name in research_tools and records:
+            prior_research = [
+                row
+                for row in records
+                if row.origin_run_id == context.run_id
+                and row.call.name in {t.value for t in research_tools}
+                and row.result is not None
+                and row.result.status == "COMPLETED"
+                and row.result.constraints_revision == context.requirements.revision
+            ]
+            if len(prior_research) >= MAX_RESEARCH_CALLS_PER_TURN:
+                return rejected(ToolError.PREREQUISITE_MISSING)
+            if name == ToolName.RESEARCH_HARDWARE:
+                try:
+                    cur_args = ResearchHardwareArgs.model_validate(call.arguments)
+                    cur_sig = (
+                        tuple(s.casefold().strip() for s in cur_args.subjects),
+                        (cur_args.query or cur_args.question or "").casefold().strip(),
+                        cur_args.focus.value,
+                        cur_args.source_preference,
+                    )
+                    for row in prior_research:
+                        if row.call.name != ToolName.RESEARCH_HARDWARE.value:
+                            continue
+                        prev_args = ResearchHardwareArgs.model_validate(row.call.arguments)
+                        prev_sig = (
+                            tuple(s.casefold().strip() for s in prev_args.subjects),
+                            (prev_args.query or prev_args.question or "").casefold().strip(),
+                            prev_args.focus.value,
+                            prev_args.source_preference,
+                        )
+                        if cur_sig == prev_sig:
+                            return rejected(ToolError.SEMANTIC_MISMATCH)
+                except ValidationError:
+                    pass
         try:
             args = TOOL_SCHEMAS[name].model_validate(call.arguments)
         except ValidationError:

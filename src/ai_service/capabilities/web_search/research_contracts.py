@@ -1,7 +1,7 @@
 """Strict research requests. Names and conditions are search subjects, not facts."""
 
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import Field, StrictInt, model_validator
@@ -10,13 +10,17 @@ from ai_service.application.ports.hardware import ComponentCategory
 from ai_service.capabilities.assistant.stateful_contracts import Contract, Text
 
 DEFAULT_RESEARCH_SOURCES = 1
-MAX_RESEARCH_SOURCES = 2
-RESEARCH_PAGE_CHARS = 2000
+MAX_RESEARCH_SOURCES = 3
+RESEARCH_PAGE_CHARS = 16_000
 MAX_BUILD_RESEARCH_PARTS = len(ComponentCategory)
 MAX_WORKLOAD_HARDWARE = 3
 MAX_RESEARCH_SUBJECTS = MAX_WORKLOAD_HARDWARE + 1
-MAX_RESEARCH_SEARCH_RESULTS = 5
+MAX_RESEARCH_SEARCH_RESULTS = 10
 MAX_RESEARCH_SOURCE_TIERS = 3
+MAX_CONCURRENT_WEB_READS = 4
+MAX_PER_HOST_WEB_READS = 2
+MAX_PAGES_PER_RESEARCH_CALL = 8
+MAX_RESEARCH_CALLS_PER_TURN = 4
 
 type ResearchSubject = Annotated[Text, Field(max_length=300)]
 type ResearchQuestion = Annotated[Text, Field(max_length=500)]
@@ -71,35 +75,69 @@ class HardwareResearchFocus(StrEnum):
 
 
 class ResearchHardwareArgs(Contract):
-    """Search and read external manufacturer spec sheets and independent hardware reviews/benchmarks (thermals, noise, power draw, real-world performance) of an exact model. Use catalog tools instead for store price, stock, or side-by-side store product comparison."""
+    """Search and read external manufacturer spec sheets and independent product reviews/benchmarks for one or more exact model names (GPU, CPU, PSU, headset, keyboard, mouse, monitor, etc.). Supports single-product reviews and direct multi-product comparisons. Use catalog tools instead for store price, stock, or store-catalog comparison."""
 
-    model: ResearchSubject
+    subjects: list[ResearchSubject] = Field(
+        default_factory=list,
+        max_length=MAX_RESEARCH_SUBJECTS,
+        description=(
+            "One or more exact product/model names to research or compare "
+            '(e.g. ["HyperX Cloud III Wired"] or ["RTX 5070", "RTX 4070 Super"]).'
+        ),
+    )
+    model: ResearchSubject | None = Field(
+        default=None,
+        description="Single product/model name (alias for a 1-item subjects list).",
+    )
+    query: ResearchQuestion | None = Field(
+        default=None,
+        description=(
+            "Targeted search query or evaluation aspects chosen by the model "
+            '(e.g. "overall review sound quality comfort microphone" or '
+            '"1440p gaming performance comparison").'
+        ),
+    )
     focus: HardwareResearchFocus = Field(
         default=HardwareResearchFocus.GENERAL,
         description=(
-            "Hardware evaluation aspect: THERMAL_NOISE (thermals, fan noise, power draw), "
-            "PERFORMANCE (gaming frame rates), PRODUCTIVITY (content creation, rendering, video editing), "
-            "MOTHERBOARD (VRM power delivery and board features), MEMORY (timings, bandwidth, XMP/EXPO stability), "
-            "STORAGE (drive throughput, sustained writes, endurance), CASE_AIRFLOW (chassis ventilation and cooling), "
-            "PSU_TIER (tier list ranking), PSU_QUALITY (electrical testing, ripple, component quality), "
-            "KNOWN_ISSUES (hardware defects and stability advisories), "
-            "OFFICIAL_SPECS (manufacturer physical dimensions and interfaces), "
-            "GENERAL (overall strengths and weaknesses)."
+            "Optional legacy focus hint (GENERAL, PERFORMANCE, PRODUCTIVITY, THERMAL_NOISE, "
+            "MOTHERBOARD, MEMORY, STORAGE, CASE_AIRFLOW, PSU_TIER, PSU_QUALITY, KNOWN_ISSUES, OFFICIAL_SPECS). "
+            "Prefer setting `query` directly for specific aspects or peripherals."
         ),
     )
     question: ResearchQuestion | None = Field(
         default=None,
-        description=(
-            "Optional concise technical keyword phrase for a specific metric or named advisory. "
-            "Omit for broad evaluations of the chosen focus."
-        ),
+        description="Optional alias for `query`.",
+    )
+    source_preference: Literal["AUTO", "OFFICIAL", "REVIEWS"] = Field(
+        default="AUTO",
+        description="AUTO (official + independent reviews), OFFICIAL (manufacturer specs), or REVIEWS (independent reviews/tests).",
     )
     max_sources: StrictInt = Field(
         default=DEFAULT_RESEARCH_SOURCES,
         ge=1,
         le=MAX_RESEARCH_SOURCES,
-        description="Maximum pages per source tier (official, independent review).",
+        description="Maximum relevant pages per source tier.",
     )
+
+    @model_validator(mode="after")
+    def normalize_subjects_and_query(self) -> "ResearchHardwareArgs":
+        cleaned = [s.strip() for s in self.subjects if s and s.strip()]
+        if self.model and self.model.strip():
+            m = self.model.strip()
+            if m not in cleaned:
+                cleaned.insert(0, m)
+        if not cleaned:
+            raise ValueError("Research requires at least one product in `subjects` or `model`")
+        if len(cleaned) > MAX_RESEARCH_SUBJECTS:
+            raise ValueError(f"At most {MAX_RESEARCH_SUBJECTS} products may be researched together")
+        self.subjects = cleaned
+        self.model = cleaned[0]
+        if self.query is None and self.question is not None:
+            self.query = self.question
+        elif self.question is None and self.query is not None:
+            self.question = self.query
+        return self
 
 
 class ResearchCompatibilityArgs(Contract):

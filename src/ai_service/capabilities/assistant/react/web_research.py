@@ -1,9 +1,11 @@
 """Bounded search/read workflows. Readability is not benchmark verification."""
 
+import asyncio
 import logging
-import re
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
+from ai_service.application.call_attempts import AttemptRejected
 from ai_service.application.ports.hardware import ComponentCategory
 from ai_service.application.ports.web_search import (
     WebPageReader,
@@ -19,6 +21,9 @@ from ai_service.capabilities.web_search.presets import (
     WebSearchPresets,
 )
 from ai_service.capabilities.web_search.research_contracts import (
+    MAX_CONCURRENT_WEB_READS,
+    MAX_PAGES_PER_RESEARCH_CALL,
+    MAX_PER_HOST_WEB_READS,
     MAX_RESEARCH_SEARCH_RESULTS,
     RESEARCH_PAGE_CHARS,
     BenchmarkCondition,
@@ -52,6 +57,11 @@ from .contracts import (
     ToolError,
     ToolName,
     WebFactEvidence,
+)
+from .web_retrieval import (
+    page_has_query_relevance,
+    rank_search_candidates,
+    segment_web_passages,
 )
 
 logger = logging.getLogger(__name__)
@@ -136,46 +146,14 @@ class ResearchRequest:
     brand: str | None = None
     official_subjects: list[str] | None = None
     review_focus: HardwareResearchFocus | None = None
-
-
-MAX_PASSAGES_PER_PAGE = 12
-_PASSAGE_TARGET_CHARS = 450
-_PASSAGE_MAX_CHARS = 1800
-_PASSAGE_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
+    source_preference: str = "AUTO"
 
 
 def web_page_passages(content: str | None) -> list[str]:
-    """Deterministically segment readable page content into verbatim substrings
-    addressable by '#p1', '#p2', ... without mutating canonical Ledger text."""
-    if not content or not content.strip():
-        return []
-    blocks = [part.strip() for part in re.split(r"\n+", content) if part.strip()]
-    passages: list[str] = []
-    for block in blocks:
-        if len(block) <= _PASSAGE_TARGET_CHARS:
-            passages.append(block)
-            continue
-        sentences = [s.strip() for s in _PASSAGE_SENTENCE_SPLIT.split(block) if s.strip()]
-        buf = ""
-        for sent in sentences:
-            if len(sent) > _PASSAGE_MAX_CHARS:
-                if buf:
-                    passages.append(buf)
-                    buf = ""
-                passages.append(sent[:_PASSAGE_MAX_CHARS].rstrip())
-                continue
-            candidate = f"{buf} {sent}".strip() if buf else sent
-            if len(candidate) <= _PASSAGE_TARGET_CHARS:
-                buf = candidate
-            else:
-                if buf:
-                    passages.append(buf)
-                buf = sent
-        if buf:
-            passages.append(buf)
-    filtered = [p for p in passages if len(p) >= 8]
-    result = (filtered or [content.strip()[:_PASSAGE_MAX_CHARS]])[:MAX_PASSAGES_PER_PAGE]
-    return result
+    """Deterministically segment canonical page content into verbatim substrings
+    addressable by immutable '#p1', '#p2', ... (keeping headings, benchmark conditions,
+    and Markdown tables intact)."""
+    return [passage.text for passage in segment_web_passages(content)]
 
 
 async def read_page_evidence(
@@ -223,16 +201,37 @@ async def read_page_evidence(
 def hardware_request(
     args: ResearchHardwareArgs, brand: str | None = None
 ) -> ResearchRequest:
-    category = HARDWARE_SEARCH_FOCUS[args.focus][0]
-    query = WebSearchPresets.research_hardware(args.model, args.focus, args.question)
+    subjects = list(args.subjects)
+    effective_focus = (
+        HardwareResearchFocus.OFFICIAL_SPECS
+        if args.source_preference == "OFFICIAL"
+        else args.focus
+    )
+    category = HARDWARE_SEARCH_FOCUS[effective_focus][0]
+    subject_phrase = " vs ".join(subjects)
+    user_query = args.query or args.question
+    if user_query:
+        # Avoid duplicating subject names when the model already included them in query.
+        folded_q = normalized(user_query)
+        missing_subjects = [
+            s for s in subjects if normalized(s) and normalized(s) not in folded_q
+        ]
+        query = (
+            f"{' vs '.join(missing_subjects)} {user_query}".strip()
+            if missing_subjects
+            else user_query.strip()
+        )
+    else:
+        query = WebSearchPresets.research_hardware(subject_phrase, effective_focus, None)
     return ResearchRequest(
-        [args.model],
-        args.focus.value,
+        subjects,
+        effective_focus.value,
         WebSearchQuery(
             query=query, category=category, limit=MAX_RESEARCH_SEARCH_RESULTS
         ),
         args.max_sources,
         brand=brand,
+        source_preference=args.source_preference,
     )
 
 
@@ -359,7 +358,7 @@ def source_plan(
         else OfficialSourceStatus.UNKNOWN
     )
     stages = []
-    if official_domains:
+    if official_domains and request.source_preference != "REVIEWS":
         official_query = (
             " ".join(filter(None, [request.brand, *subjects]))
             + " official product specifications support"
@@ -386,6 +385,10 @@ def source_plan(
                 ),
             )
         )
+    if request.source_preference == "OFFICIAL":
+        if policy.allow_general_fallback and not official_domains:
+            stages.append((SourceTier.GENERAL_WEB, request.query))
+        return status, stages
     if is_driver:
         if policy.allow_general_fallback:
             stages.append((SourceTier.GENERAL_WEB, request.query))
@@ -435,8 +438,44 @@ async def research_sources(
 ) -> ResearchResult:
     policy = policy or ResearchSourcePolicy()
     sections = []
-    # Reuse one fetched page when several component queries return the same URL.
+    # Reuse one fetched page (and deduplicate in-flight tasks) across requests in this call.
     pages: dict[str, ReadWebPageResult] = {}
+    in_flight: dict[str, asyncio.Task[ReadWebPageResult]] = {}
+    global_sem = asyncio.Semaphore(MAX_CONCURRENT_WEB_READS)
+    host_sems: dict[str, asyncio.Semaphore] = {}
+    pages_fetched_count = 0
+
+    async def _read_bounded(url: str) -> ReadWebPageResult:
+        nonlocal pages_fetched_count
+        if url in pages:
+            return pages[url]
+        existing = in_flight.get(url)
+        if existing is not None:
+            return await existing
+        host = (urlsplit(url).hostname or "").casefold()
+        host_sem = host_sems.setdefault(host, asyncio.Semaphore(MAX_PER_HOST_WEB_READS))
+
+        async def _do_read() -> ReadWebPageResult:
+            nonlocal pages_fetched_count
+            async with global_sem, host_sem:
+                if url in pages:
+                    return pages[url]
+                pages_fetched_count += 1
+                res = await read_page_evidence(
+                    reader,
+                    ReadWebPageArgs(url=url, max_chars=RESEARCH_PAGE_CHARS),
+                )
+                pages[url] = res
+                return res
+
+        task = asyncio.create_task(_do_read())
+        in_flight[url] = task
+        try:
+            return await task
+        finally:
+            if in_flight.get(url) is task:
+                in_flight.pop(url, None)
+
     for request in research_requests(args, parts or {}, brands or {}):
         official_status, stages = source_plan(request, policy)
         results = []
@@ -458,13 +497,14 @@ async def research_sources(
                     or within_domains(item.url, query.target_domains)
                 )
             ]
-            # Prefer model tokens in titles; relevance still needs evidence/condition checks.
-            tokens = set(normalized(" ".join(request.subjects)).split())
-            candidates.sort(
-                key=lambda item: len(
-                    tokens.intersection(normalized(item.title).split())
-                ),
-                reverse=True,
+            # Rank candidates by BM25(query, title+snippet) * exact variant alignment * tier weight,
+            # deduplicating near-identical reposts while preserving the top-ranked source.
+            candidates = rank_search_candidates(
+                request.subjects,
+                query.query,
+                candidates,
+                tier=tier.value,
+                deduplicate=True,
             )
             stage_results = []
             stage_pages = []
@@ -480,29 +520,61 @@ async def research_sources(
                     seen_urls.add(item.url)
                 if len(stage_results) == MAX_RESEARCH_SEARCH_RESULTS:
                     break
-            if found.note != ToolError.WEB_SEARCH_UNAVAILABLE:
-                readable_pages = []
-                unreadable_pages = []
-                for source in stage_results:
-                    if source.url not in pages:
-                        pages[source.url] = await read_page_evidence(
-                            reader,
-                            ReadWebPageArgs(
-                                url=source.url, max_chars=RESEARCH_PAGE_CHARS
-                            ),
-                        )
-                    page = pages[source.url]
-                    if tier != SourceTier.GENERAL_WEB and not within_domains(
-                        page.final_url, query.target_domains
-                    ):
-                        # A redirect outside the tier is not that tier's evidence.
-                        continue
-                    if page.status == WebPageReadStatus.READABLE:
-                        readable_pages.append(page)
-                        if len(readable_pages) >= request.max_sources:
-                            break
-                    else:
-                        unreadable_pages.append(page)
+            if found.note != ToolError.WEB_SEARCH_UNAVAILABLE and stage_results:
+                relevant_pages: list[ReadWebPageResult] = []
+                fallback_readable: list[ReadWebPageResult] = []
+                unreadable_pages: list[ReadWebPageResult] = []
+                cursor = 0
+                while cursor < len(stage_results) and len(relevant_pages) < request.max_sources:
+                    remaining_budget = MAX_PAGES_PER_RESEARCH_CALL - pages_fetched_count
+                    if remaining_budget <= 0:
+                        break
+                    needed = request.max_sources - len(relevant_pages)
+                    batch_size = min(
+                        max(needed, 1),
+                        MAX_CONCURRENT_WEB_READS,
+                        remaining_budget,
+                        len(stage_results) - cursor,
+                    )
+                    batch = stage_results[cursor : cursor + batch_size]
+                    cursor += batch_size
+                    tasks = [
+                        asyncio.create_task(_read_bounded(source.url))
+                        for source in batch
+                    ]
+                    try:
+                        fetched_batch = await asyncio.gather(*tasks, return_exceptions=True)
+                    except asyncio.CancelledError:
+                        for t in tasks:
+                            t.cancel()
+                        raise
+                    budget_hit = False
+                    for outcome in fetched_batch:
+                        if isinstance(outcome, asyncio.CancelledError):
+                            raise outcome
+                        if isinstance(outcome, AttemptRejected):
+                            budget_hit = True
+                            continue
+                        if isinstance(outcome, BaseException):
+                            continue
+                        page = outcome
+                        if tier != SourceTier.GENERAL_WEB and not within_domains(
+                            page.final_url, query.target_domains
+                        ):
+                            # A redirect outside the tier is not that tier's evidence.
+                            continue
+                        if page.status == WebPageReadStatus.READABLE:
+                            if page_has_query_relevance(
+                                page.content, query.query, request.subjects
+                            ):
+                                relevant_pages.append(page)
+                            else:
+                                fallback_readable.append(page)
+                        else:
+                            unreadable_pages.append(page)
+                    if budget_hit:
+                        break
+                readable_pages = (relevant_pages + fallback_readable)[: request.max_sources]
                 stage_pages = (
                     readable_pages
                     if readable_pages
