@@ -55,6 +55,9 @@ from ai_service.capabilities.assistant.react.control_actions import (
     normalize_control,
     submission_decision,
 )
+from ai_service.capabilities.assistant.react.evidence_requirements import (
+    requests_catalog_specs,
+)
 from ai_service.capabilities.assistant.react.model_contracts import (
     RequirementInput,
     RequirementProposalInput,
@@ -364,6 +367,8 @@ def _resolve_catalog_selection(
     result: dict[str, Any],
     choices: tuple[CatalogChoice, ...],
     menu: dict[str, tuple[int, str]],
+    *,
+    require_specs: bool = True,
 ) -> list[CatalogBinding]:
     indices = _handles(result.pop("evidence", None), len(choices), required=True)
     selected = [choices[i - 1] for i in indices]
@@ -377,8 +382,16 @@ def _resolve_catalog_selection(
             raise ValueError("Missing-spec marker outside selected products")
     spec_handles = _spec_handles(result.pop("specs", []), menu)
     has_selected_product = any(c.ref and c.keys for c in selected)
-    if has_selected_product and not spec_handles and not missing_for:
-        raise ValueError("Select at least one field handle or report missing_specs_for")
+    if require_specs and has_selected_product and not spec_handles and not missing_for:
+        sample = [
+            handle
+            for handle, (product, _) in menu.items()
+            if product in indices
+        ][:6]
+        sample_hint = f" (e.g. {', '.join(sample)})" if sample else ""
+        raise ValueError(
+            f"Select at least one field handle in specs{sample_hint} or report missing_specs_for"
+        )
     if len(spec_handles) + len(missing_for) > MAX_CATALOG_FIELDS:
         raise ValueError("Too many selected fields")
     bindings: list[CatalogBinding] = []
@@ -487,6 +500,9 @@ def _build_react_request_internal(
                 "Catalog evidence menu: " + json.dumps(menu, ensure_ascii=False)
             )
             if field_menu and has_products:
+                spec_required = requests_catalog_specs(
+                    (context.task_message if context else None) or message, context
+                )
                 product_indices = [i for i, c in enumerate(choices, 1) if c.ref is not None]
                 item["properties"]["specs"] = {
                     "type": "array",
@@ -499,11 +515,12 @@ def _build_react_request_internal(
                     "items": {"type": "integer", "enum": product_indices},
                     "description": "Product numbers from evidence missing a requested catalog spec. Leave [] if all requested specs are present.",
                 }
-                if all_products:
+                if all_products and spec_required:
                     item["required"] = ["explanation", "evidence", "specs"]
                 instruction += (
                     " In specs, select ONLY the specific requested 'N:key' handles for products in evidence"
-                    " (do not select unrelated keys). If a requested spec is absent from catalog for product N,"
+                    " (leave [] if no specific technical spec keys were requested; do not select unrelated keys)."
+                    " If a requested spec is absent from catalog for product N,"
                     " include N in missing_specs_for (otherwise omit or []). Available handles: "
                     + json.dumps(list(field_menu), ensure_ascii=False, separators=(",", ":"))
                 )
@@ -868,14 +885,44 @@ def parse_flexible_response(
             and kind not in repair.allowed_next_actions
             and decision.action.kind not in repair.allowed_next_actions
         ):
-            if rejection_out is not None:
-                allowed_names = ", ".join(
-                    a.value if hasattr(a, "value") else str(a)
-                    for a in repair.allowed_next_actions
-                )
+            elig_controls = allowed_controls(records, context, repair, message)
+            offered_actions: list[str] = []
+            if (
+                ActionKind.FINAL_ANSWER in repair.allowed_next_actions
+                and ControlName.SUBMIT_RESULT in elig_controls
+            ):
+                offered_actions.append(ControlName.SUBMIT_RESULT.value)
+            if (
+                ActionKind.PROPOSE_REQUIREMENTS in repair.allowed_next_actions
+                and ControlName.PROPOSE_REQUIREMENTS in elig_controls
+            ):
+                offered_actions.append(ControlName.PROPOSE_REQUIREMENTS.value)
+            if (
+                ActionKind.ASK_CLARIFICATION in repair.allowed_next_actions
+                and ControlName.ASK_CLARIFICATION in elig_controls
+            ):
+                offered_actions.append(ControlName.ASK_CLARIFICATION.value)
+            if {ActionKind.CALL_TOOL, ActionKind.CALL_TOOLS}.intersection(
+                repair.allowed_next_actions
+            ):
+                offered_actions.extend(name.value for name in allowed)
+            offered_text = ", ".join(dict.fromkeys(offered_actions)) or ", ".join(
+                a.value if hasattr(a, "value") else str(a)
+                for a in repair.allowed_next_actions
+            )
+            if isinstance(decision.action, RespondAction):
+                if rejection_code_out is not None:
+                    rejection_code_out.append("PLAIN_TEXT_NOT_ALLOWED")
+                if rejection_out is not None:
+                    rejection_out.append(
+                        f"Plain text reply is not allowed here; call one of the available tools/controls: {offered_text}."[
+                            :240
+                        ]
+                    )
+            elif rejection_out is not None:
                 action_name = str(decision.action.kind)
                 rejection_out.append(
-                    f"Action {action_name} is not allowed; expected one of: {allowed_names}"[
+                    f"Action {action_name} is not allowed; call one of: {offered_text}."[
                         :240
                     ]
                 )
@@ -1072,7 +1119,15 @@ class NativeFlexibleModel:
                         transcript, context, context.task_message or message
                     ):
                         raise ValueError("Catalog evidence scope changed")
-                    bindings = _resolve_catalog_selection(results[0], choices, field_menu)
+                    bindings = _resolve_catalog_selection(
+                        results[0],
+                        choices,
+                        field_menu,
+                        require_specs=requests_catalog_specs(
+                            (context.task_message if context else None) or message,
+                            context,
+                        ),
+                    )
                 submission = submission_decision(raw, transcript, context)
                 if bindings:
                     if isinstance(submission.action, FinalAnswerAction):
@@ -1084,8 +1139,17 @@ class NativeFlexibleModel:
                     else:
                         raise ValueError("Catalog fields require a final answer or response")
                 return submission.model_copy(update={"structured_submission": True})
-            except ValueError:
-                self.last_rejection_reason = "Expected one valid submit_result with selected evidence."
+            except ValueError as error:
+                detail = str(error).strip()
+                self.last_rejection_reason = (
+                    detail[:240]
+                    if detail
+                    else "Expected one valid submit_result with selected evidence."
+                )
+                logger.warning(
+                    "model.constrained_submission_rejected reason=%s",
+                    self.last_rejection_reason,
+                )
                 return None
         rejections: list[str] = []
         rejection_codes: list[str] = []

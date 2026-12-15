@@ -24,6 +24,7 @@ from .contracts import (
     SearchWebResult,
     ToolContext,
     ToolError,
+    ToolName,
     ToolResult,
     ValidatedAnswer,
     result_web_pages,
@@ -510,11 +511,21 @@ def validate_final_answer(
     result = _validate_outcome(action, ledger, context, required, service)
     candidates = [part.answer for part in action.task_answers
                   if part.outcome in {"ANSWERED", "BUILT"}] if action.task_answers else [action.answer]
+    unresolved_tools: set[ToolName] = set()
+    if action.task_answers:
+        by_id = {item.tool_call_id: item for item in ledger}
+        for part in action.task_answers:
+            if part.outcome in {"INSUFFICIENT_EVIDENCE", "DEPENDENCY_UNAVAILABLE"}:
+                for call_id in part.supporting_tool_call_ids:
+                    item = by_id.get(call_id)
+                    if item is not None:
+                        unresolved_tools.add(ToolName(item.tool))
     if candidates and (result.status == "COMPLETED" or action.task_answers
                        or result.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING"):
         require_evidence(
             context.task_message or "", context, ledger, candidates,
             allow_missing_specs=result.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING",
+            unresolved_tools=unresolved_tools or None,
         )
     return result
 

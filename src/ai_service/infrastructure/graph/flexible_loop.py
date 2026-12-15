@@ -10,6 +10,7 @@ from pydantic import JsonValue, ValidationError
 
 from ai_service.application.activity import ActivitySink
 from ai_service.application.call_attempts import AttemptBoundary, AttemptKind
+from ai_service.application.ports.web_search import WebPageReadStatus
 from ai_service.capabilities.assistant.provenance import canonical_hash
 from ai_service.capabilities.assistant.public_contracts import AgentActivityStage
 from ai_service.capabilities.assistant.react.action_policy import (
@@ -58,6 +59,7 @@ from ai_service.capabilities.assistant.react.contracts import (
     ToolName,
     ToolRecord,
     ToolResult,
+    result_web_pages,
 )
 from ai_service.capabilities.assistant.react.control_actions import (
     ControlName,
@@ -66,6 +68,7 @@ from ai_service.capabilities.assistant.react.control_actions import (
 from ai_service.capabilities.assistant.react.dialogue import validate_response
 from ai_service.capabilities.assistant.react.evidence_requirements import (
     evidence_needs,
+    ledger_supports_evidence_needs,
     non_claim,
 )
 from ai_service.capabilities.assistant.react.outcomes import (
@@ -700,10 +703,24 @@ def build_loop_nodes(
                 if state.get("repair_feedback")
                 else None
             )
+            missing_items: list[str] = (
+                [reason] if isinstance(reason, str) and reason else []
+            )
+            if rejection_code == "PLAIN_TEXT_NOT_ALLOWED":
+                if prev_feedback and prev_feedback.code in {
+                    "MISSING_EVIDENCE",
+                    "TASK_INCOMPLETE",
+                }:
+                    rejection_code = prev_feedback.code
+                    for prior_item in prev_feedback.missing_fields:
+                        if prior_item not in missing_items:
+                            missing_items.append(prior_item)
+                else:
+                    rejection_code = "INVALID_ACTION"
             return repair_or_fallback(
                 state,
                 rejection_code,
-                [reason] if isinstance(reason, str) and reason else None,
+                missing_items[:6] or None,
                 next_actions=prev_feedback.allowed_next_actions
                 if prev_feedback
                 and prev_feedback.allowed_next_actions != list(ActionKind)
@@ -904,12 +921,16 @@ def build_loop_nodes(
                 else action.answer.evidence_refs
                 + [ref for task in action.task_answers for ref in task.answer.evidence_refs]
             )
-            negative_calls = (
-                tuple(action.supporting_tool_call_ids)
-                if isinstance(action, FinalAnswerAction)
-                and action.outcome in {"INSUFFICIENT_EVIDENCE", "DEPENDENCY_UNAVAILABLE"}
-                else ()
-            )
+            if isinstance(action, FinalAnswerAction):
+                neg_list: list[str] = []
+                if action.outcome in {"INSUFFICIENT_EVIDENCE", "DEPENDENCY_UNAVAILABLE"}:
+                    neg_list.extend(action.supporting_tool_call_ids)
+                for part in action.task_answers:
+                    if part.outcome in {"INSUFFICIENT_EVIDENCE", "DEPENDENCY_UNAVAILABLE"}:
+                        neg_list.extend(part.supporting_tool_call_ids)
+                negative_calls = tuple(dict.fromkeys(neg_list))
+            else:
+                negative_calls = ()
             hint = catalog_feedback(state["message"], transcript, refs, negative_calls)
             if hint:
                 if (
@@ -987,7 +1008,47 @@ def build_loop_nodes(
                     user_message=runtime.publication.request_message if runtime.publication else state["message"],
                 )
             except AnswerValidationError as exc:
-                return repair_or_fallback(state, exc.repair_code, exc.missing_fields)
+                transcript = project_current_tools(entries, ctx)
+                user_msg = (
+                    runtime.publication.request_message
+                    if runtime.publication
+                    else state["message"]
+                )
+                completed_results = [
+                    entry.result
+                    for entry in transcript
+                    if entry.result and entry.result.status == "COMPLETED"
+                ]
+                can_finalize = (
+                    len(ctx.completion_requirements) <= 1
+                    and ledger_supports_evidence_needs(user_msg, ctx, completed_results)
+                )
+                missing_hints = list(exc.missing_fields or [])
+                if can_finalize:
+                    passage_refs = [
+                        f"{page.evidence_ref}#p1"
+                        for item in completed_results
+                        for page in result_web_pages(item.result)
+                        if page.status == WebPageReadStatus.READABLE
+                        and page.evidence_ref
+                        and page.content
+                    ]
+                    if passage_refs:
+                        missing_hints.append(
+                            f"submit_result.refs: pass {passage_refs[0]} in refs"
+                        )
+                return repair_or_fallback(
+                    state,
+                    exc.repair_code,
+                    missing_hints or None,
+                    next_actions=[ActionKind.FINAL_ANSWER]
+                    if can_finalize
+                    else [
+                        ActionKind.CALL_TOOL,
+                        ActionKind.CALL_TOOLS,
+                        ActionKind.FINAL_ANSWER,
+                    ],
+                )
             except ValueError:
                 transcript = project_current_tools(entries, ctx)
                 if any(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
 import pytest
@@ -1106,3 +1107,469 @@ async def test_multitask_field_selection_exposes_spec_keys_and_validates_scoped_
     assert acc.flexible.answer.outcome == "MULTI_TASK"
     assert "refresh hz: 180" in acc.flexible.answer.text
     assert monitor_ref in acc.flexible.answer.evidence_refs
+
+
+@pytest.mark.asyncio
+async def test_constrained_submission_allows_empty_specs_for_listing_and_propagates_value_error() -> None:
+    """Constrained submission allows specs=[] when the task does not ask for specific technical
+    specs (while still grounding explanation), rejects specs=[] when technical specs ARE requested,
+    and propagates the exact ValueError reason instead of swallowing it."""
+    from ai_service.capabilities.assistant.react.outcomes import (
+        AnswerValidationError,
+        validate_final_answer,
+    )
+
+    store = _DualProductCatalog()
+    service = PCBuildApplicationService()
+    ctx = context()
+    call = ToolCall(call_id="c1", name="search_catalog", arguments={"query": "NVIDIA"})
+    res = await ToolDispatcher(store, service).execute(call, ctx)
+    row = ToolRecord(call=call, result=res, origin_run_id=ctx.run_id)
+
+    # 1. Listing query (no specific spec requested) -> specs=[] is ALLOWED and grounded!
+    listing_msg = "Liệt kê vài card đồ họa NVIDIA dưới 10 triệu đang có hàng ở shop"
+    listing_ctx = ctx.model_copy(
+        update={
+            "task_message": listing_msg,
+            "completion_requirements": [CompletionRequirement(kind="ANSWER")],
+        }
+    )
+    provider = _ScriptedProvider(
+        [
+            AIMessage(
+                content=json.dumps(
+                    {
+                        "results": [
+                            {
+                                "explanation": "Shop hiện có VGA MSI GeForce RTX 4060 Ventus 2X 8GB giá 8,000,000 VND.",
+                                "specs": [],
+                                "evidence": [1],
+                            }
+                        ]
+                    }
+                )
+            )
+        ]
+    )
+    provider.submission_mode = "constrained"
+    model = NativeFlexibleModel(provider)
+    decision = await model.decide(
+        listing_msg,
+        [row],
+        (),
+        RepairFeedback(
+            code="TASK_INCOMPLETE", allowed_next_actions=[ActionKind.FINAL_ANSWER]
+        ),
+        listing_ctx,
+    )
+    assert decision is not None
+    validated = validate_final_answer(
+        decision.action, [res], listing_ctx, listing_ctx.completion_requirements, service
+    )
+    assert validated.status == "COMPLETED"
+    assert store.gpu_a.evidence_ref in validated.evidence_refs
+
+    # Grounding still rejects fabricated spec claims in explanation even when specs=[]!
+    bad_provider = _ScriptedProvider(
+        [
+            AIMessage(
+                content=json.dumps(
+                    {
+                        "results": [
+                            {
+                                "explanation": "VGA MSI GeForce RTX 4060 Ventus 2X 8GB có TDP 250W và 16GB VRAM.",
+                                "specs": [],
+                                "evidence": [1],
+                            }
+                        ]
+                    }
+                )
+            )
+        ]
+    )
+    bad_provider.submission_mode = "constrained"
+    bad_dec = await NativeFlexibleModel(bad_provider).decide(
+        listing_msg,
+        [row],
+        (),
+        RepairFeedback(
+            code="TASK_INCOMPLETE", allowed_next_actions=[ActionKind.FINAL_ANSWER]
+        ),
+        listing_ctx,
+    )
+    assert bad_dec is not None
+    with pytest.raises(AnswerValidationError):
+        validate_final_answer(
+            bad_dec.action, [res], listing_ctx, listing_ctx.completion_requirements, service
+        )
+
+    # 2. Spec/comparison query -> specs=[] is REJECTED with exact ValueError propagated!
+    spec_msg = "So sánh giá, VRAM và TDP của 2 card đồ họa NVIDIA"
+    spec_ctx = ctx.model_copy(
+        update={
+            "task_message": spec_msg,
+            "completion_requirements": [
+                CompletionRequirement(
+                    kind="COMPARE",
+                    product_ids=[store.gpu_a.product_id, store.gpu_b.product_id],
+                )
+            ],
+        }
+    )
+    spec_provider = _ScriptedProvider(
+        [
+            AIMessage(
+                content=json.dumps(
+                    {
+                        "results": [
+                            {
+                                "explanation": "RTX 4060 có 8GB VRAM, TDP 115W.",
+                                "specs": [],
+                                "evidence": [1, 2],
+                            }
+                        ]
+                    }
+                )
+            )
+        ]
+    )
+    spec_provider.submission_mode = "constrained"
+    spec_model = NativeFlexibleModel(spec_provider)
+    rejected = await spec_model.decide(
+        spec_msg,
+        [row],
+        (),
+        RepairFeedback(
+            code="TASK_INCOMPLETE", allowed_next_actions=[ActionKind.FINAL_ANSWER]
+        ),
+        spec_ctx,
+    )
+    assert rejected is None
+    assert spec_model.last_rejection_reason is not None
+    assert "Select at least one field handle in specs" in spec_model.last_rejection_reason
+    assert "1:" in spec_model.last_rejection_reason
+
+
+@pytest.mark.asyncio
+async def test_repair_feedback_uses_offered_tool_names_and_preserves_missing_evidence_on_plain_text() -> None:
+    """When model repeats plain text after MISSING_EVIDENCE repair, feedback lists actual
+    offered tool/control names (not internal enums) and preserves prior MISSING_EVIDENCE details."""
+    store = _DualProductCatalog()
+    store.gpu_a = store.gpu_a.model_copy(update={"name": "Other Unrelated Card"})
+    store.gpu_b = store.gpu_b.model_copy(update={"name": "Another Unrelated Card"})
+
+    class _EmptySearchCatalog(_DualProductCatalog):
+        async def search(self, query: str, limit: int, **kwargs: Any) -> list[ProductEvidence]:
+            return []
+
+    msg = "Tìm màn hình AOC 24G4E đang có hàng ở shop"
+    provider = _ScriptedProvider(
+        [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {"id": "s1", "name": "search_catalog", "args": {"query": "AOC 24G4E"}}
+                ],
+            ),
+            # Step 2: plain text -> MISSING_EVIDENCE
+            AIMessage(content="Shop không có màn hình AOC 24G4E."),
+            # Step 3: repeated plain text -> MUST preserve MISSING_EVIDENCE & real tool names
+            AIMessage(content="Xin lỗi, không tìm thấy AOC 24G4E."),
+            # Step 4: finally submits empty lookup properly
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "sub1",
+                        "name": "submit_result",
+                        "args": {
+                            "results": [
+                                {
+                                    "explanation": "Lượt tìm kiếm không trả kết quả cho AOC 24G4E.",
+                                    "calls": ["s1"],
+                                }
+                            ]
+                        },
+                    }
+                ],
+            ),
+        ]
+    )
+    seen_feedbacks: list[str] = []
+    orig_create = provider.create_model
+
+    def _wrapped_create() -> Any:
+        m = orig_create()
+        orig_ainvoke = m.ainvoke
+
+        async def _capture(messages: list[Any]) -> AIMessage:
+            sys_text = str(messages[0].content) if messages else ""
+            if "Application validation feedback:" in sys_text:
+                seen_feedbacks.append(sys_text.split("Application validation feedback:", 1)[1][:500])
+            return await orig_ainvoke(messages)
+
+        m.ainvoke = _capture
+        return m
+
+    provider.create_model = _wrapped_create  # type: ignore[method-assign]
+    graph = build_flexible_graph(
+        NativeFlexibleModel(provider),
+        ToolDispatcher(_EmptySearchCatalog(), PCBuildApplicationService()),
+        context(),
+        [],
+        Budget(),
+        conversation_revision=0,
+        publication=_publication(msg),
+        task_catalog=_EmptySearchCatalog(),
+        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+    )
+    res = await graph.ainvoke({"message": msg})
+    assert res["phase"] == "READY_TO_PUBLISH"
+    assert len(seen_feedbacks) >= 2
+    second_fb = seen_feedbacks[1]
+    assert "MISSING_EVIDENCE" in second_fb
+    assert "submit_result" in second_fb
+    assert "Action RESPOND" not in second_fb
+    assert "CALL_TOOLS" not in second_fb
+    assert "submit_result.calls" in second_fb
+
+
+@pytest.mark.asyncio
+async def test_multitask_build_completed_with_empty_lookup_publishes_build_and_reports_unresolved() -> None:
+    """When Build succeeds but secondary Lookup returns NO_RESULTS, MULTI_TASK publishes the
+    verified build, honestly reports the unresolved lookup, and keeps overall status UNRESOLVED."""
+    from test_orchestration_p0_fixes import _MonitorCatalog, _real_catalog_rows
+
+    class _EmptyMonitorCatalog(_MonitorCatalog):
+        async def search(self, query: str, limit: int, **kwargs: Any) -> list[ProductEvidence]:
+            return []
+
+    catalog = _real_catalog_rows()
+    store = _EmptyMonitorCatalog()
+    service = PCBuildApplicationService()
+    msg = "Build PC chơi game Full HD 20 triệu và báo giá, tần số quét màn hình AOC 24G4E ở shop."
+    provider = _ScriptedProvider(
+        [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "p1",
+                        "name": "propose_requirements",
+                        "args": {
+                            "items": [
+                                {
+                                    "subject": "SETUP",
+                                    "predicate": "budget",
+                                    "value": 20_000_000,
+                                    "unit": "VND",
+                                    "quote": "20 triệu",
+                                },
+                                {
+                                    "subject": "WORKLOAD",
+                                    "predicate": "use_case",
+                                    "value": "GAMING_1080P",
+                                    "quote": "chơi game Full HD",
+                                },
+                            ]
+                        },
+                    }
+                ],
+            ),
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {"id": "cat_empty", "name": "search_catalog", "args": {"query": "AOC 24G4E"}}
+                ],
+            ),
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "sub_partial",
+                        "name": "submit_result",
+                        "args": {
+                            "results": [
+                                {
+                                    "task_index": 0,
+                                    "explanation": "Đã dựng cấu hình PC chơi game Full HD trong ngân sách 20 triệu.",
+                                    "calls": ["build"],
+                                },
+                                {
+                                    "task_index": 1,
+                                    "explanation": "Lượt tìm kiếm không trả kết quả cho màn hình AOC 24G4E tại shop.",
+                                    "calls": ["cat_empty"],
+                                },
+                            ]
+                        },
+                    }
+                ],
+            ),
+        ]
+    )
+    graph = build_flexible_graph(
+        NativeFlexibleModel(provider),
+        ToolDispatcher(store, service),
+        context().model_copy(update={"catalog": catalog, "catalog_ready": True}),
+        [],
+        Budget(),
+        conversation_revision=0,
+        publication=_publication(msg),
+        task_catalog=store,
+        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+    )
+    res = await graph.ainvoke({"message": msg})
+    assert res["phase"] == "READY_TO_PUBLISH"
+    acc = AcceptedConversationSnapshot.model_validate(res["accepted_snapshot"])
+    assert acc.public_build is not None
+    assert acc.flexible is not None and acc.flexible.answer is not None
+    ans = acc.flexible.answer
+    assert ans.outcome == "MULTI_TASK"
+    assert ans.status == "UNRESOLVED"
+    assert ans.build_ref is not None
+    assert len(ans.task_outcomes) == 2
+    assert ans.task_outcomes[0].task.kind == "BUILD"
+    assert ans.task_outcomes[0].status == "COMPLETED"
+    assert ans.task_outcomes[1].task.kind == "ANSWER"
+    assert ans.task_outcomes[1].status == "UNRESOLVED"
+    assert ans.task_outcomes[1].outcome == "INSUFFICIENT_EVIDENCE"
+    assert ans.task_outcomes[1].reason == "NO_RESULTS"
+
+
+@pytest.mark.asyncio
+async def test_workload_evidence_narrowing_and_readable_page_not_sufficient_for_final_only() -> None:
+    """1. General advice mentioning 1080p/FPS does NOT force RESEARCH_WORKLOAD, while official
+    system requirements and explicit FPS benchmark questions still require RESEARCH_WORKLOAD.
+    2. A READABLE web page that lacks required model/attribute evidence does NOT narrow
+    allowed_next_actions to FINAL_ANSWER only."""
+    from ai_service.application.ports.web_search import (
+        WebExtractionStatus,
+        WebPageReadStatus,
+    )
+    from ai_service.capabilities.assistant.react.contracts import (
+        ReadWebPageResult,
+        ResearchResult,
+        ResearchSection,
+        SearchWebItem,
+        ToolName,
+        ToolResult,
+    )
+    from ai_service.capabilities.assistant.react.evidence_requirements import (
+        evidence_needs,
+        ledger_supports_evidence_needs,
+    )
+    from ai_service.capabilities.web_search.research_contracts import (
+        ResearchSourceStatus,
+    )
+    from ai_service.capabilities.web_search.source_policy import OfficialSourceStatus
+
+    ctx = context()
+    # General advice mentioning 1080p -> NO forced RESEARCH_WORKLOAD!
+    assert (
+        evidence_needs(
+            "Mình chủ yếu chơi các tựa game eSport ở độ phân giải 1080p như Valorant, CS2 thì khi chia ngân sách nên ưu tiên CPU hay GPU?",
+            ctx,
+        )
+        == []
+    )
+    # Official Steam requirements -> STILL requires RESEARCH_WORKLOAD!
+    steam_needs = evidence_needs(
+        "Theo cấu hình chính thức trên Steam, chơi Monster Hunter Wilds ở mức Recommended 1080p 60fps cần CPU, GPU và RAM như thế nào?",
+        ctx,
+    )
+    assert any(n.tool == ToolName.RESEARCH_WORKLOAD for n in steam_needs)
+    # Explicit benchmark FPS question -> STILL requires RESEARCH_WORKLOAD!
+    fps_needs = evidence_needs("Chơi Cyberpunk 2077 1440p đạt bao nhiêu fps?", ctx)
+    assert any(n.tool == ToolName.RESEARCH_WORKLOAD for n in fps_needs)
+
+    # READABLE web page with WRONG model & missing TDP must NOT satisfy ledger_supports_evidence_needs!
+    tdp_msg = "Theo thông số chính thức, TDP của RTX 4090 là bao nhiêu W?"
+    unhelpful_page = ReadWebPageResult(
+        url="https://www.nvidia.com/en-us/geforce/news/",
+        final_url="https://www.nvidia.com/en-us/geforce/news/",
+        title="GeForce News Overview",
+        status=WebPageReadStatus.READABLE,
+        content="Welcome to GeForce gaming news and general announcements.",
+        evidence_ref="web:unhelpful123",
+        extraction_status=WebExtractionStatus.CONTENT_ONLY,
+    )
+    unhelpful_res = ToolResult(
+        tool_call_id="r1",
+        tool=ToolName.RESEARCH_HARDWARE,
+        input_hash="0" * 64,
+        status="COMPLETED",
+        constraints_revision=0,
+        evidence_refs=["web:unhelpful123"],
+        result=ResearchResult(
+            tool=ToolName.RESEARCH_HARDWARE,
+            source_policy_version="v1",
+            source_policy_hash="0" * 64,
+            sections=[
+                ResearchSection(
+                    subjects=["RTX 4090"],
+                    focus="OFFICIAL_SPECS",
+                    query="RTX 4090 official specs",
+                    status=ResearchSourceStatus.READABLE,
+                    official_source_status=OfficialSourceStatus.RESOLVED,
+                    results=[
+                        SearchWebItem(
+                            title="GeForce News Overview",
+                            url="https://www.nvidia.com/en-us/geforce/news/",
+                            snippet="GeForce gaming news",
+                        )
+                    ],
+                    pages=[unhelpful_page],
+                )
+            ]
+        ),
+    )
+    assert ledger_supports_evidence_needs(tdp_msg, ctx, [unhelpful_res]) is False
+
+    # Helpful READABLE Steam page matching MHW Recommended 1080p 60fps -> True!
+    mhw_page = ReadWebPageResult(
+        url="https://store.steampowered.com/app/2246340/Monster_Hunter_Wilds/",
+        final_url="https://store.steampowered.com/app/2246340/Monster_Hunter_Wilds/",
+        title="Monster Hunter Wilds on Steam",
+        status=WebPageReadStatus.READABLE,
+        content="Recommended: Intel Core i5-10400, 16 GB RAM, RTX 2060 Super for 1080p 60fps.",
+        evidence_ref="web:mhw123",
+        extraction_status=WebExtractionStatus.CONTENT_ONLY,
+    )
+    mhw_res = ToolResult(
+        tool_call_id="r2",
+        tool=ToolName.RESEARCH_WORKLOAD,
+        input_hash="0" * 64,
+        status="COMPLETED",
+        constraints_revision=0,
+        evidence_refs=["web:mhw123"],
+        result=ResearchResult(
+            tool=ToolName.RESEARCH_WORKLOAD,
+            source_policy_version="v1",
+            source_policy_hash="0" * 64,
+            sections=[
+                ResearchSection(
+                    subjects=["Monster Hunter Wilds"],
+                    focus="REQUIREMENTS",
+                    query="Monster Hunter Wilds Steam Recommended",
+                    status=ResearchSourceStatus.READABLE,
+                    official_source_status=OfficialSourceStatus.RESOLVED,
+                    results=[
+                        SearchWebItem(
+                            title="Monster Hunter Wilds on Steam",
+                            url="https://store.steampowered.com/app/2246340/Monster_Hunter_Wilds/",
+                            snippet="Recommended 1080p 60fps requirements",
+                        )
+                    ],
+                    pages=[mhw_page],
+                )
+            ]
+        ),
+    )
+    assert (
+        ledger_supports_evidence_needs(
+            "Theo cấu hình chính thức trên Steam, chơi Monster Hunter Wilds ở mức Recommended 1080p 60fps cần CPU, GPU và RAM như thế nào?",
+            ctx,
+            [mhw_res],
+        )
+        is True
+    )

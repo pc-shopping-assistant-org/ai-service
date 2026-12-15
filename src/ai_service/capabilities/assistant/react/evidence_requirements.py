@@ -44,6 +44,7 @@ from .contracts import (
     ToolContext,
     ToolName,
     ToolResult,
+    WebExcerpt,
     result_web_pages,
 )
 from .submissions import matches_lookup
@@ -58,8 +59,9 @@ _OS = re.compile(
     r"\b(?:windows|win|ubuntu|linux|macos|debian|fedora)\s*(?:\d+(?:\.\d+)?)?\b"
 )
 _WORKLOAD_REQ = re.compile(
-    r"\b(?:steam|recommended|minimum|fps|1080p|1440p|4k|system requirements|"
-    r"cau hinh (?:de nghi|khuyen nghi|toi thieu))\b"
+    r"\b(?:steam|system requirements|benchmark|recommended|minimum|"
+    r"cau hinh (?:de nghi|khuyen nghi|toi thieu|chinh thuc)|"
+    r"(?:bao nhieu|dat bao nhieu|duoc bao nhieu|muc)\s+fps|\d+\s*fps)\b"
 )
 _ATTRIBUTES = {
     "threads": r"(?<!dung )(?<!khoi )\b(?:luong|threads?)\b",
@@ -573,6 +575,81 @@ def _supports(
     return False
 
 
+def requests_catalog_specs(
+    message: str, context: ToolContext | None = None
+) -> bool:
+    """Return True only when the task explicitly asks for technical specs or comparison,
+    not general product listing / price / availability queries."""
+    if context is not None and any(
+        task.kind == "COMPARE" for task in context.completion_requirements
+    ):
+        return True
+    folded = _fold(message)
+    if _attributes(folded) - {"nvme"}:
+        return True
+    if any(re.search(ask, folded) for ask, _ in _LEGACY_CATALOG_FIELDS.values()):
+        return True
+    return bool(
+        re.search(
+            r"\b(?:thong so|chi tiet ky thuat|specs?|specifications?)\b",
+            folded,
+        )
+    )
+
+
+def ledger_supports_evidence_needs(
+    message: str, context: ToolContext, ledger: list[ToolResult]
+) -> bool:
+    """Verify whether already-completed current-revision ledger records actually contain
+    canonical content satisfying EVERY EvidenceNeed (never treating READABLE alone as sufficient)."""
+    needs = evidence_needs(message, context)
+    if not needs:
+        return False
+    current = [
+        item
+        for item in ledger
+        if item.status == "COMPLETED"
+        and item.constraints_revision == context.requirements.revision
+        and item.evidence_refs
+    ]
+    if not current:
+        return False
+    for need in needs:
+        supported = False
+        for item in current:
+            if need.tool == ToolName.SEARCH_CATALOG:
+                candidate = AnswerCandidate(
+                    text="probe",
+                    evidence_refs=list(item.evidence_refs),
+                )
+                if _supports(need, item, candidate, context, allow_missing_specs=False):
+                    supported = True
+                    break
+            else:
+                excerpts = [
+                    WebExcerpt(
+                        evidence_ref=page.evidence_ref,
+                        quote=page.content.strip()[:1800],
+                    )
+                    for page in result_web_pages(item.result)
+                    if page.status == WebPageReadStatus.READABLE
+                    and page.evidence_ref
+                    and page.content
+                    and page.content.strip()
+                ][:8]
+                candidate = AnswerCandidate(
+                    text="probe",
+                    evidence_refs=list(item.evidence_refs),
+                    web_excerpts=excerpts,
+                )
+                if _supports(need, item, candidate, context, allow_missing_specs=False):
+                    supported = True
+                    break
+        if not supported:
+            return False
+    return True
+
+
 def require_evidence(
     message: str,
     context: ToolContext,
@@ -580,10 +657,13 @@ def require_evidence(
     answers: list[AnswerCandidate],
     *,
     allow_missing_specs: bool = False,
+    unresolved_tools: set[ToolName] | None = None,
 ) -> None:
     from .outcomes import AnswerValidationError
 
     for need in evidence_needs(message, context):
+        if unresolved_tools and need.tool in unresolved_tools:
+            continue
         if not any(
             _supports(need, item, answer, context, allow_missing_specs)
             for item in ledger
