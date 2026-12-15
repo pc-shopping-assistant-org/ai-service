@@ -271,6 +271,22 @@ def _tool_description(name: ToolName) -> str:
     return f"Execute {name.value} using validated arguments."
 
 
+def _available_catalog_spec_keys(records: list[ToolRecord], limit: int) -> list[str]:
+    """Collect unique canonical spec keys across current catalog results for schema hints."""
+    keys: dict[str, None] = {}
+    for row in records:
+        payload = row.result.result if row.result and row.result.status == "COMPLETED" else None
+        if not isinstance(payload, (CatalogResult, DetailsResult, ComparisonResult)):
+            continue
+        products = [payload.product] if isinstance(payload, DetailsResult) else payload.products
+        for product in products:
+            for key in product.selectable_catalog_keys():
+                keys[key] = None
+                if len(keys) >= limit:
+                    return list(keys)
+    return list(keys)
+
+
 def _has_catalog_evidence(records: list[ToolRecord]) -> bool:
     return any(
         row.result and row.result.status == "COMPLETED" and row.result.evidence_refs
@@ -420,6 +436,17 @@ def _build_react_request_internal(
         description = CONTROL_DESCRIPTIONS[name]
         if name == ControlName.SUBMIT_RESULT and not _has_catalog_evidence(records):
             schema["properties"]["results"]["items"]["properties"].pop("specs", None)
+        elif name == ControlName.SUBMIT_RESULT and not choices:
+            spec_prop = schema["properties"]["results"]["items"]["properties"].get("specs")
+            if isinstance(spec_prop, dict):
+                avail_keys = _available_catalog_spec_keys(
+                    records, limits.max_catalog_field_handles
+                )
+                if avail_keys:
+                    spec_prop["description"] = (
+                        "Select exact catalog spec keys using N:key (N is 1-based position in refs; N: for missing data). "
+                        f"Available keys: {', '.join(avail_keys)}."
+                    )
         if compact and context is not None and name == ControlName.SUBMIT_RESULT:
             _compact_submission(schema, records, context)
             description = "Submit one grounded answer. Use refs for facts, calls for missing data, exact quotes for web sources."

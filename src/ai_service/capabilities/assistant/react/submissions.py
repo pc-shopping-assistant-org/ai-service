@@ -392,8 +392,9 @@ def selected_answer(
                     if product.evidence_ref in selection.evidence_refs:
                         keys.update(product.selectable_catalog_keys())
         if keys and not set(selection.specs) <= keys:
+            valid_hint = ", ".join(sorted(keys)[:20])
             raise ValueError(
-                "Unknown specification key. Copy an exact key or use N: for missing data."
+                f"Unknown specification key. Copy an exact key from [{valid_hint}] or use N:key / N: for missing data."
             )
     return AnswerCandidate(
         specs=[] if bindings else selection.specs,

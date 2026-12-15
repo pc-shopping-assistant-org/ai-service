@@ -202,20 +202,23 @@ def observation_json(result: ToolResult, byte_limit: int, *, call: ToolCall | No
         # Drop non-decision catalog metadata (constant status, URL slug, image URL)
         # from model-facing observations while keeping canonical Ledger untouched.
         excluded_product_fields = {"retrieved_at", "status", "seo_name", "image_url"}
+
+        def _project_product(product: Any) -> dict[str, Any]:
+            dumped = product.model_dump(mode="json", exclude=excluded_product_fields)
+            keys = product.selectable_catalog_keys()
+            if keys:
+                dumped["spec_keys"] = list(keys)
+            return dumped
+
         if isinstance(result.result, DetailsResult):
             payload["result"] = {
                 "tool": result.result.tool,
-                "product": result.result.product.model_dump(
-                    mode="json", exclude=excluded_product_fields
-                ),
+                "product": _project_product(result.result.product),
             }
         else:
             payload["result"] = {
                 "tool": result.result.tool,
-                "products": [
-                    item.model_dump(mode="json", exclude=excluded_product_fields)
-                    for item in result.result.products
-                ],
+                "products": [_project_product(item) for item in result.result.products],
             }
     else:
         payload = _base_payload(result)

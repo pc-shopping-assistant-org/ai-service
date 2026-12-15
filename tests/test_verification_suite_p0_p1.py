@@ -930,3 +930,150 @@ async def test_web_passage_ref_submission_resolves_canonical_excerpt_without_man
     )
     with pytest.raises(ValueError, match="Unknown web passage reference"):
         derive_final_action(bad_sub, [row])
+
+
+@pytest.mark.asyncio
+async def test_multitask_field_selection_exposes_spec_keys_and_validates_scoped_bindings() -> None:
+    """Multi-task Build + Lookup exposes exact selectable catalog spec_keys in both
+    observations and submit_result schema, renders bound specs canonically, and lists
+    exact valid keys when an unknown key is submitted."""
+    from test_orchestration_p0_fixes import _MonitorCatalog, _real_catalog_rows
+
+    from ai_service.capabilities.assistant.react.submissions import (
+        ResultSelection,
+        SubmitResults,
+        derive_final_action,
+    )
+    from ai_service.infrastructure.providers.react_model import build_react_request
+    from ai_service.infrastructure.providers.tool_projection import observation_json
+
+    catalog = _real_catalog_rows()
+    monitor_ref = "catalog:product:01a119fe-8e6b-79fb-8c0f-23a755806fe9:mt_specs"
+    store = _MonitorCatalog(evidence_ref=monitor_ref)
+    service = PCBuildApplicationService()
+    dispatcher = ToolDispatcher(store, service)
+
+    # 1. Verify spec_keys exposed in catalog observation and submit_result schema on multi-task
+    cat_call = ToolCall(call_id="c1", name="search_catalog", arguments={"query": "AOC 24G4E"})
+    cat_res = await dispatcher.execute(cat_call, context())
+    proj = json.loads(observation_json(cat_res, 16_000))
+    assert "refresh_hz" in proj["result"]["products"][0]["spec_keys"]
+    assert "panel" in proj["result"]["products"][0]["spec_keys"]
+
+    row = ToolRecord(call=cat_call, result=cat_res, origin_run_id=context().run_id)
+    mt_ctx = context().model_copy(
+        update={
+            "completion_requirements": [
+                CompletionRequirement(kind="BUILD", constraints_revision=0),
+                CompletionRequirement(kind="ANSWER"),
+            ]
+        }
+    )
+    _, schemas = build_react_request(
+        "Build PC 20 triệu và báo giá, tần số quét màn hình AOC 24G4E",
+        [row],
+        (),
+        None,
+        mt_ctx,
+    )
+    sub_schema = next(s for s in schemas if s["name"] == "submit_result")
+    specs_desc = sub_schema["parameters"]["properties"]["results"]["items"]["properties"]["specs"]["description"]
+    assert "refresh_hz" in specs_desc and "panel" in specs_desc
+
+    # 2. Unknown key error includes exact valid keys for fast self-repair
+    with pytest.raises(ValueError, match="refresh_hz"):
+        derive_final_action(
+            SubmitResults(
+                results=[
+                    ResultSelection(
+                        text="Thông số AOC 24G4E",
+                        explanation="Thông số AOC 24G4E",
+                        evidence_refs=[monitor_ref],
+                        specs=["refresh_rate"],
+                    )
+                ]
+            ),
+            [row],
+        )
+
+    # 3. End-to-end multi-task graph with Build + Lookup using scoped N:key binding!
+    msg = "Build PC chơi game Full HD 20 triệu và báo giá, tần số quét màn hình AOC 24G4E ở shop."
+    provider = _ScriptedProvider(
+        [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "p1",
+                        "name": "propose_requirements",
+                        "args": {
+                            "items": [
+                                {
+                                    "subject": "SETUP",
+                                    "predicate": "budget",
+                                    "value": 20_000_000,
+                                    "unit": "VND",
+                                    "quote": "20 triệu",
+                                },
+                                {
+                                    "subject": "WORKLOAD",
+                                    "predicate": "use_case",
+                                    "value": "GAMING_1080P",
+                                    "quote": "chơi game Full HD",
+                                },
+                            ]
+                        },
+                    }
+                ],
+            ),
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {"id": "cat1", "name": "search_catalog", "args": {"query": "AOC 24G4E"}}
+                ],
+            ),
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "sub_mt",
+                        "name": "submit_result",
+                        "args": {
+                            "results": [
+                                {
+                                    "task_index": 0,
+                                    "explanation": "Đã tối ưu cấu hình PC chơi game Full HD 20 triệu.",
+                                    "calls": ["build"],
+                                },
+                                {
+                                    "task_index": 1,
+                                    "explanation": "Thông số màn hình AOC 24G4E tại shop.",
+                                    "refs": [monitor_ref],
+                                    "specs": ["1:refresh_hz", "1:price_vnd"],
+                                },
+                            ]
+                        },
+                    }
+                ],
+            ),
+        ]
+    )
+    graph = build_flexible_graph(
+        NativeFlexibleModel(provider),
+        dispatcher,
+        context().model_copy(update={"catalog": catalog, "catalog_ready": True}),
+        [],
+        Budget(),
+        conversation_revision=0,
+        publication=_publication(msg),
+        task_catalog=store,
+        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+    )
+    result = await graph.ainvoke({"message": msg})
+    assert result["phase"] == "READY_TO_PUBLISH"
+    acc = AcceptedConversationSnapshot.model_validate(result["accepted_snapshot"])
+    assert acc.public_build is not None
+    assert acc.flexible is not None and acc.flexible.answer is not None
+    assert acc.flexible.answer.outcome == "MULTI_TASK"
+    assert "refresh hz: 180" in acc.flexible.answer.text
+    assert monitor_ref in acc.flexible.answer.evidence_refs
