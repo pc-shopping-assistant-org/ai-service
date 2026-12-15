@@ -809,3 +809,51 @@ def test_context_engineering_compacts_catalog_and_empty_requirements_losslessly(
     _, data = messages[0].content.split(" Application context (data): ", 1)
     assert json.loads(data) == {"requirements": {"revision": 0}}
     assert ": " not in data and ", " not in data
+
+
+def test_propose_requirements_schema_compact_and_goal_defaults() -> None:
+    """Simplified propose_requirements schema reduces prompt footprint and automatically
+    defaults target='GOAL' when omitted on goal predicates (budget/use_case/objective)."""
+    from ai_service.capabilities.assistant.react.control_actions import (
+        CONTROL_DESCRIPTIONS,
+        ControlName,
+    )
+    from ai_service.capabilities.assistant.react.model_contracts import (
+        RequirementInput,
+        RequirementProposalInput,
+    )
+    from ai_service.infrastructure.providers.tool_schema import model_tool_schema
+
+    schema_bytes = len(
+        json.dumps(
+            {
+                "name": ControlName.PROPOSE_REQUIREMENTS.value,
+                "description": CONTROL_DESCRIPTIONS[ControlName.PROPOSE_REQUIREMENTS],
+                "parameters": model_tool_schema(RequirementProposalInput),
+            },
+            ensure_ascii=False,
+        ).encode()
+    )
+    assert schema_bytes < 2700
+
+    # Omitting target on goal predicates defaults deterministically to GOAL
+    budget_item = RequirementInput(
+        subject="SETUP", predicate="budget", value=20_000_000, unit="VND", quote="20 triệu"
+    ).quoted()
+    assert budget_item.target == "GOAL"
+    assert budget_item.operator == "LTE"
+
+    use_case_item = RequirementInput(
+        subject="WORKLOAD", predicate="use_case", value="GAMING_1080P", quote="chơi game Full HD"
+    ).quoted()
+    assert use_case_item.target == "GOAL"
+
+    # Non-goal component constraints stay REQUIREMENT; explicit RESOURCE stays RESOURCE
+    gpu_item = RequirementInput(
+        subject="GPU", predicate="brand", value="NVIDIA", quote="NVIDIA"
+    ).quoted()
+    assert gpu_item.target == "REQUIREMENT"
+    owned_item = RequirementInput(
+        subject="GPU", predicate="model", value="RTX 4060", target="RESOURCE", quote="đã có RTX 4060"
+    ).quoted()
+    assert owned_item.target == "RESOURCE"

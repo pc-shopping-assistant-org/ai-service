@@ -88,27 +88,17 @@ def control_input(name: ControlName, records: list[ToolRecord]) -> type[Contract
 
 CONTROL_DESCRIPTIONS = {
     ControlName.PROPOSE_REQUIREMENTS: (
-        "Extract only new or changed requirements with exact quotes. Keep unchanged requirements in state. "
-        "Numeric value + unit; missing unit stays unresolved. "
-        'Budget: subject="SETUP", predicate="budget", target="GOAL", operator="LTE", numeric value in VND. '
-        'Workload: subject="WORKLOAD", predicate="use_case", target="GOAL", operator="EQ", value one of '
+        "Extract ONLY new or changed PC-build requirements with verbatim `quote` from the user message. "
+        "Call ALONE in its own step (never combine with search/research tools). "
+        'Goals (target="GOAL"): '
+        'budget -> subject="SETUP", predicate="budget", operator="LTE", VND value; '
+        'workload -> subject="WORKLOAD", predicate="use_case", operator="EQ", value in ['
         + ", ".join(profile.value for profile in UseCaseProfile)
-        + "; never guess a profile. "
-        'Optimization priority (only when user explicitly states one; never guess): subject="SETUP", '
-        'predicate="objective", target="GOAL", operator="EQ", value one of PERFORMANCE, BALANCED, UPGRADE_FRIENDLY. '
-        'RAM/storage: subject="RAM"/"STORAGE", predicate="capacity", numeric value with GB/TB; '
-        'SSD/HDD: subject="STORAGE", predicate="media", text value; '
-        'PSU wattage: subject="PSU", predicate="wattage", unit="W"; GPU VRAM: subject="GPU", predicate="vram_gb", unit="GB"; '
-        "also supports brand, model, socket, ram_type, form_factor, cooler_type, efficiency_rating, modular, chipset, wifi, color, interface. "
-        'Use operator="NEQ" to exclude/avoid a brand, model, spec, or use predicate="identity", operator="NEQ", value="CURRENT" '
-        "to swap/exclude the current part of that slot in saved_build. "
-        "To modify, swap, upgrade, exclude, or add constraints to an existing saved_build, ALWAYS call propose_requirements first; "
-        "search_catalog only inspects products and never updates saved_build. "
-        "Capacity/hard constraints are HARD; preferences SOFT. Exact identity text resolves through catalog. "
-        "Owned uses RESOURCE; paid pins use identity requirements. "
-        "If subject/predicate already exists, SET/CLEAR must copy its target_id from context; do not add a second budget. "
-        "source_text is only your own suggestion (requires consent). "
-        "Always call propose_requirements alone in its own step; never combine it with search or research tools in the same batch."
+        + "] (never guess); "
+        'priority (only if stated) -> subject="SETUP", predicate="objective", value in [PERFORMANCE, BALANCED, UPGRADE_FRIENDLY]. '
+        'Parts/accessories (target="REQUIREMENT"; owned parts use target="RESOURCE"): '
+        'numeric value + unit (GB/TB/W); operator="NEQ" excludes a brand/model/spec or swaps a saved_build slot (predicate="identity", value="CURRENT"). '
+        "Always call propose_requirements first to modify saved_build; copy existing `target_id` from context when updating or clearing."
     ),
     ControlName.ASK_CLARIFICATION: (
         "Ask for missing OS and version if needed for driver lookup. Never guess the OS."

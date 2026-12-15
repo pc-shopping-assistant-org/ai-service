@@ -30,6 +30,7 @@ from .submissions import ResultSelection, SubmitResults
 _QUANTITY_PREDICATES = frozenset(
     {"capacity", "wattage", "vram", "vram_gb", "budget", "accessory_budget", "fps"}
 )
+_GOAL_PREDICATES = frozenset({"budget", "accessory_budget", "use_case", "objective"})
 _COMPACT_UNIT_MAP: dict[str, QuantityUnit] = {
     "gb": "GB",
     "tb": "TB",
@@ -67,30 +68,30 @@ OptionalQuantityUnit = Annotated[
 
 class RequirementInput(Contract):
     subject: Subject = Field(
-        description="Scope of the requirement: SETUP, WORKLOAD, component category, or accessory.",
+        description="SETUP (budget/objective), WORKLOAD (use_case), component, or accessory.",
     )
     predicate: str = Field(
         pattern=r"^[a-z][a-z0-9_]{0,63}$",
         description=(
-            "Property only: "
+            "Property name only: "
             + ", ".join(SUPPORTED_PROPOSAL_PREDICATES)
-            + ". Never include the subject or spaces."
+            + "."
         ),
     )
     value: StrictInt | str | None = None
     unit: OptionalQuantityUnit = None
     quote: Text = Field(
-        description="Copy exact words from the latest user message (never from saved_build). For a short reply, copy the reply verbatim without expanding it."
+        description="Verbatim span from the latest user message (never from saved_build)."
     )
     target: Literal["REQUIREMENT", "GOAL", "RESOURCE"] = "REQUIREMENT"
     operation: Literal["SET", "CLEAR"] = "SET"
     target_id: OptionalUUID = Field(
         default=None,
-        description="For an update or CLEAR, copy the existing matching requirement ID from application context. Omit only for a new requirement.",
+        description="Existing requirement ID from context when updating or clearing.",
     )
     operator: Literal["EQ", "GTE", "LTE", "NEQ"] = Field(
         default="EQ",
-        description="EQ (match), GTE (at least), LTE (at most), NEQ (exclude/avoid a brand, model, spec, or current saved_build part).",
+        description="EQ, GTE, LTE, or NEQ (exclude/swap).",
     )
     strength: Literal["HARD", "SOFT"] = "HARD"
 
@@ -135,9 +136,15 @@ class RequirementInput(Contract):
             and self.predicate in ("budget", "accessory_budget")
             else self.operator
         )
+        target = (
+            "GOAL"
+            if "target" not in self.model_fields_set
+            and self.predicate in _GOAL_PREDICATES
+            else self.target
+        )
         return QuotedDraftItem.model_validate(
             self.model_dump(exclude={"value", "unit"})
-            | {"operator": operator, "value": projected}
+            | {"operator": operator, "target": target, "value": projected}
         )
 
     @classmethod
