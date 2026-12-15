@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 from pathlib import Path
 from typing import Any
+
+import httpx
 
 from .adapters.base import AdapterResponse, ModelToolCall
 from .config import load_config
@@ -15,8 +18,37 @@ from .runner import BenchmarkRunner, _evaluation_from_dict, _extract_control_tex
 CONTROL_TOOLS = {"propose_requirements", "submit_result"}
 
 
+def _load_catalog_meta(catalog_path: Path | None) -> dict[str, dict[str, Any]]:
+    if catalog_path is None or not catalog_path.exists():
+        return {}
+    raw_rows = json.loads(catalog_path.read_text(encoding="utf-8"))
+    meta_by_pid: dict[str, dict[str, Any]] = {}
+    for row in raw_rows if isinstance(raw_rows, list) else []:
+        if not isinstance(row, dict):
+            continue
+        pid = str(row.get("product_id") or "")
+        if not pid:
+            continue
+        variants = [v for v in (row.get("variants") or []) if isinstance(v, dict)]
+        in_stock = any(
+            int(v.get("quantity") or 0) > 0
+            and str(v.get("status") or "ACTIVE").upper() == "ACTIVE"
+            for v in variants
+        )
+        meta_by_pid[pid] = {
+            "product_id": pid,
+            "brand": row.get("brand_name"),
+            "category": row.get("category_name"),
+            "in_stock": in_stock,
+        }
+    return meta_by_pid
+
+
 def _response_from_events(
-    events: list[dict[str, Any]], history: list[dict[str, Any]]
+    events: list[dict[str, Any]],
+    history: list[dict[str, Any]],
+    *,
+    catalog_meta: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[AdapterResponse, dict[str, Any]]:
     calls: list[ModelToolCall] = []
     executed: list[dict[str, Any]] = []
@@ -29,6 +61,11 @@ def _response_from_events(
     finish_reason: str | None = None
     response_id: str | None = None
     agent_state: dict[str, Any] = {}
+    accepted_evidence_refs: list[str] | None = None
+    selected_bindings: list[dict[str, Any]] | None = None
+    published_cards: list[dict[str, Any]] | None = None
+    published_facts: list[dict[str, Any]] | None = None
+    incomplete_spec_products: list[str] | None = None
 
     for event in events:
         if event.get("event") == "model_response":
@@ -92,7 +129,24 @@ def _response_from_events(
             ):
                 from .production_runtime import _observation
 
-                projected = _observation({"call": {"name": tool}, "result": result})
+                projected = _observation(
+                    {"call": {"name": tool}, "result": result}, catalog_meta=catalog_meta
+                )
+                if isinstance(projected, dict) and catalog_meta:
+                    prods: list[dict[str, Any]] = []
+                    if isinstance(projected.get("products"), list):
+                        prods.extend(p for p in projected["products"] if isinstance(p, dict))
+                    elif isinstance(projected.get("product"), dict):
+                        prods.append(projected["product"])
+                    for prod in prods:
+                        meta = catalog_meta.get(str(prod.get("product_id") or ""))
+                        if meta:
+                            if not prod.get("brand"):
+                                prod["brand"] = meta.get("brand")
+                            if not prod.get("category"):
+                                prod["category"] = meta.get("category")
+                            if prod.get("in_stock") is None:
+                                prod["in_stock"] = meta.get("in_stock")
             if tool not in CONTROL_TOOLS:
                 executed.append(projected)
             history.append(
@@ -134,10 +188,27 @@ def _response_from_events(
                     "artifact",
                     "published_build",
                     "build_parts",
+                    "build_part_names",
+                    "build_part_specs",
+                    "total_spending_vnd",
                     "previous_build_parts",
                     "requirements",
+                    "answer_outcome",
+                    "answer_reason",
                 )
             }
+            if isinstance(event.get("published_text"), str) and event.get("published_text"):
+                final_text = event["published_text"]
+            if isinstance(event.get("accepted_evidence_refs"), list):
+                accepted_evidence_refs = list(event["accepted_evidence_refs"])
+            if isinstance(event.get("selected_bindings"), list):
+                selected_bindings = list(event["selected_bindings"])
+            if isinstance(event.get("published_cards"), list):
+                published_cards = list(event["published_cards"])
+            if isinstance(event.get("published_facts"), list):
+                published_facts = list(event["published_facts"])
+            if isinstance(event.get("incomplete_spec_products"), list):
+                incomplete_spec_products = list(event["incomplete_spec_products"])
 
     action_kind = "RESPOND"
     if agent_state.get("status") == "WAITING_INPUT":
@@ -148,6 +219,22 @@ def _response_from_events(
         action_kind = "CALL_TOOLS"
     elif calls:
         action_kind = "CALL_TOOL"
+
+    obs: dict[str, Any] = {
+        "status": "SUCCESS",
+        "tools_executed": executed,
+        "agent_state": agent_state,
+    }
+    if accepted_evidence_refs is not None:
+        obs["accepted_evidence_refs"] = accepted_evidence_refs
+    if selected_bindings is not None:
+        obs["selected_bindings"] = selected_bindings
+    if published_cards is not None:
+        obs["published_cards"] = published_cards
+    if published_facts is not None:
+        obs["published_facts"] = published_facts
+    if incomplete_spec_products is not None:
+        obs["incomplete_spec_products"] = incomplete_spec_products
 
     return (
         AdapterResponse(
@@ -162,11 +249,7 @@ def _response_from_events(
             finish_reason=finish_reason,
             response_id=response_id,
         ),
-        {
-            "status": "SUCCESS",
-            "tools_executed": executed,
-            "agent_state": agent_state,
-        },
+        obs,
     )
 
 
@@ -175,6 +258,8 @@ def rescore_record(
     case: dict[str, Any],
     evaluator: BenchmarkEvaluator,
     run_id: str,
+    *,
+    catalog_meta: dict[str, dict[str, Any]] | None = None,
 ) -> TestCaseEvaluation:
     history: list[dict[str, Any]] = []
     turn_evaluations = []
@@ -192,7 +277,9 @@ def rescore_record(
             break
         history.append({"role": "user", "content": turn.get("user_input", "")})
         events = [event for event in trace if event.get("turn_index") == turn_index]
-        response, observation = _response_from_events(events, history)
+        response, observation = _response_from_events(
+            events, history, catalog_meta=catalog_meta
+        )
         if (observation.get("agent_state") or {}).get("published_build") is True:
             published_builds.add(turn_index)
         turn_evaluations.append(
@@ -211,10 +298,118 @@ def rescore_record(
     )
 
 
+class _ReplayTransport(httpx.AsyncBaseTransport):
+    """Deterministically serves recorded raw_response JSON payloads with zero network calls."""
+
+    def __init__(self, responses: list[dict[str, Any]]) -> None:
+        self._responses = list(responses)
+        self._index = 0
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        if self._index >= len(self._responses):
+            return httpx.Response(
+                500,
+                json={"error": {"message": "Replay exhausted recorded model responses"}},
+                request=request,
+            )
+        payload = self._responses[self._index]
+        self._index += 1
+        return httpx.Response(200, json=payload, request=request)
+
+
+async def _replay_record_async(
+    record: dict[str, Any],
+    case: dict[str, Any],
+    evaluator: BenchmarkEvaluator,
+    run_id: str,
+    *,
+    catalog_path: Path,
+    web_evidence_path: Path | None,
+    submission_mode: str,
+    action_policy_mode: str,
+    routing_mode: str | None,
+) -> TestCaseEvaluation:
+    from .adapters.openai_compatible import OpenAICompatibleAdapter
+    from .production_runtime import BenchmarkProductionProvider, ProductionAgentRuntime
+
+    trace = record.get("trace") or []
+    raw_responses = [
+        event["raw_response"]
+        for event in trace
+        if event.get("event") == "model_response"
+        and isinstance(event.get("raw_response"), dict)
+    ]
+    adapter = OpenAICompatibleAdapter(
+        model_name=record["model_name"],
+        base_url="http://replay.local/v1",
+        api_key="replay",
+        timeout=30.0,
+        submission_mode=submission_mode,
+    )
+    provider = BenchmarkProductionProvider(adapter)
+    provider.model.transport = _ReplayTransport(raw_responses)
+    runtime = ProductionAgentRuntime(
+        adapter,
+        catalog_path,
+        max_model_calls=max(12, len(raw_responses) + 2),
+        provider=provider,
+        web_evidence_path=web_evidence_path,
+        scenario_id=str(case.get("id") or case.get("benchmark_id") or record["case_id"]),
+        action_policy_mode=action_policy_mode,
+        routing_mode=routing_mode,
+    )
+    history: list[dict[str, Any]] = []
+    turn_evaluations = []
+    replayed_trace: list[dict[str, Any]] = []
+    evaluated_turns = {
+        item.get("turn_index") for item in record.get("turn_evaluations") or []
+    }
+    try:
+        for turn in case.get("turns") or []:
+            turn_index = turn.get("turn_index", 1)
+            if evaluated_turns and turn_index not in evaluated_turns:
+                continue
+            history.append({"role": "user", "content": turn.get("user_input", "")})
+            response, observation, turn_trace = await runtime.run_turn(turn)
+            replayed_trace.extend(
+                {"turn_index": turn_index, **ev} for ev in turn_trace
+            )
+            turn_evaluations.append(
+                evaluator.evaluate_turn(turn, response, observation, history)
+            )
+            if response.raw_text:
+                history.append({"role": "assistant", "content": response.raw_text})
+    finally:
+        await provider.aclose()
+
+    return evaluator.evaluate_test_case(
+        case,
+        record["model_name"],
+        turn_evaluations,
+        int(record.get("repetition", 1)),
+        usage=record.get("usage") or {},
+        latency_ms=float(record.get("latency_ms") or 0),
+        trace=replayed_trace or trace,
+        run_id=run_id,
+        trace_id=f"{record.get('trace_id', 'trace')}-rescored",
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="Source scenario-results.jsonl")
     parser.add_argument("--run-id", required=True)
+    parser.add_argument(
+        "--suite",
+        default=None,
+        choices=["all", "core", "smoke", "common", "holdout"],
+        help="Optional explicit suite hint (auto-detected from case IDs if omitted)",
+    )
+    parser.add_argument(
+        "--replay-production",
+        action="store_true",
+        help="Replay recorded raw_response steps deterministically through ProductionAgentRuntime (0 LLM calls)",
+    )
     parser.add_argument(
         "--only-review-required",
         action="store_true",
@@ -224,27 +419,82 @@ def main() -> None:
 
     config = load_config()
     runner = BenchmarkRunner(config, run_id=args.run_id)
-    source_cases = runner.load_test_cases(list("ABCDEFGHIJKLM"), suite="all")
-    core_cases = runner.load_test_cases(
-        [f"S{index}" for index in range(1, 9)], suite="all"
-    )
-    cases = {case["id"]: case for case in source_cases}
-    cases.update({case["benchmark_id"]: case for case in core_cases})
     records = [
         json.loads(line)
         for line in args.source.read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
-    evaluator = runner.evaluator
-    if any(str(record.get("case_id", "")).startswith("CORE-") for record in records):
+    cases: dict[str, dict[str, Any]] = {}
+    for suite_name, groups in (
+        ("all", list("ABCDEFGHIJKLM")),
+        ("core", [f"S{index}" for index in range(1, 9)]),
+        ("smoke", [f"S{index}" for index in range(1, 9)]),
+        ("common", [f"S{index}" for index in range(1, 9)]),
+        ("holdout", [f"S{index}" for index in range(1, 9)]),
+    ):
+        try:
+            loaded = runner.load_test_cases(groups, suite=suite_name)
+        except (FileNotFoundError, ValueError):
+            loaded = []
+        for case in loaded:
+            if case.get("id"):
+                cases[str(case["id"])] = case
+            if case.get("benchmark_id"):
+                cases[str(case["benchmark_id"])] = case
+
+    if args.suite:
+        runner.active_suite = args.suite
+    elif any(str(record.get("case_id", "")).startswith("SMOKE-") for record in records):
+        runner.active_suite = "smoke"
+    elif any(str(record.get("case_id", "")).startswith("COMMON-") for record in records):
+        runner.active_suite = "common"
+    elif any(str(record.get("case_id", "")).startswith("HOLDOUT-") for record in records):
+        runner.active_suite = "holdout"
+    elif any(str(record.get("case_id", "")).startswith("CORE-") for record in records):
         runner.active_suite = "core"
+
+    evaluator = runner.evaluator
+    catalog_path = Path(config.catalog_path)
+    catalog_meta = _load_catalog_meta(catalog_path)
+
+    # Read original run metadata when available to preserve submission_mode / action_policy / routing_mode
+    meta_path = args.source.parent / "run-metadata.json"
+    run_meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+    submission_mode = str(run_meta.get("qwen_submission_mode") or "constrained")
+    action_policy_mode = str(run_meta.get("action_policy_mode") or "D")
+    routing_mode = run_meta.get("routing_mode")
+    candidate_web = config.web_evidence_path_for_suite(runner.active_suite)
+    web_fixture_path: Path | None = candidate_web if candidate_web.exists() else None
+
     results = []
     for record in records:
         if args.only_review_required and record.get("outcome") != "REVIEW_REQUIRED":
             results.append(_evaluation_from_dict(record))
+        elif args.replay_production:
+            results.append(
+                asyncio.run(
+                    _replay_record_async(
+                        record,
+                        cases[record["case_id"]],
+                        evaluator,
+                        args.run_id,
+                        catalog_path=catalog_path,
+                        web_evidence_path=web_fixture_path,
+                        submission_mode=submission_mode,
+                        action_policy_mode=action_policy_mode,
+                        routing_mode=routing_mode,
+                    )
+                )
+            )
         else:
             results.append(
-                rescore_record(record, cases[record["case_id"]], evaluator, args.run_id)
+                rescore_record(
+                    record,
+                    cases[record["case_id"]],
+                    evaluator,
+                    args.run_id,
+                    catalog_meta=catalog_meta,
+                )
             )
     output = runner.export_reports(results)
     print(f"Rescored {len(results)} results to {output}")

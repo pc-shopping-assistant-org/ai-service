@@ -19,7 +19,7 @@ import re
 import unicodedata
 from typing import Any
 
-EVALUATOR_VERSION = "2.2.0"
+EVALUATOR_VERSION = "2.2.1"
 
 _MISSING = object()
 
@@ -33,6 +33,18 @@ _RENDERED_SPEC_RE = re.compile(
     r"^\s{2,}-\s+(?P<label>[a-zA-Z0-9_ /()-]+?):\s+(?P<value>.+?)\s*$"
 )
 _RENDERED_PRICE_RE = re.compile(r"(?P<digits>\d[\d,.]*)\s*VND", re.IGNORECASE)
+_PROSE_PRICE_VND_RE = re.compile(
+    r"(?<!\d)(\d{1,3}(?:[.,]\d{3})+|\d{6,})(?:\s*(?:vnd|vnđ|đ|dong))(?![a-z])",
+    re.IGNORECASE,
+)
+_PRICE_BUDGET_PREFIX_RE = re.compile(
+    r"(?:ngan sach|duoi|toi da|tam gia|khoang|budget|under|max|<=|<)\s*$",
+    re.IGNORECASE,
+)
+_PRICE_DENIAL_RE = re.compile(
+    r"(?:khong co thong tin gia|chua ro gia|khong co gia|khong xac dinh duoc gia|khong tim thay gia|missing price|no price)",
+    re.IGNORECASE,
+)
 _INCOMPLETE_SPEC_MARKER = "catalog chua du du lieu de xac nhan toan bo thong so yeu cau"
 
 
@@ -217,13 +229,20 @@ def eval_predicate(record: dict[str, Any], predicate: dict[str, Any]) -> tuple[b
 def extract_published_facts(
     rendered_text: str,
     accepted_products: list[dict[str, Any]],
+    *,
+    published_cards: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], set[str]]:
-    """Extract facts ACTUALLY rendered by canonical runtime blocks in `rendered_text`.
+    """Extract facts ACTUALLY rendered by canonical runtime blocks in `rendered_text`
+    and top-level canonical published product cards (`TurnResultV2.products`).
 
-    Does NOT infer facts from catalog_snapshot or selected_bindings. Only parses
-    the deterministic machine-formatted blocks emitted by `tools.py`:
-      - `- **<product.name>** — <price:,> VND · Còn hàng|Hết hàng`
-      - `  - <field label>: <rendered value>`
+    Does NOT infer facts from catalog_snapshot or selected_bindings, and NEVER promotes
+    unrendered `specifications` from cards into `published_facts`. Only parses:
+      - Machine-formatted blocks emitted by `tools.py`:
+        `- **<product.name>** — <price:,> VND · Còn hàng|Hết hàng`
+        `  - <field label>: <rendered value>`
+      - Canonical published `ProductCard.list_price` (when backed by accepted evidence
+        refs, non-empty answer text does not deny the price, and prose does not state
+        a contradicting VND amount).
 
     Returns `(published_facts, incomplete_product_ids)`.
     """
@@ -316,6 +335,96 @@ def extract_published_facts(
         # Blank line ends the current canonical product block.
         if not raw_line.strip():
             current_product = None
+
+    if published_cards and rendered_text.strip():
+        accepted_by_pid = {
+            str(p.get("product_id") or ""): p
+            for p in accepted_products
+            if p.get("product_id")
+        }
+        already_priced_pids = {
+            str(f.get("product_id") or "")
+            for f in facts
+            if f.get("field") == "price_vnd"
+        }
+        folded_text = _fold(rendered_text)
+        price_denied = bool(_PRICE_DENIAL_RE.search(folded_text))
+        allowed_accepted_prices = {
+            int(p_val)
+            for p in accepted_products
+            for p_val in [p.get("price") if p.get("price") is not None else p.get("price_vnd")]
+            if _is_number(p_val)
+        }
+        prose_prices: list[int] = []
+        for match in _PROSE_PRICE_VND_RE.finditer(folded_text):
+            prefix = folded_text[max(0, match.start() - 28) : match.start()]
+            if _PRICE_BUDGET_PREFIX_RE.search(prefix):
+                continue
+            digits = re.sub(r"[.,]", "", match.group(1))
+            if digits.isdigit() and int(digits) >= 100_000:
+                prose_prices.append(int(digits))
+
+        for card in published_cards:
+            if not isinstance(card, dict):
+                continue
+            pid = str(card.get("product_id") or card.get("id") or "")
+            if not pid or pid in already_priced_pids or pid not in accepted_by_pid:
+                continue
+            accepted_prod = accepted_by_pid[pid]
+            card_ref = str(card.get("evidence_ref") or accepted_prod.get("evidence_ref") or "")
+            if accepted_prod.get("evidence_ref") and card_ref != str(accepted_prod.get("evidence_ref")):
+                continue
+            raw_price = card.get("list_price")
+            if raw_price is None:
+                raw_price = card.get("price_vnd")
+            if not _is_number(raw_price):
+                continue
+            card_price = int(raw_price)
+            if price_denied:
+                continue
+            contradicting = [
+                stated
+                for stated in prose_prices
+                if stated != card_price and stated not in allowed_accepted_prices
+            ]
+            if contradicting:
+                facts.append(
+                    {
+                        "product_id": pid,
+                        "evidence_ref": card_ref,
+                        "field": "price_vnd",
+                        "value": contradicting[0],
+                        "rendered_value": f"{contradicting[0]:,} VND",
+                        "source": "prose_price_contradiction",
+                    }
+                )
+                already_priced_pids.add(pid)
+                continue
+            # Also reject single-product card contradiction when another accepted product's price isn't applicable
+            if len(accepted_by_pid) == 1 and prose_prices and card_price not in prose_prices:
+                facts.append(
+                    {
+                        "product_id": pid,
+                        "evidence_ref": card_ref,
+                        "field": "price_vnd",
+                        "value": prose_prices[0],
+                        "rendered_value": f"{prose_prices[0]:,} VND",
+                        "source": "prose_price_contradiction",
+                    }
+                )
+                already_priced_pids.add(pid)
+                continue
+            facts.append(
+                {
+                    "product_id": pid,
+                    "evidence_ref": card_ref,
+                    "field": "price_vnd",
+                    "value": card_price,
+                    "rendered_value": f"{card_price:,} VND",
+                    "source": "canonical_product_card",
+                }
+            )
+            already_priced_pids.add(pid)
 
     return facts, incomplete_pids
 

@@ -420,10 +420,15 @@ class FrozenProductCatalog:
             for item in source.get("variants") or []
             if str(item.get("variant_id")) == str(public.get("variant_id"))
         )
+        variant_in_stock = (
+            int(variant.get("quantity") or 0) > 0
+            and str(variant.get("status") or "ACTIVE").upper() == "ACTIVE"
+        )
         return ProductEvidence(
             product_id=UUID(public["product_id"]),
             name=public["name"],
             price_vnd=public["price"],
+            in_stock=variant_in_stock,
             specifications=public.get("specifications") or {},
             evidence_ref=self._product_evidence_ref(source, variant),
             retrieved_at=_FIXED_RETRIEVED_AT,
@@ -994,6 +999,7 @@ class BenchmarkNativeChatModel:
         temperature: float,
         top_p: float,
         max_tokens: int,
+        transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.model_name = model_name
         self.base_url = base_url.rstrip("/")
@@ -1002,6 +1008,7 @@ class BenchmarkNativeChatModel:
         self.temperature = temperature
         self.top_p = top_p
         self.max_tokens = max_tokens
+        self.transport = transport
         self.tools: list[dict[str, Any]] = []
         self.options: dict[str, Any] = {}
         self.events: list[dict[str, Any]] = []
@@ -1114,7 +1121,9 @@ class BenchmarkNativeChatModel:
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         started = time.perf_counter()
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
+        async with httpx.AsyncClient(
+            timeout=self.timeout, transport=self.transport
+        ) as client:
             response = await _post_with_transient_retries(
                 client,
                 f"{self.base_url}/chat/completions",
@@ -1549,17 +1558,31 @@ class ProductionAgentRuntime:
             if not isinstance(row, dict):
                 continue
             pid = str(row.get("product_id") or "")
+            row_variants = [v for v in (row.get("variants") or []) if isinstance(v, dict)]
+            row_in_stock = any(
+                int(v.get("quantity") or 0) > 0
+                and str(v.get("status") or "ACTIVE").upper() == "ACTIVE"
+                for v in row_variants
+            )
             meta = {
                 "product_id": pid,
                 "brand": row.get("brand_name"),
                 "category": row.get("category_name"),
+                "in_stock": row_in_stock,
                 "specifications": row.get("specifications") or {},
             }
             if pid:
                 self._catalog_meta[pid] = meta
-            for variant in row.get("variants") or []:
-                if isinstance(variant, dict) and variant.get("variant_id"):
-                    self._variant_meta[str(variant["variant_id"])] = meta
+            for variant in row_variants:
+                if variant.get("variant_id"):
+                    v_in_stock = (
+                        int(variant.get("quantity") or 0) > 0
+                        and str(variant.get("status") or "ACTIVE").upper() == "ACTIVE"
+                    )
+                    self._variant_meta[str(variant["variant_id"])] = {
+                        **meta,
+                        "in_stock": v_in_stock,
+                    }
         if web_evidence_path is not None:
             fixture = _fixed_web_evidence(str(web_evidence_path.resolve()))
             strict_web = web_evidence_path.name != "web_evidence.json"
@@ -1785,10 +1808,32 @@ class ProductionAgentRuntime:
                 if isinstance(prod, dict)
                 and str(prod.get("evidence_ref") or "") in set(accepted_refs)
             ]
+            published_cards = [
+                {
+                    "product_id": str(prod.get("product_id") or ""),
+                    "evidence_ref": str(prod.get("evidence_ref") or ""),
+                    "name": prod.get("name"),
+                    "list_price": prod.get("price"),
+                    "in_stock": prod.get("in_stock"),
+                }
+                for prod in accepted_products
+                if prod.get("product_id")
+            ]
             published_facts, incomplete_spec_products = extract_published_facts(
-                text, accepted_products
+                text, accepted_products, published_cards=published_cards
             )
-            trace.append({"event": "agent_state", **agent_state})
+            trace.append(
+                {
+                    "event": "agent_state",
+                    **agent_state,
+                    "published_text": text,
+                    "accepted_evidence_refs": accepted_refs,
+                    "selected_bindings": selected_bindings,
+                    "published_cards": published_cards,
+                    "published_facts": published_facts,
+                    "incomplete_spec_products": sorted(incomplete_spec_products),
+                }
+            )
             usage: Counter[str] = Counter()
             for event in events:
                 usage.update(event.get("usage") or {})
@@ -1912,6 +1957,7 @@ class ProductionAgentRuntime:
                 "agent_state": agent_state,
                 "accepted_evidence_refs": accepted_refs,
                 "selected_bindings": selected_bindings,
+                "published_cards": published_cards,
                 "published_facts": published_facts,
                 "incomplete_spec_products": sorted(incomplete_spec_products),
             },

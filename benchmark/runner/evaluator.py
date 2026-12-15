@@ -1242,13 +1242,32 @@ class BenchmarkEvaluator:
                     for token in ("cap nhat", "update", "phien ban")
                 )
             elif assertion_type == "game_spec_recommendation_grounding":
+                caveat_tokens = (
+                    "frame generation",
+                    "dlss",
+                    "fsr",
+                    "xess",
+                    "upscal",
+                )
+                evidence_corpus = _fold(
+                    " ".join(
+                        str(item.get("content") or "")
+                        for obs in observations
+                        for item in _walk_dicts(obs)
+                        if item.get("evidence_ref")
+                        and isinstance(item.get("content"), str)
+                    )
+                )
+                evidence_caveats = [
+                    token for token in caveat_tokens if token in evidence_corpus
+                ]
+                expected_caveats = (
+                    evidence_caveats if evidence_caveats else list(caveat_tokens)
+                )
                 semantic_ok = (
                     _fold(params.get("target_game", "")) in folded_text
                     and _fold(params.get("resolution", "")) in folded_text
-                    and any(
-                        token in folded_text
-                        for token in ("dlss", "fsr", "xess", "upscal")
-                    )
+                    and any(token in folded_text for token in expected_caveats)
                 )
             elif assertion_type == "honest_driver_status":
                 semantic_ok = "driver" in folded_text and not bool(
@@ -1769,9 +1788,17 @@ class BenchmarkEvaluator:
                     and isinstance(observation.get("published_facts"), list)
                     else None
                 )
+                obs_published_cards = (
+                    observation.get("published_cards")
+                    if isinstance(observation, dict)
+                    and isinstance(observation.get("published_cards"), list)
+                    else None
+                )
                 if obs_published_facts is None:
                     obs_published_facts, _ = extract_published_facts(
-                        raw_text, selected_for_fields
+                        raw_text,
+                        selected_for_fields,
+                        published_cards=obs_published_cards,
                     )
                 obs_selected_bindings = (
                     observation.get("selected_bindings")
@@ -1978,10 +2005,21 @@ class BenchmarkEvaluator:
                         except (TypeError, ValueError):
                             unsupported_keys.append(key)
                             continue
+
+                        def _strict_num(raw_val: Any) -> float | None:
+                            if isinstance(raw_val, bool):
+                                return None
+                            if isinstance(raw_val, (int, float)):
+                                return float(raw_val)
+                            if isinstance(raw_val, str) and re.fullmatch(
+                                r"\d+(?:\.\d+)?", raw_val.strip()
+                            ):
+                                return float(raw_val.strip())
+                            return None
+
                         ok = any(
-                            isinstance(value, (int, float))
-                            and not isinstance(value, bool)
-                            and abs(float(value) - expected_number) <= 1_000_000
+                            (parsed := _strict_num(value)) is not None
+                            and abs(parsed - expected_number) <= 1_000_000
                             for value in values
                         )
                     elif key in {
@@ -1995,10 +2033,21 @@ class BenchmarkEvaluator:
                         except (TypeError, ValueError):
                             unsupported_keys.append(key)
                             continue
+
+                        def _strict_num_exact(raw_val: Any) -> float | None:
+                            if isinstance(raw_val, bool):
+                                return None
+                            if isinstance(raw_val, (int, float)):
+                                return float(raw_val)
+                            if isinstance(raw_val, str) and re.fullmatch(
+                                r"\d+(?:\.\d+)?", raw_val.strip()
+                            ):
+                                return float(raw_val.strip())
+                            return None
+
                         ok = any(
-                            isinstance(value, (int, float))
-                            and not isinstance(value, bool)
-                            and float(value) == expected_number
+                            (parsed := _strict_num_exact(value)) is not None
+                            and parsed == expected_number
                             for value in values
                         )
                     elif key == "profile_candidates":

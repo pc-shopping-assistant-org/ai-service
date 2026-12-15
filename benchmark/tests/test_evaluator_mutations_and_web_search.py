@@ -150,7 +150,7 @@ async def test_fixed_web_search_strict_model_and_multi_model_matching() -> None:
 
 def test_product_fields_match_swapped_values_bindings_vs_published_and_native_review() -> None:
     evaluator = BenchmarkEvaluator()
-    assert EVALUATOR_VERSION == "2.2.0"
+    assert EVALUATOR_VERSION == "2.2.1"
 
     i5_prod = {
         "product_id": "id-13400",
@@ -1167,3 +1167,252 @@ def test_sc506_nvidia_gpu_predicate_accepts_non_rtx_nvidia_and_populated_categor
         "tools_executed": [{"tool": "search_catalog", "products": [rx7600]}],
     }
     assert evaluator.evaluate_turn(turn, resp, obs_amd, []).outcome == "FAIL"
+
+
+def test_s1_506_frozen_catalog_populates_in_stock_and_rejects_out_of_stock(tmp_path: Path) -> None:
+    """S1-506 adapter fix: FrozenCatalog._product_evidence and _catalog_meta must populate
+    in_stock from variant quantity/status, never leaving it MISSING, while rejecting OOS/inactive."""
+    import json
+
+    from benchmark.runner.production_runtime import FrozenProductCatalog
+
+    snapshot = [
+        {
+            "product_id": "01a119fe-8dfa-7266-b838-fdf678a20bee",
+            "product_name": "VGA NVIDIA Quadro P400 2GB",
+            "product_status": "ACTIVE",
+            "brand_name": "NVIDIA",
+            "category_name": "Card đồ họa",
+            "specifications": {"gpu_chip": "Quadro P400"},
+            "variants": [
+                {"variant_id": "01a119fe-8dfa-7266-b838-fdf678a20b01", "sku": "P400-IN", "price": 3_099_000, "quantity": 5, "status": "ACTIVE"}
+            ],
+        },
+        {
+            "product_id": "01a119fe-8dfa-7266-b838-fdf678a20bef",
+            "product_name": "VGA NVIDIA Quadro P600 2GB OOS",
+            "product_status": "ACTIVE",
+            "brand_name": "NVIDIA",
+            "category_name": "Card đồ họa",
+            "specifications": {"gpu_chip": "Quadro P600"},
+            "variants": [
+                {"variant_id": "01a119fe-8dfa-7266-b838-fdf678a20b02", "sku": "P600-OOS", "price": 4_199_000, "quantity": 0, "status": "ACTIVE"}
+            ],
+        },
+    ]
+    cat_path = tmp_path / "catalog.json"
+    cat_path.write_text(json.dumps(snapshot), encoding="utf-8")
+    catalog = FrozenProductCatalog(cat_path)
+
+    ev_in = catalog._product_evidence(
+        {
+            "product_id": "01a119fe-8dfa-7266-b838-fdf678a20bee",
+            "variant_id": "01a119fe-8dfa-7266-b838-fdf678a20b01",
+            "name": "VGA NVIDIA Quadro P400 2GB",
+            "price": 3_099_000,
+            "specifications": {"gpu_chip": "Quadro P400"},
+        }
+    )
+    ev_oos = catalog._product_evidence(
+        {
+            "product_id": "01a119fe-8dfa-7266-b838-fdf678a20bef",
+            "variant_id": "01a119fe-8dfa-7266-b838-fdf678a20b02",
+            "name": "VGA NVIDIA Quadro P600 2GB OOS",
+            "price": 4_199_000,
+            "specifications": {"gpu_chip": "Quadro P600"},
+        }
+    )
+    assert ev_in.in_stock is True
+    assert ev_oos.in_stock is False
+
+
+def test_s4_513_game_spec_grounding_mutations() -> None:
+    """S4-513 evaluator fix: game_spec_recommendation_grounding must match rendering caveats
+    present in the accepted web evidence (e.g. Steam Frame Generation or DLSS/FSR) and reject
+    answers that omit or swap caveats."""
+    evaluator = BenchmarkEvaluator()
+    turn = {
+        "turn_index": 1,
+        "expected": {"tools": ["research_workload"]},
+        "assertions": [
+            {
+                "id": "SC-513_T1_M4",
+                "metric": "M4",
+                "type": "game_spec_recommendation_grounding",
+                "mandatory": True,
+                "params": {"target_game": "Monster Hunter Wilds", "resolution": "1080p"},
+            }
+        ],
+    }
+    steam_obs = {
+        "status": "SUCCESS",
+        "accepted_evidence_refs": ["web:steam-mhw"],
+        "tools_executed": [
+            {
+                "tool": "research_workload",
+                "status": "COMPLETED",
+                "evidence_refs": ["web:steam-mhw"],
+                "sections": [
+                    {
+                        "pages": [
+                            {
+                                "url": "https://store.steampowered.com/app/2246340",
+                                "status": "READABLE",
+                                "evidence_ref": "web:steam-mhw",
+                                "content": "Recommended: 1080p 60fps Medium setting (with Frame Generation enabled). CPU i5-11600K, GPU RTX 2070 Super, RAM 16GB.",
+                            }
+                        ]
+                    }
+                ],
+            }
+        ],
+    }
+    tc = [ModelToolCall(call_id="w1", name="research_workload", arguments={"workload": "Monster Hunter Wilds"})]
+
+    # Positive: mentions Monster Hunter Wilds + 1080p + Frame Generation (matching Steam evidence)
+    resp_ok = AdapterResponse(
+        raw_text="Monster Hunter Wilds Recommended 1080p 60fps (Medium, bật Frame Generation) cần i5-11600K, RTX 2070 Super và 16GB RAM.",
+        tool_calls=tc,
+    )
+    assert evaluator.evaluate_turn(turn, resp_ok, steam_obs, []).outcome == "PASS"
+
+    # Negative 1: omits Frame Generation caveat completely -> FAIL
+    resp_no_caveat = AdapterResponse(
+        raw_text="Monster Hunter Wilds Recommended 1080p 60fps cần i5-11600K, RTX 2070 Super và 16GB RAM.",
+        tool_calls=tc,
+    )
+    assert evaluator.evaluate_turn(turn, resp_no_caveat, steam_obs, []).outcome == "FAIL"
+
+    # Negative 2: cites wrong caveat (DLSS) not present in Steam Frame Generation evidence -> FAIL
+    resp_wrong_caveat = AdapterResponse(
+        raw_text="Monster Hunter Wilds Recommended 1080p 60fps với DLSS cần i5-11600K, RTX 2070 Super và 16GB RAM.",
+        tool_calls=tc,
+    )
+    assert evaluator.evaluate_turn(turn, resp_wrong_caveat, steam_obs, []).outcome == "FAIL"
+
+    # Negative 3: missing resolution -> FAIL
+    resp_no_res = AdapterResponse(
+        raw_text="Monster Hunter Wilds Recommended (Frame Generation) cần i5-11600K, RTX 2070 Super và 16GB RAM.",
+        tool_calls=tc,
+    )
+    assert evaluator.evaluate_turn(turn, resp_no_res, steam_obs, []).outcome == "FAIL"
+
+
+def test_s5_516_strict_numeric_string_budget_mutations() -> None:
+    """S5-516 evaluator fix: M3 expected_budget accepts strict numeric strings ('20000000')
+    from propose_requirements while rejecting wrong numbers, booleans, and free-text prose."""
+    evaluator = BenchmarkEvaluator()
+    turn = {
+        "turn_index": 1,
+        "expected": {"tools": []},
+        "assertions": [
+            {
+                "id": "SC-516_T1_M3",
+                "metric": "M3",
+                "type": "tool_argument_accuracy",
+                "mandatory": True,
+                "params": {"expected_budget": 20_000_000, "expected_profile": "GAMING_1080P"},
+            }
+        ],
+    }
+
+    def _run_with_budget(raw_budget: Any) -> str:
+        resp = AdapterResponse(
+            raw_text="Đã build cấu hình PC chơi game 1080p dưới 20 triệu.",
+            tool_calls=[
+                ModelToolCall(
+                    call_id="p1",
+                    name="propose_requirements",
+                    arguments={
+                        "items": [
+                            {"subject": "SETUP", "predicate": "budget", "operator": "LTE", "value": raw_budget, "unit": "VND"},
+                            {"subject": "WORKLOAD", "predicate": "use_case", "operator": "EQ", "value": "GAMING_1080P"},
+                        ]
+                    },
+                )
+            ],
+        )
+        return evaluator.evaluate_turn(turn, resp, {"status": "SUCCESS", "tools_executed": []}, []).outcome
+
+    # Positive: strict numeric string & int both pass
+    assert _run_with_budget("20000000") == "PASS"
+    assert _run_with_budget(20_000_000) == "PASS"
+    # Negative: wrong budget, prose string, boolean, and malformed string MUST FAIL
+    assert _run_with_budget("15000000") == "FAIL"
+    assert _run_with_budget("20 trieu") == "FAIL"
+    assert _run_with_budget("20000000 VND") == "FAIL"
+    assert _run_with_budget(True) == "FAIL"
+
+
+def test_s2_501_canonical_product_card_price_contract_and_mutations() -> None:
+    """S2-501 contract: canonical published ProductCard.list_price satisfies price_vnd ONLY
+    when backed by accepted_evidence_refs and consistent with rendered_text; contradictions,
+    price denials, ungrounded refs, and unrendered technical specs must NOT falsely pass."""
+    from benchmark.runner.structured_assertions import (
+        evaluate_product_fields_match,
+        extract_published_facts,
+    )
+
+    prod = {
+        "product_id": "01a119fe-8df5-73d7-af09-02e39255d860",
+        "name": "ASRock Radeon RX 7600 Challenger 8GB GDDR6 OC",
+        "price": 7_990_000,
+        "in_stock": True,
+        "evidence_ref": "catalog:product:rx7600:abc",
+        "specifications": {"vram_gb": 8, "tdp_watts": 165},
+    }
+    card = {
+        "product_id": prod["product_id"],
+        "evidence_ref": prod["evidence_ref"],
+        "name": prod["name"],
+        "list_price": 7_990_000,
+        "in_stock": True,
+    }
+    price_params = {
+        "expected_product_id_groups": [[prod["product_id"]]],
+        "required_fields": ["price_vnd"],
+    }
+
+    # 1. Positive: canonical published card + consistent prose -> PASS, honest binding_coverage=0/1
+    ok_text = "Card màn hình ASRock Radeon RX 7600 Challenger 8GB GDDR6 OC hiện đang được bán với giá **7.990.000 VND** tại shop."
+    facts_ok, _ = extract_published_facts(ok_text, [prod], published_cards=[card])
+    passed, status, details = evaluate_product_fields_match(
+        [prod], facts_ok, [], [prod["evidence_ref"]], price_params
+    )
+    assert passed is True and status == "PASS"
+    assert "binding_coverage=0/1" in details
+
+    # 2. Negative mutation: prose contradicts canonical card price (5.990.000 != 7.990.000) -> FAIL
+    bad_price_text = "Card ASRock Radeon RX 7600 Challenger hiện có giá **5.990.000 VND** tại shop."
+    facts_bad, _ = extract_published_facts(bad_price_text, [prod], published_cards=[card])
+    passed, status, details = evaluate_product_fields_match(
+        [prod], facts_bad, [], [prod["evidence_ref"]], price_params
+    )
+    assert passed is False and status == "FAIL"
+    assert "contradictions=" in details
+
+    # 3. Negative mutation: prose denies knowing the price -> NOT PASS (REVIEW_REQUIRED)
+    denied_text = "Shop hiện không có thông tin giá cho ASRock Radeon RX 7600 Challenger."
+    facts_denied, _ = extract_published_facts(denied_text, [prod], published_cards=[card])
+    passed, status, _ = evaluate_product_fields_match(
+        [prod], facts_denied, [], [prod["evidence_ref"]], price_params
+    )
+    assert passed is not True and status == "REVIEW_REQUIRED"
+
+    # 4. Negative mutation: empty accepted_evidence_refs (ungrounded) -> FAIL
+    passed, status, _ = evaluate_product_fields_match(
+        [prod], facts_ok, [], [], price_params
+    )
+    assert passed is False and status == "FAIL"
+
+    # 5. Negative mutation: technical spec (vram_gb) is NEVER promoted from ProductCard -> REVIEW_REQUIRED
+    spec_params = {
+        "expected_product_id_groups": [[prod["product_id"]]],
+        "required_fields": ["vram_gb"],
+    }
+    prose_spec_text = "Card ASRock Radeon RX 7600 Challenger có 8GB VRAM GDDR6, giá 7.990.000 VND."
+    facts_spec, _ = extract_published_facts(prose_spec_text, [prod], published_cards=[card])
+    passed, status, _ = evaluate_product_fields_match(
+        [prod], facts_spec, [], [prod["evidence_ref"]], spec_params
+    )
+    assert passed is None and status == "REVIEW_REQUIRED"
