@@ -7,10 +7,9 @@ import httpx
 import pytest
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
+from ai_service.capabilities.assistant.react.actions import FlexibleDecision
 from ai_service.capabilities.assistant.react.contracts import (
-    AnswerCandidate,
     CompletionRequirement,
-    ToolCall,
     ToolContext,
 )
 from ai_service.capabilities.assistant.react.tools import ToolDispatcher
@@ -20,7 +19,7 @@ from ai_service.capabilities.assistant.requirements.contracts import (
 from ai_service.capabilities.pc_builder.application.service import (
     PCBuildApplicationService,
 )
-from ai_service.infrastructure.graph.react import ReactDecision, build_react_graph
+from ai_service.infrastructure.graph.flexible import build_flexible_graph
 from ai_service.infrastructure.search.trafilatura_reader import TrafilaturaReader
 
 URL = "https://www.asus.com/motherboards-components/graphics-cards/tuf-gaming/tuf-rtx5070ti-o16g-gaming/techspec/"
@@ -45,21 +44,28 @@ class Model:
 
     async def decide(self, message, transcript, allowed, repair, context=None):
         if not transcript:
-            return ReactDecision(
-                calls=[
-                    ToolCall(
-                        call_id="page", name="read_web_page", arguments={"url": URL}
-                    )
-                ]
+            return FlexibleDecision(
+                action={
+                    "kind": "CALL_TOOL",
+                    "call": {
+                        "call_id": "page",
+                        "name": "read_web_page",
+                        "arguments": {"url": URL},
+                    },
+                }
             )
         if self.fail_after_read:
             raise RuntimeError("explanation failed after committed tool")
         fact = transcript[0].result.result.facts[0]
         assert fact.fact.value == (329.0, 140.0, 62.5)
-        return ReactDecision(
-            answer=AnswerCandidate(
-                text="Untrusted 999 mm", evidence_refs=[fact.evidence_ref]
-            )
+        return FlexibleDecision(
+            action={
+                "kind": "FINAL_ANSWER",
+                "answer": {
+                    "text": "Untrusted 999 mm",
+                    "evidence_refs": [fact.evidence_ref],
+                },
+            }
         )
 
 
@@ -97,18 +103,21 @@ async def test_curated_facts_survive_postgres_reopen_without_refetch(
         execution_allowed=True,
     )
     dispatcher = ToolDispatcher(
-        NoCatalog(), PCBuildApplicationService(), reader=TrafilaturaReader()
+        NoCatalog(),
+        PCBuildApplicationService(),
+        reader=TrafilaturaReader(validate_public_urls=False),
     )
     required = [CompletionRequirement(kind="ANSWER")]
     try:
         async with AsyncPostgresSaver.from_conn_string(postgres_dsn) as saver:
             await saver.setup()
-            graph = build_react_graph(
+            graph = build_flexible_graph(
                 Model(fail_after_read=True),
                 dispatcher,
                 ctx,
                 required,
                 Budget(),
+                conversation_revision=0,
                 checkpointer=saver,
             )
             with pytest.raises(RuntimeError, match="explanation failed"):
@@ -124,8 +133,14 @@ async def test_curated_facts_survive_postgres_reopen_without_refetch(
                 == "STRUCTURED"
             )
         async with AsyncPostgresSaver.from_conn_string(postgres_dsn) as saver:
-            graph = build_react_graph(
-                Model(), dispatcher, ctx, required, Budget(), checkpointer=saver
+            graph = build_flexible_graph(
+                Model(),
+                dispatcher,
+                ctx,
+                required,
+                Budget(),
+                conversation_revision=0,
+                checkpointer=saver,
             )
             result = await graph.ainvoke(None, config, durability="sync")
             assert result["phase"] == "READY_TO_PUBLISH"
