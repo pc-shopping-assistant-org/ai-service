@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import AliasChoices, Field, HttpUrl, JsonValue, SecretStr
+from pydantic import AliasChoices, Field, HttpUrl, JsonValue, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ai_service.config.enums import (
@@ -48,6 +48,14 @@ class Settings(BaseSettings):
     action_routing_mode: RoutingMode | None = None
     action_routing_recovery: bool = False
     action_semantic_repair: bool = False
+
+    @field_validator("action_routing_mode", mode="before")
+    @classmethod
+    def _coerce_legacy_routing_mode(cls, value: object) -> object:
+        # Legacy RULE_BASED routing was removed; coerce old env configs safely to OFF.
+        if isinstance(value, str) and value.strip().lower() == "rule_based":
+            return RoutingMode.OFF
+        return value
     log_level: LogLevel = LogLevel.INFO
     jwt_jwks_url: HttpUrl | None = None
     jwt_issuer: str = Field(default="http://identity-service", min_length=1)

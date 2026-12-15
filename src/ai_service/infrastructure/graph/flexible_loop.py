@@ -21,7 +21,6 @@ from ai_service.capabilities.assistant.react.action_policy import (
     required_read,
     requires_catalog,
     semantic_feedback,
-    turn_intents,
 )
 from ai_service.capabilities.assistant.react.actions import (
     ActionKind,
@@ -567,9 +566,7 @@ def build_loop_nodes(
         )
         policy = runtime.policy(state)
         intents: frozenset[RequestIntent] = frozenset()
-        if policy.mode == RoutingMode.RULE_BASED:
-            intents = turn_intents(state["message"], ctx, transcript)
-        elif policy.mode == RoutingMode.LLM and state.get("turn_route"):
+        if policy.mode == RoutingMode.LLM and state.get("turn_route"):
             intents = TurnRoute.model_validate(state["turn_route"]).relevant()
             if feedback and feedback.code == "MISSING_EVIDENCE" and policy.routing_recovery:
                 # Independent validation can contradict even a well-formed route.

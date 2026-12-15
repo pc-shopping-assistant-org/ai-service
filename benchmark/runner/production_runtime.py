@@ -1652,7 +1652,6 @@ class ProductionAgentRuntime:
 
                 policy_kwargs["router"] = NativeTaskExtractor(self.provider, attempts)
                 policy_kwargs["action_policy"] = ActionPolicyConfig(
-                    soft_routing=self.action_policy_mode in {"C", "D"},
                     routing_mode=self.routing_mode,
                     routing_recovery=self.action_policy_mode == "D",
                     semantic_repair=self.action_policy_mode == "D",

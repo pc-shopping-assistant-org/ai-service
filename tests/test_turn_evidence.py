@@ -8,9 +8,7 @@ from test_saved_build_explanation import saved_context
 
 from ai_service.capabilities.assistant.react.action_policy import (
     ActionPolicyConfig,
-    RequestIntent,
     semantic_feedback,
-    turn_intents,
 )
 from ai_service.capabilities.assistant.react.actions import (
     FinalAnswerAction,
@@ -78,7 +76,7 @@ def source(ctx, quote="i5-12400: 12 threads", domain="intel.com", ref="page"):
 async def test_plain_claim_cannot_publish_even_on_revalidation(enabled):
     ctx = context()
     policy = ActionPolicyConfig(
-        soft_routing=enabled, routing_recovery=enabled, semantic_repair=enabled
+        routing_recovery=enabled, semantic_repair=enabled
     )
     binding = FlexiblePublicationInput(
         accepted=base_snapshot(ctx),
@@ -128,7 +126,6 @@ def test_both_paths_require_the_selected_subject_attribute_and_final_domain(
 ):
     ctx = context()
     ctx.task_message = INTEL
-    assert turn_intents(INTEL, ctx, []) == {RequestIntent.HARDWARE}
     row, excerpt = source(ctx, quote, domain)
     other, _ = source(ctx, ref="unselected")
     fields = {
@@ -252,10 +249,6 @@ def test_driver_and_compatibility_are_distinct_obligations():
     ctx = context()
     ctx.task_message = "Ryzen 7600 và B650 có tương thích không? Tìm driver cho RX 6600"
     pair, quote = source(ctx, "Ryzen 7600 compatible with B650", "example.org")
-    assert turn_intents(ctx.task_message, ctx, []) == {
-        RequestIntent.COMPATIBILITY,
-        RequestIntent.DRIVER,
-    }
     with pytest.raises(AnswerValidationError, match="research_driver"):
         validate_response(
             RespondAction(text="Kết quả", evidence_refs=["page"], web_excerpts=[quote]),
