@@ -908,37 +908,68 @@ def validate_answer(
     from .evidence_requirements import catalog_fields
 
     missing_specs = False
-    catalog_only = bool(fallback_catalog_products) and selected == {
-        product.evidence_ref for product in fallback_catalog_products
-    } and all(isinstance(item, (CatalogResult, DetailsResult, ComparisonResult))
-              for item in selected_results)
+    catalog_refs = {product.evidence_ref for product in fallback_catalog_products}
+    catalog_only = (
+        bool(catalog_refs)
+        and selected == catalog_refs
+        and all(
+            isinstance(item, (CatalogResult, DetailsResult, ComparisonResult))
+            for item in selected_results
+        )
+    )
     bindings = candidate.catalog_bindings
     if bindings and (
-        candidate.specs or {b.ref for b in bindings} - selected
+        candidate.specs
+        or {b.ref for b in bindings} - selected
         or len({(b.ref, b.key) for b in bindings}) != len(bindings)
     ):
         raise AnswerValidationError(
-            "Select unique fields on the cited products", repair_code="MISSING_EVIDENCE",
+            "Select unique fields on the cited products",
+            repair_code="MISSING_EVIDENCE",
             missing_fields=["submit_result.specs"],
         )
-    if (candidate.specs or bindings) and not catalog_only:
+    if (bindings and ({b.ref for b in bindings} - catalog_refs)) or (
+        candidate.specs and not catalog_refs
+    ):
         raise AnswerValidationError(
             "Select catalog products for specification fields",
-            repair_code="MISSING_EVIDENCE", missing_fields=["submit_result.refs"],
+            repair_code="MISSING_EVIDENCE",
+            missing_fields=["submit_result.refs"],
         )
     rendered_specs = False
-    if catalog_only:
+    if catalog_only or bindings or candidate.specs:
         targets = {pid for task in required for pid in task.product_ids}
         for product in fallback_catalog_products:
-            fields = catalog_fields(context.task_message or "", candidate, product)
-            incomplete = any(b.ref == product.evidence_ref and b.key is None for b in bindings)
+            if catalog_only:
+                fields = catalog_fields(context.task_message or "", candidate, product)
+                incomplete = any(
+                    b.ref == product.evidence_ref and b.key is None for b in bindings
+                )
+            else:
+                fields = list(dict.fromkeys(candidate.specs))
+                incomplete = False
+                for binding in bindings:
+                    if binding.ref != product.evidence_ref:
+                        continue
+                    if binding.key is None:
+                        incomplete = True
+                        continue
+                    if product.display_spec(binding.key) is None:
+                        raise AnswerValidationError(
+                            "Catalog field outside the selected snapshot",
+                            repair_code="MISSING_EVIDENCE",
+                            missing_fields=["submit_result.specs"],
+                        )
+                    if binding.key not in fields:
+                        fields.append(binding.key)
             if not fields and not incomplete:
                 continue
             rendered_specs = True
             if targets and product.product_id not in targets:
                 raise AnswerValidationError(
                     "Specification evidence outside the selected products",
-                    repair_code="MISSING_EVIDENCE", missing_fields=["submit_result.refs"],
+                    repair_code="MISSING_EVIDENCE",
+                    missing_fields=["submit_result.refs"],
                 )
             # A specification submission selects fields, never their values.
             # Render the same snapshot on initial validation and on publication.
@@ -952,7 +983,9 @@ def validate_answer(
                     lines.append(f"  - {field.replace('_', ' ')}: {value}")
             if incomplete:
                 missing_specs = True
-                lines.append("  - Catalog chưa đủ dữ liệu để xác nhận toàn bộ thông số yêu cầu.")
+                lines.append(
+                    "  - Catalog chưa đủ dữ liệu để xác nhận toàn bộ thông số yêu cầu."
+                )
             canonical_blocks.append("\n".join(lines))
     if fallback_catalog_products and not explanation_text and not rendered_specs:
         canonical_blocks.append(
@@ -1069,9 +1102,12 @@ def validate_answer(
             explanation_text, build, selected_results, saved
         )
     sections: list[str] = []
-    if explanation_text and not rendered_specs:
+    if explanation_text and not (rendered_specs and catalog_only):
         # Facts/financial output remain canonical in typed UI payloads and
         # verified blocks below. This is explicitly an LLM interpretation.
+        # Catalog-only spec answers keep explanation suppressed so unverified
+        # catalog claims never leak; mixed web/build answers preserve their
+        # grounded explanation alongside canonical bound catalog specs.
         sections.append(explanation_text)
     sections.extend(block for block in canonical_blocks if block.strip())
     if not sections:

@@ -31,13 +31,26 @@ from ai_service.application.ports.web_search import (
 from ai_service.capabilities.assistant.conversation_core import ConsultationStateV1
 from ai_service.capabilities.assistant.provenance import canonical_hash
 from ai_service.capabilities.assistant.react.action_policy import ActionPolicyConfig
-from ai_service.capabilities.assistant.react.actions import ActionKind, RepairFeedback
-from ai_service.capabilities.assistant.react.contracts import (
-    CompletionRequirement,
-    ProductEvidence,
-    ToolName,
+from ai_service.capabilities.assistant.react.actions import (
+    ActionKind,
+    FinalAnswerAction,
+    RepairFeedback,
 )
-from ai_service.capabilities.assistant.react.outcomes import TaskOutcome
+from ai_service.capabilities.assistant.react.contracts import (
+    AnswerCandidate,
+    CatalogBinding,
+    CompletionRequirement,
+    ConsultationExplanation,
+    ProductEvidence,
+    ToolCall,
+    ToolName,
+    WebExcerpt,
+)
+from ai_service.capabilities.assistant.react.outcomes import (
+    AnswerValidationError,
+    TaskOutcome,
+    validate_final_answer,
+)
 from ai_service.capabilities.assistant.react.published_state import (
     FlexiblePublishedState,
 )
@@ -1206,3 +1219,347 @@ async def test_plain_text_promotion_on_empty_lookup_persists_final_decision_for_
     accepted = AcceptedConversationSnapshot.model_validate(result["accepted_snapshot"])
     assert accepted.flexible is not None and accepted.flexible.answer is not None
     assert accepted.flexible.answer.outcome == "INSUFFICIENT_EVIDENCE"
+
+
+# ---------------------------------------------------------------------------
+# Step 3: Mixed Evidence Catalog Binding (Catalog + Web, Build + Catalog)
+# ---------------------------------------------------------------------------
+
+
+class _MonitorWebSearch:
+    url = "https://www.techpowerup.com/review/aoc-24g4e"
+
+    async def search(self, query: WebSearchQuery) -> WebSearchResult:
+        return WebSearchResult(
+            query=query.query,
+            category=query.category,
+            items=[
+                WebSearchItem(
+                    title="AOC 24G4E Review",
+                    url=self.url,
+                    snippet="AOC 24G4E launch MSRP is $129 with Fast IPS panel.",
+                )
+            ],
+            total_results=1,
+        )
+
+
+class _MonitorWebReader:
+    content = (
+        "AOC 24G4E launch MSRP is $129 with 23.8-inch Fast IPS panel "
+        "and adaptive sync support."
+    )
+    content_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
+    evidence_ref = "web:" + canonical_hash(
+        {"url": _MonitorWebSearch.url, "content_hash": content_hash}
+    )
+
+    async def read(self, url: str) -> WebPageReadResult:
+        return WebPageReadResult(
+            url=url,
+            final_url=url,
+            title="AOC 24G4E Review",
+            status=WebPageReadStatus.READABLE,
+            extraction_status=WebExtractionStatus.CONTENT_ONLY,
+            content=self.content,
+            content_hash=self.content_hash,
+            retrieved_at=datetime(2026, 12, 15, 0, 0, tzinfo=UTC),
+            evidence_ref=self.evidence_ref,
+        )
+
+
+@pytest.mark.asyncio
+async def test_mixed_catalog_and_web_binding_renders_canonical_specs_and_preserves_explanation() -> None:
+    """Catalog + Web mixed answer with catalog_bindings renders canonical catalog
+    specs from the cited product while preserving grounded web explanation and quotes."""
+    store = _MonitorCatalog()
+    service = PCBuildApplicationService()
+    dispatcher = ToolDispatcher(store, service, _MonitorWebSearch(), _MonitorWebReader())
+    ctx = context().model_copy(
+        update={
+            "task_message": "Giá và tần số quét của AOC 24G4E tại shop là bao nhiêu, đồng thời review nước ngoài đánh giá thế nào?",
+            "completion_requirements": [CompletionRequirement(kind="ANSWER")],
+        }
+    )
+
+    cat_call = ToolCall(call_id="cat1", name="search_catalog", arguments={"query": "AOC 24G4E"})
+    cat_res = await dispatcher.execute(cat_call, ctx)
+    web_call = ToolCall(
+        call_id="web1",
+        name="research_hardware",
+        arguments={"model": "AOC 24G4E", "question": "review and launch MSRP"},
+    )
+    web_res = await dispatcher.execute(web_call, ctx)
+
+    product_ref = cat_res.evidence_refs[0]
+    web_ref = next(ref for ref in web_res.evidence_refs if ref.startswith("web:"))
+    explanation = "Theo bài đánh giá TechPowerUp, mức giá ra mắt (MSRP) của AOC 24G4E là $129; thông số và giá bán tại shop được niêm yết bên dưới."
+    action = FinalAnswerAction(
+        outcome="ANSWERED",
+        supporting_tool_call_ids=["cat1", "web1"],
+        answer=AnswerCandidate(
+            text=explanation,
+            evidence_refs=[product_ref, web_ref],
+            catalog_bindings=[
+                CatalogBinding(ref=product_ref, key="refresh_hz"),
+                CatalogBinding(ref=product_ref, key="panel"),
+            ],
+            web_excerpts=[
+                WebExcerpt(
+                    evidence_ref=web_ref,
+                    quote="AOC 24G4E launch MSRP is $129 with 23.8-inch Fast IPS panel",
+                )
+            ],
+            explanation=ConsultationExplanation(
+                text=explanation,
+                evidence_refs=[product_ref, web_ref],
+            ),
+        ),
+    )
+
+    answer = validate_final_answer(action, [cat_res, web_res], ctx, ctx.completion_requirements, service)
+    assert answer.status == "COMPLETED"
+    assert answer.outcome == "ANSWERED"
+    # Grounded web explanation is preserved (not dropped when catalog bindings render)
+    assert "MSRP" in answer.text and "$129" in answer.text
+    # Canonical catalog spec block is rendered from ProductEvidence
+    assert "AOC 24G4E" in answer.text
+    assert "refresh hz: 180" in answer.text
+    assert "panel: IPS" in answer.text
+    # Web quote & citation remain intact
+    assert "Nguồn tham khảo:" in answer.text
+    assert "https://www.techpowerup.com/review/aoc-24g4e" in answer.text
+
+
+@pytest.mark.asyncio
+async def test_mixed_build_and_catalog_binding_in_single_result_preserves_build_and_specs() -> None:
+    """Build + Catalog mixed answer in one result binds catalog specs per ref while
+    keeping build_ref, build grounding check, and build explanation intact."""
+    catalog = _real_catalog_rows()
+    store = _MonitorCatalog()
+    service = PCBuildApplicationService()
+    dispatcher = ToolDispatcher(store, service)
+    rev1 = _state(25_000_000, UseCaseProfile.GAMING_1080P).model_copy(update={"revision": 1})
+    ctx = context().model_copy(
+        update={
+            "requirements": rev1,
+            "catalog": catalog,
+            "catalog_ready": True,
+            "task_message": "Build PC 25 triệu và kiểm tra tần số quét AOC 24G4E tại shop",
+            "completion_requirements": [
+                CompletionRequirement(kind="BUILD", constraints_revision=1)
+            ],
+        }
+    )
+
+    build_call = ToolCall(call_id="b1", name="build_pc", arguments={})
+    build_res = await dispatcher.execute(build_call, ctx)
+    cat_call = ToolCall(call_id="c1", name="search_catalog", arguments={"query": "AOC 24G4E"})
+    cat_res = await dispatcher.execute(cat_call, ctx)
+
+    assert build_res.status == "COMPLETED"
+    build_payload = build_res.result
+    assert build_payload is not None and getattr(build_payload, "build_ref", None) is not None
+    build_ref = build_payload.build_ref
+    build_evidence_ref = build_res.evidence_refs[0]
+    monitor_ref = cat_res.evidence_refs[0]
+
+    built_names = [part.name for part in list(build_payload.receipt.build.parts.values())[:2]]
+    explanation = (
+        f"Cấu hình PC 25 triệu đã tối ưu gồm {built_names[0]} và {built_names[1]}; "
+        "kèm thông số màn hình AOC 24G4E từ catalog bên dưới."
+    )
+    action = FinalAnswerAction(
+        outcome="BUILT",
+        supporting_tool_call_ids=["b1", "c1"],
+        answer=AnswerCandidate(
+            text=explanation,
+            build_ref=build_ref,
+            evidence_refs=[build_evidence_ref, monitor_ref],
+            catalog_bindings=[CatalogBinding(ref=monitor_ref, key="refresh_hz")],
+            explanation=ConsultationExplanation(
+                text=explanation,
+                evidence_refs=[build_evidence_ref, monitor_ref],
+            ),
+        ),
+    )
+
+    answer = validate_final_answer(action, [build_res, cat_res], ctx, ctx.completion_requirements, service)
+    assert answer.status == "COMPLETED"
+    assert answer.outcome == "BUILT"
+    assert answer.build_ref == build_ref
+    assert built_names[0] in answer.text
+    assert "refresh hz: 180" in answer.text
+
+    # Negative check: binding targeting build_evidence_ref must be rejected
+    bad_build_binding = action.model_copy(
+        update={
+            "answer": action.answer.model_copy(
+                update={
+                    "catalog_bindings": [
+                        CatalogBinding(ref=build_evidence_ref, key="refresh_hz")
+                    ]
+                }
+            )
+        }
+    )
+    with pytest.raises(AnswerValidationError, match="Select catalog products") as exc_build:
+        validate_final_answer(
+            bad_build_binding, [build_res, cat_res], ctx, ctx.completion_requirements, service
+        )
+    assert exc_build.value.repair_code == "MISSING_EVIDENCE"
+
+
+@pytest.mark.asyncio
+async def test_mixed_evidence_rejects_binding_on_non_catalog_or_invalid_field() -> None:
+    """catalog_bindings targeting a web:/build: ref, an uncited ref, a duplicate
+    (ref, key), or a nonexistent spec key must be rejected with MISSING_EVIDENCE."""
+    store = _MonitorCatalog()
+    service = PCBuildApplicationService()
+    dispatcher = ToolDispatcher(store, service, _MonitorWebSearch(), _MonitorWebReader())
+    ctx = context().model_copy(
+        update={
+            "task_message": "Giá AOC 24G4E tại shop và review đánh giá",
+            "completion_requirements": [CompletionRequirement(kind="ANSWER")],
+        }
+    )
+    cat_res = await dispatcher.execute(
+        ToolCall(call_id="cat1", name="search_catalog", arguments={"query": "AOC 24G4E"}), ctx
+    )
+    web_res = await dispatcher.execute(
+        ToolCall(
+            call_id="web1",
+            name="research_hardware",
+            arguments={"model": "AOC 24G4E", "question": "MSRP"},
+        ),
+        ctx,
+    )
+    product_ref = cat_res.evidence_refs[0]
+    web_ref = next(ref for ref in web_res.evidence_refs if ref.startswith("web:"))
+
+    def _make_action(bindings: list[CatalogBinding]) -> FinalAnswerAction:
+        return FinalAnswerAction(
+            outcome="ANSWERED",
+            supporting_tool_call_ids=["cat1", "web1"],
+            answer=AnswerCandidate(
+                text="MSRP hãng là $129.",
+                evidence_refs=[product_ref, web_ref],
+                catalog_bindings=bindings,
+                web_excerpts=[
+                    WebExcerpt(
+                        evidence_ref=web_ref,
+                        quote="AOC 24G4E launch MSRP is $129 with 23.8-inch Fast IPS panel",
+                    )
+                ],
+                explanation=ConsultationExplanation(
+                    text="MSRP hãng là $129.", evidence_refs=[product_ref, web_ref]
+                ),
+            ),
+        )
+
+    # 1. Binding points to web: ref -> rejected
+    with pytest.raises(AnswerValidationError, match="Select catalog products") as exc_web:
+        validate_final_answer(
+            _make_action([CatalogBinding(ref=web_ref, key="refresh_hz")]),
+            [cat_res, web_res],
+            ctx,
+            ctx.completion_requirements,
+            service,
+        )
+    assert exc_web.value.repair_code == "MISSING_EVIDENCE"
+
+    # 2. Binding points to nonexistent field on catalog product -> rejected
+    with pytest.raises(AnswerValidationError, match="snapshot") as exc_missing:
+        validate_final_answer(
+            _make_action([CatalogBinding(ref=product_ref, key="nonexistent_spec")]),
+            [cat_res, web_res],
+            ctx,
+            ctx.completion_requirements,
+            service,
+        )
+    assert exc_missing.value.repair_code == "MISSING_EVIDENCE"
+
+    # 3. Binding points to uncited catalog ref -> rejected
+    with pytest.raises(AnswerValidationError, match="Select unique fields") as exc_uncited:
+        validate_final_answer(
+            _make_action([CatalogBinding(ref="product:uncited", key="refresh_hz")]),
+            [cat_res, web_res],
+            ctx,
+            ctx.completion_requirements,
+            service,
+        )
+    assert exc_uncited.value.repair_code == "MISSING_EVIDENCE"
+
+    # 4. Duplicate (ref, key) binding -> rejected
+    with pytest.raises(AnswerValidationError, match="Select unique fields") as exc_dup:
+        validate_final_answer(
+            _make_action(
+                [
+                    CatalogBinding(ref=product_ref, key="refresh_hz"),
+                    CatalogBinding(ref=product_ref, key="refresh_hz"),
+                ]
+            ),
+            [cat_res, web_res],
+            ctx,
+            ctx.completion_requirements,
+            service,
+        )
+    assert exc_dup.value.repair_code == "MISSING_EVIDENCE"
+
+
+@pytest.mark.asyncio
+async def test_mixed_catalog_and_web_missing_spec_binding_marks_unresolved_and_keeps_web_text() -> None:
+    """When a mixed answer explicitly reports missing catalog specs (key=None),
+    outcome becomes PRODUCT_FOUND_BUT_SPEC_MISSING while preserving web explanation."""
+    store = _MonitorCatalog()
+    service = PCBuildApplicationService()
+    dispatcher = ToolDispatcher(store, service, _MonitorWebSearch(), _MonitorWebReader())
+    ctx = context().model_copy(
+        update={
+            "task_message": "Giá AOC 24G4E tại shop và review đánh giá",
+            "completion_requirements": [CompletionRequirement(kind="ANSWER")],
+        }
+    )
+    cat_res = await dispatcher.execute(
+        ToolCall(call_id="cat1", name="search_catalog", arguments={"query": "AOC 24G4E"}), ctx
+    )
+    web_res = await dispatcher.execute(
+        ToolCall(
+            call_id="web1",
+            name="research_hardware",
+            arguments={"model": "AOC 24G4E", "question": "MSRP"},
+        ),
+        ctx,
+    )
+    product_ref = cat_res.evidence_refs[0]
+    web_ref = next(ref for ref in web_res.evidence_refs if ref.startswith("web:"))
+
+    action = FinalAnswerAction(
+        outcome="ANSWERED",
+        supporting_tool_call_ids=["cat1", "web1"],
+        answer=AnswerCandidate(
+            text="MSRP ra mắt là $129.",
+            evidence_refs=[product_ref, web_ref],
+            catalog_bindings=[
+                CatalogBinding(ref=product_ref, key="refresh_hz"),
+                CatalogBinding(ref=product_ref, key=None),
+            ],
+            web_excerpts=[
+                WebExcerpt(
+                    evidence_ref=web_ref,
+                    quote="AOC 24G4E launch MSRP is $129 with 23.8-inch Fast IPS panel",
+                )
+            ],
+            explanation=ConsultationExplanation(
+                text="MSRP ra mắt là $129.", evidence_refs=[product_ref, web_ref]
+            ),
+        ),
+    )
+
+    answer = validate_final_answer(action, [cat_res, web_res], ctx, ctx.completion_requirements, service)
+    assert answer.status == "UNRESOLVED"
+    assert answer.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING"
+    assert "MSRP ra mắt là $129." in answer.text
+    assert "refresh hz: 180" in answer.text
+    assert "Catalog chưa đủ dữ liệu" in answer.text
+    assert "https://www.techpowerup.com/review/aoc-24g4e" in answer.text
