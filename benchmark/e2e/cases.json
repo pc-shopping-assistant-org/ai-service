@@ -1,0 +1,664 @@
+[
+  {
+    "id": "E2E-01",
+    "source": "SC-201",
+    "title": "Gaming 1080p → 1440p, đổi GPU và giữ lựa chọn",
+    "products": [
+      "card-man-hinh-asrock-radeon-rx-7600-challenger-8gb-gddr6-oc",
+      "card-man-hinh-colorful-geforce-rtx-5060-gaming-duo-8gb-v"
+    ],
+    "turns": [
+      {
+        "prompt": "Shop có ASRock Radeon RX 7600 Challenger 8GB OC không? Cho xem đúng mẫu và VRAM.",
+        "contains": [
+          "RX\\s*7600",
+          "8\\s*GB"
+        ]
+      },
+      {
+        "prompt": "Build thùng PC gaming 1080p trong 25 triệu, giữ đúng card này.",
+        "contains": [
+          "25",
+          "RX\\s*7600"
+        ],
+        "proposal_values": {
+          "SETUP": 25000000,
+          "GPU": "ASRock Radeon RX 7600 Challenger 8GB OC"
+        }
+      },
+      {
+        "prompt": "CPU trong bộ vừa chọn là gì? Tại sao hợp chơi Full HD?",
+        "confirm_before": true
+      },
+      {
+        "prompt": "So sánh riêng ASRock Radeon RX 7600 Challenger 8GB với Colorful GeForce RTX 5060 Gaming DUO 8GB-V cho gaming 1440p.",
+        "contains": [
+          "RX\\s*7600",
+          "RTX\\s*5060"
+        ]
+      },
+      {
+        "prompt": "Build lại thùng PC gaming 1440p trong 34 triệu, dùng đúng mẫu Colorful RTX 5060 vừa so sánh.",
+        "contains": [
+          "RTX\\s*5060",
+          "34"
+        ]
+      },
+      {
+        "prompt": "Giữ đúng card đó, chỉnh RAM lên 32GB.",
+        "contains": [
+          "32\\s*GB"
+        ],
+        "confirm_before": true
+      },
+      {
+        "prompt": "Kiểm tra tương thích và tổng tiền của bộ sau khi đổi RAM.",
+        "confirm_before": true
+      },
+      {
+        "prompt": "Tóm tắt bộ cuối, ghi rõ card và RAM đã chốt.",
+        "contains": [
+          "RTX\\s*5060",
+          "32\\s*GB"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "E2E-02",
+    "source": "SC-202",
+    "title": "Developer → CUDA, cấu hình và phụ kiện",
+    "products": [
+      "card-man-hinh-colorful-geforce-rtx-5060-gaming-duo-8gb-v",
+      "o-cung-ssd-kingston-nv2-2tb-pcie-40-x4-nvme-m2-snv2s2000g",
+      "man-hinh-lg-27ms570b-b-27-inch-ips-fhd-100hz-5ms-speaker-usb-type-c"
+    ],
+    "turns": [
+      {
+        "prompt": "Mình chạy Docker, Kubernetes và VM Linux, không chơi game, build thùng PC 22 triệu không GPU rời.",
+        "contains": [
+          "22"
+        ]
+      },
+      {
+        "prompt": "Vì sao cấu hình vừa chọn chạy được không cần card rời?",
+        "contains": [
+          "iGPU|đồ họa tích hợp|xuất hình"
+        ],
+        "confirm_before": true
+      },
+      {
+        "prompt": "Máy này đang có bao nhiêu RAM và nâng cấp RAM được không?"
+      },
+      {
+        "prompt": "Đổi mục tiêu: cần CUDA cho PyTorch, ngân sách 48 triệu. Ưu tiên đúng Colorful GeForce RTX 5060 Gaming DUO 8GB-V.",
+        "contains": [
+          "CUDA",
+          "5060"
+        ]
+      },
+      {
+        "prompt": "Cập nhật cấu hình CUDA: dùng SSD Kingston NV2 2TB và RAM 64GB.",
+        "contains": [
+          "2\\s*TB",
+          "64\\s*GB"
+        ],
+        "confirm_before": true
+      },
+      {
+        "prompt": "Kiểm tra cấu hình vừa cập nhật có đủ 64GB RAM và SSD 2TB không.",
+        "confirm_before": true,
+        "contains": [
+          "64\\s*GB",
+          "2\\s*TB"
+        ]
+      },
+      {
+        "prompt": "Cho mình xem thông số màn hình LG 27MS570B-B trong shop.",
+        "contains": [
+          "27MS570B"
+        ]
+      },
+      {
+        "prompt": "Tóm tắt riêng cấu hình thùng máy CUDA đã chốt, ghi rõ GPU và dung lượng RAM.",
+        "contains": [
+          "RTX\\s*5060",
+          "64\\s*GB"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "E2E-03",
+    "source": "SC-203",
+    "title": "Tra cứu GPU, làm rõ đơn vị rồi sửa yêu cầu build",
+    "products": [
+      "card-man-hinh-asrock-radeon-rx-7600-challenger-8gb-gddr6-oc",
+      "card-man-hinh-asus-dual-rx-7600-8gb-evo-oc"
+    ],
+    "turns": [
+      {
+        "prompt": "Cho mình xem giá mẫu ASRock RX 7600 Challenger 8GB trong shop.",
+        "contains": [
+          "ASRock",
+          "7600"
+        ]
+      },
+      {
+        "prompt": "Còn mẫu Asus DUAL RX 7600 8GB EVO OC khác gì mẫu ASRock?",
+        "contains": [
+          "Asus",
+          "ASRock"
+        ]
+      },
+      {
+        "prompt": "Ráp PC có SSD 1, RAM 16 và card RX 7600. Chưa chốt ngân sách.",
+        "contains": [
+          "ngân sách|bao nhiêu|1\\s*TB|16\\s*GB"
+        ]
+      },
+      {
+        "prompt": "Ý mình là SSD 1TB và RAM 16GB.",
+        "contains": [
+          "1\\s*TB|16\\s*GB|ngân sách"
+        ],
+        "proposal_values": {
+          "STORAGE": 1000,
+          "RAM": 16
+        }
+      },
+      {
+        "prompt": "Ngân sách 24 triệu, mình chưa chọn mẫu RX 7600.",
+        "contains": [
+          "24|RX\\s*7600|dùng PC chủ yếu để làm gì|mục đích sử dụng"
+        ],
+        "proposal_values": {
+          "SETUP": 24000000,
+          "GPU": "RX 7600",
+          "STORAGE": 1000,
+          "RAM": 16
+        }
+      },
+      {
+        "prompt": "Bỏ yêu cầu chọn RX 7600, tự cân đối toàn bộ thùng máy trong 26 triệu.",
+        "contains": [
+          "26"
+        ]
+      },
+      {
+        "prompt": "Kiểm tra SSD 1TB và RAM 16GB có còn giữ lại không.",
+        "contains": [
+          "1\\s*TB",
+          "16\\s*GB"
+        ],
+        "confirm_before": true
+      },
+      {
+        "prompt": "Tóm tắt điều đã chốt và ngân sách mới.",
+        "contains": [
+          "26"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "E2E-04",
+    "source": "SC-206",
+    "title": "Tra cứu gear rồi build thùng máy riêng",
+    "products": [
+      "chuot-co-day-ajazz-x1180-2",
+      "tai-nghe-logitech-g431-71-2",
+      "man-hinh-lg-27u411b-b-27-inch-fhd-ips-144hz-hdr10"
+    ],
+    "turns": [
+      {
+        "prompt": "Trong shop có chuột AJAZZ X1180 và tai nghe Logitech G431 7.1 không? Cho mình xem đúng hai món.",
+        "contains": [
+          "X1180",
+          "G431"
+        ]
+      },
+      {
+        "prompt": "Trong hai món, món nào là chuột có dây?",
+        "contains": [
+          "X1180",
+          "có dây"
+        ]
+      },
+      {
+        "prompt": "Xem thêm màn hình LG 27U411B-B và tần số quét của đúng model này.",
+        "contains": [
+          "27U411B",
+          "144\\s*Hz"
+        ]
+      },
+      {
+        "prompt": "Build thùng PC gaming Full HD với ngân sách 22 triệu.",
+        "contains": [
+          "22"
+        ]
+      },
+      {
+        "prompt": "Thùng máy vừa đề xuất có thể xuất hình ra màn LG 27U411B-B bằng cổng nào?",
+        "confirm_before": true
+      },
+      {
+        "prompt": "Nâng ngân sách build thùng PC lên 26 triệu.",
+        "contains": [
+          "26"
+        ]
+      },
+      {
+        "prompt": "Kiểm tra tương thích của thùng máy sau thay đổi.",
+        "confirm_before": true
+      },
+      {
+        "prompt": "Nhắc lại đúng ba mẫu phụ kiện mình đã xem ở đầu cuộc trò chuyện.",
+        "contains": [
+          "X1180",
+          "G431",
+          "27U411B"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "E2E-05",
+    "source": "SC-208",
+    "title": "Đối chiếu thông số, chống nhầm mẫu",
+    "products": [
+      "cpu-amd-ryzen-5-5600x-tray-37-ghz-upto-46ghz-35mb-6-cores-12-threads-65w-socket-am4",
+      "cpu-intel-core-i5-12400f-upto-44ghz-6-nhan-12-luong-18mb-cache-65w-socket-intel-lga-1700"
+    ],
+    "turns": [
+      {
+        "prompt": "Xem đúng AMD Ryzen 5 5600X TRAY trong shop: socket và số nhân/luồng?",
+        "contains": [
+          "AM4",
+          "6\\s*(nhân|cores?)",
+          "12\\s*(luồng|threads?)"
+        ]
+      },
+      {
+        "prompt": "Con CPU trên dùng socket AM5 được không?",
+        "contains": [
+          "AM4",
+          "không|khác"
+        ]
+      },
+      {
+        "prompt": "So sánh socket với Core i5-12400F bản tên có LGA 1700 của shop.",
+        "contains": [
+          "AM4",
+          "LGA\\s*1700"
+        ]
+      },
+      {
+        "prompt": "Hai CPU này có bao nhiêu nhân và luồng?",
+        "contains": [
+          "6\\s*(nhân|cores?)",
+          "12\\s*(luồng|threads?)"
+        ]
+      },
+      {
+        "prompt": "Con Intel mã F có đồ họa tích hợp để xuất hình không?",
+        "contains": [
+          "không|cần.*(?:card|GPU)"
+        ]
+      },
+      {
+        "prompt": "Quay lại con AMD đầu tiên, TDP thông số là bao nhiêu?",
+        "contains": [
+          "65\\s*W"
+        ]
+      },
+      {
+        "prompt": "Có thể dùng cùng một mainboard cho hai CPU này không? Giải thích bằng socket.",
+        "contains": [
+          "AM4",
+          "LGA\\s*1700"
+        ]
+      },
+      {
+        "prompt": "Tóm tắt ngắn để mình không mua nhầm main, ghi rõ cả hai socket.",
+        "contains": [
+          "AM4",
+          "LGA\\s*1700"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "E2E-06",
+    "source": "SC-209",
+    "title": "F5 và phục hồi tham chiếu trong chat",
+    "products": [
+      "o-cung-ssd-kingston-nv2-1tb-pcie-40-x4-nvme-m2-snv2s1000g",
+      "o-cung-ssd-kingston-nv2-2tb-pcie-40-x4-nvme-m2-snv2s2000g"
+    ],
+    "turns": [
+      {
+        "prompt": "Tìm đúng SSD Kingston NV2 1TB SNV2S/1000G trong shop.",
+        "contains": [
+          "NV2",
+          "1\\s*TB"
+        ]
+      },
+      {
+        "prompt": "Ổ đó dùng SATA hay PCIe NVMe?",
+        "contains": [
+          "NVMe|PCIe"
+        ]
+      },
+      {
+        "prompt": "So sánh với bản Kingston NV2 2TB SNV2S/2000G.",
+        "contains": [
+          "1\\s*TB",
+          "2\\s*TB"
+        ]
+      },
+      {
+        "prompt": "Nhớ giúp mình ưu tiên bản 2TB trong cuộc chat này.",
+        "contains": [
+          "2\\s*TB"
+        ]
+      },
+      {
+        "prompt": "Sau khi tải lại, mình đã ưu tiên bản dung lượng nào của Kingston NV2?",
+        "contains": [
+          "2\\s*TB"
+        ],
+        "reload": true
+      },
+      {
+        "prompt": "Bản 1TB trước đó có mã sản phẩm nào?",
+        "contains": [
+          "SNV2S\\s*[/\\-]?\\s*1000G"
+        ]
+      },
+      {
+        "prompt": "So hai bản NV2 về giao tiếp, nhắc đúng dung lượng hai bản.",
+        "contains": [
+          "NVMe|PCIe",
+          "1\\s*TB",
+          "2\\s*TB"
+        ]
+      },
+      {
+        "prompt": "Tóm tắt bản mình đã ưu tiên và vì sao phù hợp hơn khi cần thêm dung lượng.",
+        "contains": [
+          "2\\s*TB"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "E2E-07",
+    "source": "SC-220",
+    "title": "Pin CPU, main và case qua nhiều lượt",
+    "products": [
+      "cpu-amd-ryzen-5-5600x-tray-37-ghz-upto-46ghz-35mb-6-cores-12-threads-65w-socket-am4",
+      "mainboard-asrock-b550m-pro4",
+      "vo-may-tinh-nzxt-h5-flow-black-mid-towermau-den"
+    ],
+    "turns": [
+      {
+        "prompt": "Kiểm tra Ryzen 5 5600X TRAY và main ASRock B550M Pro4 trong shop có cùng socket không.",
+        "contains": [
+          "AM4",
+          "B550M"
+        ]
+      },
+      {
+        "prompt": "Vỏ NZXT H5 Flow Black trong shop có lắp được main ASRock B550M Pro4 không?",
+        "contains": [
+          "H5\\s*Flow",
+          "B550M|mATX|Micro"
+        ]
+      },
+      {
+        "prompt": "Build thùng gaming 32 triệu, bắt buộc giữ đúng CPU, main và case vừa xem.",
+        "contains": [
+          "5600X",
+          "B550M",
+          "H5\\s*Flow"
+        ]
+      },
+      {
+        "prompt": "Giữ nguyên ba món, đổi RAM lên 32GB DDR4.",
+        "contains": [
+          "32\\s*GB|DDR4"
+        ],
+        "confirm_before": true
+      },
+      {
+        "prompt": "Giữ nguyên ba món và đổi SSD lên 2TB.",
+        "contains": [
+          "2\\s*TB"
+        ],
+        "confirm_before": true
+      },
+      {
+        "prompt": "Kiểm tra lại CPU và main có cùng socket không.",
+        "contains": [
+          "AM4"
+        ],
+        "confirm_before": true
+      },
+      {
+        "prompt": "Kiểm tra tương thích tổng thể; cho biết chỗ nào cần kiểm tra riêng nếu chưa đủ dữ liệu."
+      },
+      {
+        "prompt": "Nhắc lại đúng ba linh kiện mình khóa từ đầu.",
+        "contains": [
+          "5600X",
+          "B550M",
+          "H5\\s*Flow"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "E2E-08",
+    "source": "SC-224",
+    "title": "Tản khí, màu sắc và kiểm tra vỏ case",
+    "products": [
+      "tan-nhiet-khi-deepcool-ag400-g2-argb",
+      "tan-nhiet-khi-deepcool-ag400-g2-argb-white",
+      "vo-may-tinh-nzxt-h5-flow-white-mid-towermau-trang"
+    ],
+    "turns": [
+      {
+        "prompt": "Shop có Deepcool AG400 G2 ARGB và bản White không? Liệt kê hai tên chính xác.",
+        "contains": [
+          "AG400",
+          "White|trắng"
+        ]
+      },
+      {
+        "prompt": "Hai mẫu tản đó là tản khí hay AIO nước?",
+        "contains": [
+          "tản khí|air"
+        ]
+      },
+      {
+        "prompt": "Mình chọn bản White, nhắc lại đúng tên.",
+        "contains": [
+          "AG400",
+          "White|trắng"
+        ]
+      },
+      {
+        "prompt": "Xem vỏ NZXT H5 Flow White ở shop và giới hạn chiều cao tản của vỏ.",
+        "contains": [
+          "H5\\s*Flow",
+          "mm|chưa có|thiếu"
+        ]
+      },
+      {
+        "prompt": "Bản tản White ở trên có lắp vừa vỏ vừa xem không? Đối chiếu chiều cao nếu có số liệu.",
+        "contains": [
+          "vừa|chưa đủ|không.*xác nhận"
+        ]
+      },
+      {
+        "prompt": "Giữ case và tản White, xây cấu hình gaming trong 32 triệu.",
+        "contains": [
+          "32",
+          "White|trắng"
+        ]
+      },
+      {
+        "prompt": "Cập nhật cấu hình: đổi sang tản Deepcool AG400 G2 ARGB bản thường, giữ case NZXT H5 Flow White.",
+        "contains": [
+          "AG400",
+          "H5\\s*Flow|White"
+        ],
+        "confirm_before": true
+      },
+      {
+        "prompt": "Tóm tắt mẫu case và mẫu tản trong cấu hình sau lần đổi vừa rồi.",
+        "contains": [
+          "H5\\s*Flow",
+          "AG400"
+        ],
+        "confirm_before": true
+      }
+    ]
+  },
+  {
+    "id": "E2E-09",
+    "source": "SC-229",
+    "title": "Nhận diện xung đột rồi sửa đúng từng món",
+    "products": [
+      "cpu-amd-ryzen-5-5600x-tray-37-ghz-upto-46ghz-35mb-6-cores-12-threads-65w-socket-am4",
+      "mainboard-asrock-b760m-steel-legend-wifi-ddr5",
+      "mainboard-asrock-b550m-pro4",
+      "ram-desktop-kingston-fury-beast-kf552c40bbk2-32-32gb-2x16gb-ddr5-5200mhz"
+    ],
+    "turns": [
+      {
+        "prompt": "Mình ghép Ryzen 5 5600X TRAY với ASRock B760M Steel Legend WiFi DDR5, lắp chung được không?",
+        "contains": [
+          "AM4",
+          "LGA\\s*1700|không tương thích"
+        ]
+      },
+      {
+        "prompt": "Mình còn định dùng Kingston Fury Beast KF552C40BBK2-32, kit này DDR mấy?",
+        "contains": [
+          "DDR5"
+        ]
+      },
+      {
+        "prompt": "Kiểm tra riêng Ryzen 5 5600X có cùng socket với ASRock B550M Pro4 không.",
+        "contains": [
+          "AM4"
+        ]
+      },
+      {
+        "prompt": "Kit Kingston DDR5 vừa xem có dùng được trên B550M Pro4 không?",
+        "contains": [
+          "DDR4",
+          "không"
+        ]
+      },
+      {
+        "prompt": "Cập nhật bộ linh kiện: giữ Ryzen 5 5600X và ASRock B550M Pro4, thay kit DDR5 bằng RAM DDR4 32GB.",
+        "contains": [
+          "DDR4",
+          "32\\s*GB"
+        ]
+      },
+      {
+        "prompt": "Kiểm tra lại riêng lỗi socket và lỗi loại RAM, đừng nhầm main B760M cũ.",
+        "contains": [
+          "AM4",
+          "DDR4"
+        ],
+        "confirm_before": true
+      },
+      {
+        "prompt": "Còn thông tin gì thiếu để xác nhận toàn bộ PC tương thích?"
+      },
+      {
+        "prompt": "Tóm tắt CPU, main và loại RAM cuối; đừng đưa lại kit DDR5 đã bỏ.",
+        "contains": [
+          "5600X",
+          "B550M",
+          "DDR4"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "E2E-10",
+    "source": "SC-240",
+    "title": "Việt–Anh và tiền tệ viết tắt",
+    "products": [
+      "o-cung-ssd-kingston-nv2-2tb-pcie-40-x4-nvme-m2-snv2s2000g",
+      "nguon-mik-c650b-650w-80plus-bronze",
+      "man-hinh-lg-27u411b-b-27-inch-fhd-ips-144hz-hdr10"
+    ],
+    "turns": [
+      {
+        "prompt": "build ho minh may dev docker k8s tam 26cu, ram 32g ssd 2t k can vga roi",
+        "contains": [
+          "26",
+          "32\\s*GB"
+        ]
+      },
+      {
+        "prompt": "pin ssd Kingston NV2 2TB dung mau SNV2S/2000G cua shop nha",
+        "contains": [
+          "NV2",
+          "2\\s*TB"
+        ],
+        "confirm_before": true,
+        "require_saved_build_or_proposal": true
+      },
+      {
+        "prompt": "check dum main hien tai co khe M.2 dung con ssd vua pin k",
+        "contains": [
+          "M\\.?2|NVMe"
+        ],
+        "confirm_before": true
+      },
+      {
+        "prompt": "xem them nguon MIK C650B cua shop, nhiu W voi chuan nao",
+        "contains": [
+          "650\\s*W",
+          "Bronze"
+        ]
+      },
+      {
+        "prompt": "doi nguon cua bo sang MIK C650B, giu nguyen SSD Kingston NV2 nha",
+        "contains": [
+          "C650B",
+          "NV2|2\\s*TB"
+        ]
+      },
+      {
+        "prompt": "man LG 27U411B-B cua shop bn Hz",
+        "contains": [
+          "27U411B",
+          "144\\s*Hz"
+        ],
+        "confirm_before": true
+      },
+      {
+        "prompt": "check compat full thung 26cu sau khi doi nguon",
+        "contains": [
+          "26"
+        ]
+      },
+      {
+        "prompt": "tom tat cau hinh thung da chot, ghi mau SSD va tong tien thung",
+        "contains": [
+          "NV2",
+          "(?i)(tổng|total|giá|chi phí|VND|VNĐ|₫)"
+        ]
+      }
+    ]
+  }
+]
