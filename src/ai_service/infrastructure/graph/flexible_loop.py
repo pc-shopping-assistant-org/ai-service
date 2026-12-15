@@ -576,12 +576,14 @@ def build_loop_nodes(
                 # Only widen within this step's hard offer.
                 intents = frozenset()
         # Proactively stop exposing tools once the tool call budget is exhausted, or
-        # lock post-build synthesis to build inspection on pure-build turns so the
-        # model grounds its prose on the rendered Build Card instead of shopping
-        # for an unrelated PC or overflowing max_tool_calls.
+        # lock post-build synthesis to build inspection ONLY when explicit turn tasks
+        # prove the turn is strictly BUILD-only. Never assume unproven/multi-intent
+        # turns are BUILD-only or depend on regex RULE_BASED routing to unlock read tools.
         tasks_for_turn = runtime.registered_tasks(state)
-        build_only_tasks = bool(tasks_for_turn) and all(
-            task.kind == "BUILD" for task in tasks_for_turn
+        explicit_build_only = (
+            runtime.has_explicit_tasks(state)
+            and bool(tasks_for_turn)
+            and all(task.kind == "BUILD" for task in tasks_for_turn)
         )
         has_completed_build = any(
             entry.call.name == ToolName.BUILD_PC
@@ -595,11 +597,7 @@ def build_loop_nodes(
         )
         if state.get("unsupported_repair") or state.get("tool_calls", 0) >= runtime.limits.max_tool_calls:
             exposed: tuple[ToolName, ...] = ()
-        elif (
-            has_completed_build
-            and (not tasks_for_turn or build_only_tasks)
-            and not (policy.mode == RoutingMode.RULE_BASED and intents - {RequestIntent.BUILD})
-        ):
+        elif has_completed_build and explicit_build_only:
             exposed = (
                 (ToolName.RESEARCH_PC_BUILD,)
                 if ToolName.RESEARCH_PC_BUILD in allowed_tools(ctx, transcript)

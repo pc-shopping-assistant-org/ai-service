@@ -5,22 +5,41 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, ToolMessage
 from test_native_tool_batches import Budget, Catalog, context
-from test_real_catalog_pc_build import _real_catalog_rows
+from test_real_catalog_pc_build import _real_catalog_rows, _state
 
 from ai_service.application.ports.stateful_conversation import (
     AcceptedConversationSnapshot,
 )
+from ai_service.application.ports.web_search import (
+    WebExtractionStatus,
+    WebPageReadResult,
+    WebPageReadStatus,
+    WebSearchItem,
+    WebSearchQuery,
+    WebSearchResult,
+)
 from ai_service.capabilities.assistant.conversation_core import ConsultationStateV1
+from ai_service.capabilities.assistant.provenance import canonical_hash
+from ai_service.capabilities.assistant.react.action_policy import ActionPolicyConfig
 from ai_service.capabilities.assistant.react.actions import ActionKind, RepairFeedback
 from ai_service.capabilities.assistant.react.contracts import (
-    ToolContext,
+    CompletionRequirement,
+    ProductEvidence,
     ToolName,
+)
+from ai_service.capabilities.assistant.react.outcomes import TaskOutcome
+from ai_service.capabilities.assistant.react.published_state import (
+    FlexiblePublishedState,
 )
 from ai_service.capabilities.assistant.react.snapshot_publication import (
     FlexiblePublicationInput,
@@ -28,10 +47,17 @@ from ai_service.capabilities.assistant.react.snapshot_publication import (
 from ai_service.capabilities.assistant.react.tools import ToolDispatcher
 from ai_service.capabilities.assistant.requirements.contracts import (
     CanonicalRequirementState,
+    Evidence,
+    QuantityValue,
+    Requirement,
+    RequirementPatch,
 )
+from ai_service.capabilities.assistant.requirements.proposals import issue_proposal
 from ai_service.capabilities.pc_builder.application.service import (
     PCBuildApplicationService,
 )
+from ai_service.capabilities.pc_builder.schemas import UseCaseProfile
+from ai_service.config.enums import RoutingMode
 from ai_service.infrastructure.graph.flexible import build_flexible_graph
 from ai_service.infrastructure.providers.react_model import (
     MAX_NATIVE_TOOL_CALLS,
@@ -41,7 +67,7 @@ from ai_service.infrastructure.providers.react_model import (
 
 
 class _ScriptedToolModel:
-    def __init__(self, responses: list[AIMessage]) -> None:
+    def __init__(self, responses: list[AIMessage | Callable[[list[Any]], AIMessage]]) -> None:
         self._responses = list(responses)
         self.invocations: list[dict[str, Any]] = []
         self._bound_tools: list[dict[str, Any]] = []
@@ -60,11 +86,17 @@ class _ScriptedToolModel:
                 "options": dict(self._bound_options),
             }
         )
-        return self._responses.pop(0)
+        nxt = self._responses.pop(0)
+        return nxt(messages) if callable(nxt) else nxt
 
 
 class _ScriptedProvider:
-    def __init__(self, responses: list[AIMessage], *, name: str = "qwen") -> None:
+    def __init__(
+        self,
+        responses: list[AIMessage | Callable[[list[Any]], AIMessage]],
+        *,
+        name: str = "qwen",
+    ) -> None:
         self.name = name
         self.model = _ScriptedToolModel(responses)
 
@@ -90,22 +122,18 @@ def _publication(
 
 
 class _MonitorCatalog(Catalog):
-    def __init__(self) -> None:
+    def __init__(self, *, evidence_ref: str = "catalog:monitor:24g4e") -> None:
         super().__init__()
         self.monitor_id = UUID("01a119fe-8e6b-79fb-8c0f-23a755806fe9")
-
-    async def search_catalog(self, args: Any, ctx: ToolContext) -> dict[str, Any]:
-        return {
-            "products": [
-                {
-                    "product_id": self.monitor_id,
-                    "name": "MÀN HÌNH AOC 24G4E (23.8 INCH/FHD/FAST IPS/180HZ/0.5MS)",
-                    "price_vnd": 4_690_000,
-                    "in_stock": True,
-                    "specifications": {"screen_inch": 23.8, "refresh_hz": 180, "panel": "IPS"},
-                }
-            ]
-        }
+        self.product = ProductEvidence(
+            product_id=self.monitor_id,
+            name="MÀN HÌNH AOC 24G4E (23.8 INCH/FHD/FAST IPS/180HZ/0.5MS)",
+            price_vnd=4_690_000,
+            in_stock=True,
+            specifications={"screen_inch": 23.8, "refresh_hz": 180, "panel": "IPS"},
+            evidence_ref=evidence_ref,
+            retrieved_at=datetime(2026, 12, 15, 0, 0, tzinfo=UTC),
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -397,3 +425,610 @@ async def test_graph_rejects_mixed_batch_without_mutating_revision_and_recovers_
     assert '"revision": 0' in sys_text
     # After Step 2 succeeded, working_requirements advanced to revision 1 cleanly
     assert result["working_requirements"]["revision"] == 1
+
+
+# ---------------------------------------------------------------------------
+# P0-2: Post-build tool lock without RULE_BASED (6 scenarios)
+# ---------------------------------------------------------------------------
+
+
+class _SteamMhwSearch:
+    url = "https://store.steampowered.com/app/2246340/Monster_Hunter_Wilds/"
+
+    async def search(self, query: WebSearchQuery) -> WebSearchResult:
+        return WebSearchResult(
+            query=query.query,
+            category=query.category,
+            items=[
+                WebSearchItem(
+                    title="Monster Hunter Wilds — Official Steam Requirements",
+                    url=self.url,
+                    snippet="Recommended 1080p 60fps: i5-10400 / Ryzen 5 3600, RTX 2060 Super / RX 6600, 16GB RAM.",
+                )
+            ],
+            total_results=1,
+        )
+
+
+class _SteamMhwReader:
+    content = (
+        "Monster Hunter Wilds Official Steam Recommended (1080p 60fps with Frame Generation): "
+        "CPU Intel Core i5-10400 or AMD Ryzen 5 3600, RAM 16GB, GPU RTX 2060 Super or RX 6600."
+    )
+    content_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
+    evidence_ref = "web:" + canonical_hash(
+        {
+            "url": _SteamMhwSearch.url,
+            "content_hash": content_hash,
+        }
+    )
+
+    async def read(self, url: str) -> WebPageReadResult:
+        return WebPageReadResult(
+            url=url,
+            final_url=url,
+            title="Monster Hunter Wilds — Official Steam Requirements",
+            status=WebPageReadStatus.READABLE,
+            extraction_status=WebExtractionStatus.CONTENT_ONLY,
+            content=self.content,
+            content_hash=self.content_hash,
+            retrieved_at=datetime(2026, 12, 15, 0, 0, tzinfo=UTC),
+            evidence_ref=self.evidence_ref,
+        )
+
+
+@pytest.mark.asyncio
+async def test_post_build_keeps_read_tools_for_build_plus_lookup_with_routing_off() -> None:
+    """Build + Lookup with RoutingMode.OFF: after build_pc completes, search_catalog stays
+    eligible, agent executes lookup and publishes BOTH build and monitor evidence without
+    triggering a duplicate build_pc."""
+    catalog = _real_catalog_rows()
+    monitor_ref = "catalog:product:01a119fe-8e6b-79fb-8c0f-23a755806fe9:test"
+    store_with_ref = _MonitorCatalog(evidence_ref=monitor_ref)
+    msg = "Build PC chơi game Full HD 20 triệu và báo giá màn hình AOC 24G4E ở shop."
+    provider = _ScriptedProvider(
+        [
+            # Step 1: propose build requirements alone -> prepare_agent runs build_pc
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "prop_1",
+                        "name": "propose_requirements",
+                        "args": {
+                            "items": [
+                                {
+                                    "operation": "SET",
+                                    "subject": "SETUP",
+                                    "predicate": "budget",
+                                    "target": "GOAL",
+                                    "operator": "LTE",
+                                    "value": 20_000_000,
+                                    "unit": "VND",
+                                    "strength": "HARD",
+                                    "quote": "20 triệu",
+                                },
+                                {
+                                    "operation": "SET",
+                                    "subject": "WORKLOAD",
+                                    "predicate": "use_case",
+                                    "target": "GOAL",
+                                    "operator": "EQ",
+                                    "value": "GAMING_1080P",
+                                    "strength": "HARD",
+                                    "quote": "chơi game Full HD",
+                                },
+                            ]
+                        },
+                    }
+                ],
+            ),
+            # Step 2 (post-build): search_catalog MUST still be offered!
+            AIMessage(
+                content="",
+                tool_calls=[{"id": "look_1", "name": "search_catalog", "args": {"query": "AOC 24G4E"}}],
+            ),
+            # Step 3: submit BOTH build and monitor evidence as two task results
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "sub_multi",
+                        "name": "submit_result",
+                        "args": {
+                            "results": [
+                                {
+                                    "task_index": 0,
+                                    "explanation": "Đã dựng cấu hình chơi game Full HD trong ngân sách 20 triệu.",
+                                    "calls": ["build"],
+                                },
+                                {
+                                    "task_index": 1,
+                                    "explanation": "Màn hình AOC 24G4E tại shop giá 4.690.000 VND, 180Hz.",
+                                    "refs": [monitor_ref],
+                                    "calls": ["look_1"],
+                                },
+                            ]
+                        },
+                    }
+                ],
+            ),
+        ]
+    )
+    trusted = context().model_copy(update={"catalog": catalog, "catalog_ready": True})
+    graph = build_flexible_graph(
+        NativeFlexibleModel(provider),
+        ToolDispatcher(store_with_ref, PCBuildApplicationService()),
+        trusted,
+        [],
+        Budget(),
+        conversation_revision=0,
+        publication=_publication(msg),
+        task_catalog=store_with_ref,
+        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF, semantic_repair=True),
+    )
+    result = await graph.ainvoke({"message": msg})
+    assert result["phase"] == "READY_TO_PUBLISH"
+    # Step 2 (immediately post-build) MUST expose search_catalog + research_pc_build!
+    step2_tools = set(provider.model.invocations[1]["tools"])
+    assert ToolName.SEARCH_CATALOG.value in step2_tools
+    assert ToolName.RESEARCH_PC_BUILD.value in step2_tools
+    # build_pc MUST have executed exactly ONCE (no duplicate build on step 2/3)
+    build_calls = [row for row in result["ledger"] if row["call"]["name"] == ToolName.BUILD_PC]
+    assert len(build_calls) == 1
+    # Published snapshot contains BOTH the built PC AND the monitor evidence_ref
+    accepted = AcceptedConversationSnapshot.model_validate(result["accepted_snapshot"])
+    assert accepted.public_build is not None
+    assert accepted.flexible is not None and accepted.flexible.answer is not None
+    assert accepted.flexible.answer.build_ref is not None
+    assert monitor_ref in accepted.flexible.answer.evidence_refs
+
+
+@pytest.mark.asyncio
+async def test_post_build_keeps_research_tools_for_build_plus_research_with_routing_off() -> None:
+    """Build + Research with RoutingMode.OFF: after build_pc completes, research_workload
+    stays eligible and agent publishes BOTH build and Steam web evidence."""
+    catalog = _real_catalog_rows()
+    store = _MonitorCatalog()
+    msg = (
+        "Build PC chơi game Full HD 20 triệu và tra cứu cấu hình Recommended trên Steam "
+        "của Monster Hunter Wilds ở 1080p 60fps."
+    )
+    captured_web_ref: list[str] = []
+
+    def _submit_build_and_web(messages: list[Any]) -> AIMessage:
+        tool_msg = next(m for m in reversed(messages) if isinstance(m, ToolMessage) and m.name == "research_workload")
+        payload = json.loads(tool_msg.content)
+
+        def _find_web_ref(obj: Any) -> str | None:
+            if isinstance(obj, str) and obj.startswith("web:"):
+                return obj
+            if isinstance(obj, dict):
+                for v in obj.values():
+                    found = _find_web_ref(v)
+                    if found:
+                        return found
+            elif isinstance(obj, list):
+                for item in obj:
+                    found = _find_web_ref(item)
+                    if found:
+                        return found
+            return None
+
+        web_ref = _find_web_ref(payload)
+        assert web_ref is not None
+        captured_web_ref.append(web_ref)
+        return AIMessage(
+            content="",
+            tool_calls=[
+                {
+                    "id": "sub_multi",
+                    "name": "submit_result",
+                    "args": {
+                        "results": [
+                            {
+                                "task_index": 0,
+                                "explanation": "Đã dựng cấu hình Full HD 20 triệu.",
+                                "calls": ["build"],
+                            },
+                            {
+                                "task_index": 1,
+                                "explanation": "Cấu hình Recommended Steam Monster Hunter Wilds 1080p 60fps cần i5-10400/Ryzen 5 3600, RTX 2060 Super/RX 6600, 16GB RAM.",
+                                "refs": [web_ref],
+                                "calls": ["res_1"],
+                                "quotes": [
+                                    {
+                                        "evidence_ref": web_ref,
+                                        "quote": "Monster Hunter Wilds Official Steam Recommended (1080p 60fps with Frame Generation)",
+                                    }
+                                ],
+                            },
+                        ]
+                    },
+                }
+            ],
+        )
+
+    provider = _ScriptedProvider(
+        [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "prop_1",
+                        "name": "propose_requirements",
+                        "args": {
+                            "items": [
+                                {
+                                    "operation": "SET",
+                                    "subject": "SETUP",
+                                    "predicate": "budget",
+                                    "target": "GOAL",
+                                    "operator": "LTE",
+                                    "value": 20_000_000,
+                                    "unit": "VND",
+                                    "strength": "HARD",
+                                    "quote": "20 triệu",
+                                },
+                                {
+                                    "operation": "SET",
+                                    "subject": "WORKLOAD",
+                                    "predicate": "use_case",
+                                    "target": "GOAL",
+                                    "operator": "EQ",
+                                    "value": "GAMING_1080P",
+                                    "strength": "HARD",
+                                    "quote": "chơi game Full HD",
+                                },
+                            ]
+                        },
+                    }
+                ],
+            ),
+            # Step 2 (post-build): research_workload MUST stay offered with RoutingMode.OFF!
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "res_1",
+                        "name": "research_workload",
+                        "args": {
+                            "mode": "REQUIREMENTS",
+                            "workload": "Monster Hunter Wilds",
+                            "benchmark_kind": "GAMING",
+                            "resolution": "1080p",
+                            "preset": "Recommended",
+                        },
+                    }
+                ],
+            ),
+            _submit_build_and_web,
+        ]
+    )
+    trusted = context().model_copy(update={"catalog": catalog, "catalog_ready": True})
+    graph = build_flexible_graph(
+        NativeFlexibleModel(provider),
+        ToolDispatcher(
+            store,
+            PCBuildApplicationService(),
+            _SteamMhwSearch(),
+            _SteamMhwReader(),
+        ),
+        trusted,
+        [],
+        Budget(),
+        conversation_revision=0,
+        publication=_publication(msg),
+        task_catalog=store,
+        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF, semantic_repair=True),
+    )
+    result = await graph.ainvoke({"message": msg})
+    assert result["phase"] == "READY_TO_PUBLISH"
+    step2_tools = set(provider.model.invocations[1]["tools"])
+    assert ToolName.RESEARCH_WORKLOAD.value in step2_tools
+    assert ToolName.RESEARCH_PC_BUILD.value in step2_tools
+    build_calls = [row for row in result["ledger"] if row["call"]["name"] == ToolName.BUILD_PC]
+    assert len(build_calls) == 1
+    accepted = AcceptedConversationSnapshot.model_validate(result["accepted_snapshot"])
+    assert accepted.public_build is not None
+    assert accepted.flexible is not None and accepted.flexible.answer is not None
+    assert captured_web_ref and captured_web_ref[0] in accepted.flexible.answer.evidence_refs
+
+
+@pytest.mark.asyncio
+async def test_post_build_locks_explicit_build_only_turn_without_rule_based() -> None:
+    """Explicit caller-fixed [BUILD] task STILL locks post-build tools to research_pc_build."""
+    catalog = _real_catalog_rows()
+    req_state = _state(20_000_000, UseCaseProfile.GAMING_1080P)
+    provider = _ScriptedProvider(
+        [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "sub_build",
+                        "name": "submit_result",
+                        "args": {
+                            "results": [
+                                {
+                                    "explanation": "Cấu hình gaming 20 triệu tối ưu.",
+                                    "calls": ["build"],
+                                }
+                            ]
+                        },
+                    }
+                ],
+            )
+        ]
+    )
+    trusted = context().model_copy(
+        update={"requirements": req_state, "catalog": catalog, "catalog_ready": True}
+    )
+    graph = build_flexible_graph(
+        NativeFlexibleModel(provider),
+        ToolDispatcher(_MonitorCatalog(), PCBuildApplicationService()),
+        trusted,
+        [CompletionRequirement(kind="BUILD", constraints_revision=0)],
+        Budget(),
+        conversation_revision=0,
+        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+    )
+    result = await graph.ainvoke({"message": "Build PC chơi game 20 triệu"})
+    assert result["phase"] == "READY_TO_PUBLISH"
+    offered = set(provider.model.invocations[0]["tools"])
+    assert ToolName.RESEARCH_PC_BUILD.value in offered
+    assert ToolName.SEARCH_CATALOG.value not in offered
+
+
+@pytest.mark.asyncio
+async def test_missing_build_data_clarifies_cleanly_without_running_build() -> None:
+    """Budget without workload -> WAITING_INPUT clarification asking for workload, 0 build_pc calls."""
+    catalog = _real_catalog_rows()
+    store = _MonitorCatalog()
+    msg = "Build giúp mình dàn PC tầm 20 triệu"
+    provider = _ScriptedProvider(
+        [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "prop_budget_only",
+                        "name": "propose_requirements",
+                        "args": {
+                            "items": [
+                                {
+                                    "operation": "SET",
+                                    "subject": "SETUP",
+                                    "predicate": "budget",
+                                    "target": "GOAL",
+                                    "operator": "LTE",
+                                    "value": 20_000_000,
+                                    "unit": "VND",
+                                    "strength": "HARD",
+                                    "quote": "20 triệu",
+                                }
+                            ]
+                        },
+                    }
+                ],
+            )
+        ]
+    )
+    trusted = context().model_copy(update={"catalog": catalog, "catalog_ready": True})
+    graph = build_flexible_graph(
+        NativeFlexibleModel(provider),
+        ToolDispatcher(store, PCBuildApplicationService()),
+        trusted,
+        [],
+        Budget(),
+        conversation_revision=0,
+        publication=_publication(msg),
+        task_catalog=store,
+        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+    )
+    result = await graph.ainvoke({"message": msg})
+    assert result["phase"] == "WAITING_INPUT"
+    assert not [row for row in result["ledger"] if row["call"]["name"] == ToolName.BUILD_PC]
+    assert result.get("clarification") is not None
+
+
+@pytest.mark.asyncio
+async def test_requirement_mutation_rebuilds_at_new_revision_and_keeps_read_tools() -> None:
+    """Mutating budget from 20M (rev=1) to 25M advances to rev=2 and runs a fresh build_pc."""
+    catalog = _real_catalog_rows()
+    store = _MonitorCatalog()
+    rev1 = _state(20_000_000, UseCaseProfile.GAMING_1080P).model_copy(update={"revision": 1})
+    budget_id = next(
+        str(req_id) for req_id, req in rev1.goals.items() if req.predicate == "budget"
+    )
+    accepted_base = AcceptedConversationSnapshot(
+        consultation=ConsultationStateV1(),
+        requirement_state=rev1,
+    )
+    msg = "Tăng ngân sách lên 25 triệu giúp mình nhé"
+    provider = _ScriptedProvider(
+        [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "prop_25m",
+                        "name": "propose_requirements",
+                        "args": {
+                            "items": [
+                                {
+                                    "operation": "SET",
+                                    "target_id": budget_id,
+                                    "subject": "SETUP",
+                                    "predicate": "budget",
+                                    "target": "GOAL",
+                                    "operator": "LTE",
+                                    "value": 25_000_000,
+                                    "unit": "VND",
+                                    "strength": "HARD",
+                                    "quote": "25 triệu",
+                                }
+                            ]
+                        },
+                    }
+                ],
+            ),
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "sub_25m",
+                        "name": "submit_result",
+                        "args": {
+                            "results": [
+                                {
+                                    "explanation": "Đã cập nhật cấu hình lên ngân sách 25 triệu.",
+                                    "calls": ["build"],
+                                }
+                            ]
+                        },
+                    }
+                ],
+            ),
+        ]
+    )
+    trusted = context().model_copy(
+        update={"requirements": rev1, "catalog": catalog, "catalog_ready": True}
+    )
+    graph = build_flexible_graph(
+        NativeFlexibleModel(provider),
+        ToolDispatcher(store, PCBuildApplicationService()),
+        trusted,
+        [],
+        Budget(),
+        conversation_revision=1,
+        publication=_publication(msg, accepted=accepted_base),
+        task_catalog=store,
+        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+    )
+    result = await graph.ainvoke({"message": msg})
+    assert result["phase"] == "READY_TO_PUBLISH"
+    assert result["working_requirements"]["revision"] == 2
+    build_rows = [row for row in result["ledger"] if row["call"]["name"] == ToolName.BUILD_PC]
+    assert len(build_rows) == 1
+    assert build_rows[0]["result"]["constraints_revision"] == 2
+
+
+@pytest.mark.asyncio
+async def test_topic_switch_side_read_during_pending_confirmation_preserves_pending_state() -> None:
+    """While a pending requirement proposal awaits confirmation, a side catalog question
+    answers using search_catalog without mutating accepted requirements or dropping pending."""
+    catalog = _real_catalog_rows()
+    monitor_ref = "catalog:product:01a119fe-8e6b-79fb-8c0f-23a755806fe9:side"
+    store = _MonitorCatalog(evidence_ref=monitor_ref)
+    base_reqs = CanonicalRequirementState(revision=1)
+    conv_id = uuid4()
+    owner_id = uuid4()
+    src_msg_id = uuid4()
+    src_text = "Đề xuất nâng ngân sách lên 22 triệu"
+    pending_prop = issue_proposal(
+        base_reqs,
+        RequirementPatch(
+            set_goals=[
+                Requirement(
+                    id=uuid4(),
+                    subject="SETUP",
+                    predicate="budget",
+                    operator="LTE",
+                    value=QuantityValue(amount=22_000_000, unit="VND"),
+                    strength="HARD",
+                    evidence=Evidence(
+                        message_id=src_msg_id,
+                        quote="22 triệu",
+                        start=src_text.index("22 triệu"),
+                        end=src_text.index("22 triệu") + len("22 triệu"),
+                    ),
+                )
+            ],
+        ),
+        {src_msg_id: src_text},
+        owner=owner_id,
+        conversation_id=conv_id,
+        target_revision=1,
+    )
+    accepted_pending = AcceptedConversationSnapshot(
+        consultation=ConsultationStateV1(),
+        requirement_state=base_reqs,
+        flexible=FlexiblePublishedState(
+            conversation_id=conv_id,
+            task_message_id=uuid4(),
+            task_message="Build PC gaming 20 triệu",
+            status="WAITING_INPUT",
+            waiting_message="Bạn xác nhận nâng ngân sách lên 22 triệu nhé?",
+            pending_proposal=pending_prop,
+            waiting_tasks=[
+                TaskOutcome(
+                    task=CompletionRequirement(kind="BUILD", constraints_revision=1),
+                    status="UNRESOLVED",
+                    reason="INCOMPLETE_SEARCH",
+                )
+            ],
+        ),
+    )
+    side_msg = "Khoan đã, màn hình AOC 24G4E ở shop giá bao nhiêu vậy?"
+    provider = _ScriptedProvider(
+        [
+            AIMessage(
+                content="",
+                tool_calls=[{"id": "side_s1", "name": "search_catalog", "args": {"query": "AOC 24G4E"}}],
+            ),
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "side_sub",
+                        "name": "submit_result",
+                        "args": {
+                            "results": [
+                                {
+                                    "explanation": "Màn hình AOC 24G4E tại shop đang có giá 4.690.000 VND.",
+                                    "refs": [monitor_ref],
+                                    "calls": ["side_s1"],
+                                }
+                            ]
+                        },
+                    }
+                ],
+            ),
+        ]
+    )
+    trusted = context().model_copy(
+        update={
+            "conversation_id": accepted_pending.flexible.conversation_id,
+            "requirements": base_reqs,
+            "catalog": catalog,
+            "catalog_ready": True,
+        }
+    )
+    pub = FlexiblePublicationInput(
+        accepted=accepted_pending,
+        task_message_id=accepted_pending.flexible.task_message_id,
+        task_message=accepted_pending.flexible.task_message,
+        request_message=side_msg,
+    )
+    graph = build_flexible_graph(
+        NativeFlexibleModel(provider),
+        ToolDispatcher(store, PCBuildApplicationService()),
+        trusted,
+        [],
+        Budget(),
+        conversation_revision=1,
+        publication=pub,
+        task_catalog=store,
+        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+    )
+    result = await graph.ainvoke({"message": side_msg})
+    accepted_out = AcceptedConversationSnapshot.model_validate(result["accepted_snapshot"])
+    # Pending proposal and requirement_state MUST be preserved untouched!
+    assert accepted_out.requirement_state == base_reqs
+    assert accepted_out.flexible is not None
+    assert accepted_out.flexible.status == "WAITING_INPUT"
+    assert accepted_out.flexible.pending_proposal is not None
+    assert accepted_out.flexible.pending_proposal.proposal_id == pending_prop.proposal_id
+    assert accepted_out.flexible.response is not None
+    assert monitor_ref in accepted_out.flexible.response.evidence_refs

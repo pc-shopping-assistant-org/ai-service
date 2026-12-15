@@ -205,6 +205,16 @@ class FlexibleRuntime:
         payload["catalog_hash"] = self.catalog_hash(ctx)
         return payload
 
+    def has_explicit_tasks(self, state: FlexibleState) -> bool:
+        """True only when tasks were explicitly fixed or resolved, not inferred from partial ledger."""
+        if state.get("side_read"):
+            return False
+        if self.registering:
+            return bool((state.get("task_draft") or {}).get("tasks")) and bool(
+                state.get("task_resolution")
+            )
+        return bool(self.tasks)
+
     def registered_tasks(self, state: FlexibleState) -> list[CompletionRequirement]:
         if state.get("side_read"):
             return evidence_requirements(
