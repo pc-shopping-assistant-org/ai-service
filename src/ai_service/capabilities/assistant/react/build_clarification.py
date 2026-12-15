@@ -65,16 +65,24 @@ def _label(item: Mapping) -> str:
 
 
 def unsupported_repair_hints(items: list[Mapping]) -> list[str]:
-    return [
-        (
-            f"propose_requirements: {_label(item)} cannot be applied by the PC builder "
-            f"({item.reason.value}). Call propose_requirements again with every item "
-            "and its original quote preserved. Change only this item's predicate, and "
-            "only if the user's wording maps to a supported one; if none does, repeat "
-            "it unchanged and the user will be asked."
-        )
-        for item in items[:6]
-    ]
+    hints: list[str] = []
+    for item in items[:6]:
+        if item.predicate == "use_case" and item.subject != "WORKLOAD":
+            hints.append(
+                f"propose_requirements: {_label(item)} cannot be applied by the PC builder "
+                f"({item.reason.value}). Call propose_requirements again with every item "
+                "and its original quote preserved, changing only this item's subject to "
+                "WORKLOAD (WORKLOAD.use_case)."
+            )
+        else:
+            hints.append(
+                f"propose_requirements: {_label(item)} cannot be applied by the PC builder "
+                f"({item.reason.value}). Call propose_requirements again with every item "
+                "and its original quote preserved. Change only this item's subject or "
+                "predicate, and only if the user's wording maps to a supported one; if "
+                "none does, repeat it unchanged and the user will be asked."
+            )
+    return hints
 
 
 def unsupported_limitation(items: list[Mapping]) -> AskClarificationAction:

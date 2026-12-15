@@ -1573,14 +1573,31 @@ async def test_mixed_catalog_and_web_missing_spec_binding_marks_unresolved_and_k
 
 
 @pytest.mark.asyncio
-async def test_task_coverage_negative_build_plus_lookup_model_drops_build_completely() -> None:
-    """Gap characterized: on Build + Lookup, if the model NEVER starts build_pc
-    (only calls search_catalog and submits the monitor), current runtime has no
-    unstarted-BUILD coverage check and publishes ANSWERED without a build."""
+async def test_task_coverage_negative_build_plus_lookup_model_drops_build_is_rejected() -> None:
+    """Enforced by P0 Task Coverage: on Build + Lookup, if the model NEVER starts
+    build_pc (only calls search_catalog and submits the monitor), runtime rejects
+    the build-omitting submission with TASK_INCOMPLETE and requires propose_requirements."""
     catalog = _real_catalog_rows()
     monitor_ref = "catalog:product:01a119fe-8e6b-79fb-8c0f-23a755806fe9:drop_build"
     store = _MonitorCatalog(evidence_ref=monitor_ref)
     msg = "Build PC chơi game Full HD 20 triệu và báo giá màn hình AOC 24G4E ở shop."
+    submit_cat_only = AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "id": "sub_cat_only",
+                "name": "submit_result",
+                "args": {
+                    "results": [
+                        {
+                            "explanation": "Màn hình AOC 24G4E hiện có giá 4.690.000 VND tại shop.",
+                            "refs": [monitor_ref],
+                        }
+                    ]
+                },
+            }
+        ],
+    )
     provider = _ScriptedProvider(
         [
             AIMessage(
@@ -1593,23 +1610,11 @@ async def test_task_coverage_negative_build_plus_lookup_model_drops_build_comple
                     }
                 ],
             ),
-            AIMessage(
-                content="",
-                tool_calls=[
-                    {
-                        "id": "sub_cat_only",
-                        "name": "submit_result",
-                        "args": {
-                            "results": [
-                                {
-                                    "explanation": "Màn hình AOC 24G4E hiện có giá 4.690.000 VND tại shop.",
-                                    "refs": [monitor_ref],
-                                }
-                            ]
-                        },
-                    }
-                ],
-            ),
+            submit_cat_only,
+            submit_cat_only,
+            submit_cat_only,
+            submit_cat_only,
+            submit_cat_only,
         ]
     )
     trusted = context().model_copy(update={"catalog": catalog, "catalog_ready": True})
@@ -1624,25 +1629,42 @@ async def test_task_coverage_negative_build_plus_lookup_model_drops_build_comple
         task_catalog=store,
         action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
     )
-    result = await graph.ainvoke({"message": msg})
-    # Current behavior (known Task Coverage gap for Step 6):
-    # publishes ANSWERED with no build because build_pc was never started.
-    assert result["phase"] == "READY_TO_PUBLISH"
-    accepted = AcceptedConversationSnapshot.model_validate(result["accepted_snapshot"])
-    assert accepted.public_build is None
-    assert accepted.flexible is not None and accepted.flexible.answer is not None
-    assert accepted.flexible.answer.outcome == "ANSWERED"
+    with pytest.raises(ValueError, match="REACT_VALIDATION_EXHAUSTED"):
+        await graph.ainvoke({"message": msg})
+    repair_msgs = [
+        str(m.content)
+        for inv in provider.model.invocations[2:]
+        for m in inv["messages"]
+        if "propose_requirements" in str(m.content) and "TASK_INCOMPLETE" in str(m.content)
+    ]
+    assert repair_msgs
 
 
 @pytest.mark.asyncio
-async def test_task_coverage_negative_build_plus_lookup_drops_shop_lookup_gap() -> None:
-    """Gap characterized: even with an explicit shop/price phrase ('báo giá màn hình
-    AOC 24G4E ở shop'), request_clauses() does not split 'Build PC ... và báo giá ...'
-    and _shop_lookup() suppresses build clauses, so evidence_needs() returns [] and
-    the runtime publishes BUILT even when the model completely drops search_catalog."""
+async def test_task_coverage_negative_build_plus_lookup_drops_shop_lookup_is_caught() -> None:
+    """Enforced by P0 Task Coverage: request_clauses() splits 'Build PC ... và báo giá ...'
+    so evidence_needs() detects the SEARCH_CATALOG obligation and rejects build-only
+    submission with MISSING_EVIDENCE."""
     catalog = _real_catalog_rows()
     store = _MonitorCatalog()
     msg = "Build PC chơi game Full HD 20 triệu và báo giá màn hình AOC 24G4E ở shop."
+    submit_build_only = AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "id": "sub_build_only",
+                "name": "submit_result",
+                "args": {
+                    "results": [
+                        {
+                            "explanation": "Đã hoàn thành cấu hình PC chơi game Full HD 20 triệu.",
+                            "calls": ["build"],
+                        }
+                    ]
+                },
+            }
+        ],
+    )
     provider = _ScriptedProvider(
         [
             AIMessage(
@@ -1679,23 +1701,11 @@ async def test_task_coverage_negative_build_plus_lookup_drops_shop_lookup_gap() 
                     }
                 ],
             ),
-            AIMessage(
-                content="",
-                tool_calls=[
-                    {
-                        "id": "sub_build_only",
-                        "name": "submit_result",
-                        "args": {
-                            "results": [
-                                {
-                                    "explanation": "Đã hoàn thành cấu hình PC chơi game Full HD 20 triệu.",
-                                    "calls": ["build"],
-                                }
-                            ]
-                        },
-                    }
-                ],
-            ),
+            submit_build_only,
+            submit_build_only,
+            submit_build_only,
+            submit_build_only,
+            submit_build_only,
         ]
     )
     trusted = context().model_copy(update={"catalog": catalog, "catalog_ready": True})
@@ -1710,14 +1720,15 @@ async def test_task_coverage_negative_build_plus_lookup_drops_shop_lookup_gap() 
         task_catalog=store,
         action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
     )
-    result = await graph.ainvoke({"message": msg})
-    # Known Task Coverage gap for Step 6: BUILT publishes with zero search_catalog calls.
-    assert result["phase"] == "READY_TO_PUBLISH"
-    accepted = AcceptedConversationSnapshot.model_validate(result["accepted_snapshot"])
-    assert accepted.flexible is not None and accepted.flexible.answer is not None
-    assert accepted.flexible.answer.outcome == "BUILT"
-    assert "AOC 24G4E" not in accepted.flexible.answer.text
-    assert not [row for row in result["ledger"] if row["call"]["name"] == ToolName.SEARCH_CATALOG]
+    with pytest.raises(ValueError, match="REACT_VALIDATION_EXHAUSTED"):
+        await graph.ainvoke({"message": msg})
+    repair_msgs = [
+        str(m.content)
+        for inv in provider.model.invocations[2:]
+        for m in inv["messages"]
+        if "MISSING_EVIDENCE" in str(m.content) and "No catalog lookup yet" in str(m.content)
+    ]
+    assert repair_msgs
 
 
 @pytest.mark.asyncio
@@ -2085,13 +2096,11 @@ async def test_task_coverage_negative_started_build_auto_attached_on_single_resu
 
 
 @pytest.mark.asyncio
-async def test_task_coverage_negative_started_build_dropped_when_submitting_empty_lookup_gap() -> None:
-    """Gap characterized: once build_pc has succeeded in this turn, if a secondary
-    search_catalog returns empty and the model submits ONLY that empty lookup
-    (INSUFFICIENT_EVIDENCE), evidence_requirements() adds the started_build BUILD
-    task, but validate_negative_answer() marks BOTH ANSWER and BUILD as UNRESOLVED
-    and publishes INSUFFICIENT_EVIDENCE with public_build=None (discarding the
-    completed build)."""
+async def test_task_coverage_negative_started_build_cannot_be_dropped_by_empty_lookup() -> None:
+    """Enforced by P0 Task Coverage: once build_pc has succeeded in this turn,
+    submitting ONLY an empty secondary lookup (INSUFFICIENT_EVIDENCE) is rejected
+    with TASK_INCOMPLETE (submit_result.build_ref) so the completed build is never
+    silently discarded."""
     catalog = _real_catalog_rows()
 
     class _EmptyMonitorCatalog(_MonitorCatalog):
@@ -2100,6 +2109,23 @@ async def test_task_coverage_negative_started_build_dropped_when_submitting_empt
 
     store = _EmptyMonitorCatalog()
     msg = "Build PC chơi game Full HD 20 triệu và tìm màn hình XYZ-9999 ở shop."
+    submit_empty = AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "id": "sub_empty",
+                "name": "submit_result",
+                "args": {
+                    "results": [
+                        {
+                            "explanation": "Không tìm thấy màn hình XYZ-9999 tại shop.",
+                            "calls": ["cat_empty"],
+                        }
+                    ]
+                },
+            }
+        ],
+    )
     provider = _ScriptedProvider(
         [
             AIMessage(
@@ -2146,23 +2172,11 @@ async def test_task_coverage_negative_started_build_dropped_when_submitting_empt
                     }
                 ],
             ),
-            AIMessage(
-                content="",
-                tool_calls=[
-                    {
-                        "id": "sub_empty",
-                        "name": "submit_result",
-                        "args": {
-                            "results": [
-                                {
-                                    "explanation": "Không tìm thấy màn hình XYZ-9999 tại shop.",
-                                    "calls": ["cat_empty"],
-                                }
-                            ]
-                        },
-                    }
-                ],
-            ),
+            submit_empty,
+            submit_empty,
+            submit_empty,
+            submit_empty,
+            submit_empty,
         ]
     )
     trusted = context().model_copy(update={"catalog": catalog, "catalog_ready": True})
@@ -2177,14 +2191,377 @@ async def test_task_coverage_negative_started_build_dropped_when_submitting_empt
         task_catalog=store,
         action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
     )
+    with pytest.raises(ValueError, match="REACT_VALIDATION_EXHAUSTED"):
+        await graph.ainvoke({"message": msg})
+    repair_msgs = [
+        str(m.content)
+        for inv in provider.model.invocations[3:]
+        for m in inv["messages"]
+        if "submit_result.build_ref" in str(m.content)
+    ]
+    assert repair_msgs
+
+
+@pytest.mark.asyncio
+async def test_mixed_control_batch_repair_narrows_to_controls_only_for_ollama_reliability() -> None:
+    """When MIXED_CONTROL_TOOL_BATCH triggers repair, business tools are removed from
+    that repair step's offered schema so providers that ignore parallel_tool_calls=False
+    (like Ollama) cannot emit another mixed batch, then business tools reopen afterward."""
+    catalog = _real_catalog_rows()
+    store = _MonitorCatalog()
+    msg = (
+        "Build giúp mình bộ PC chơi game Full HD 20 triệu, đồng thời tra cứu "
+        "cấu hình Recommended trên Steam của Monster Hunter Wilds."
+    )
+    def _submit_mixed_build_and_research(messages: list[Any]) -> AIMessage:
+        tool_msg = next(
+            m for m in reversed(messages) if isinstance(m, ToolMessage) and m.name == "research_workload"
+        )
+        payload = json.loads(tool_msg.content)
+
+        def _find_web_ref(obj: Any) -> str | None:
+            if isinstance(obj, str) and obj.startswith("web:"):
+                return obj
+            if isinstance(obj, dict):
+                for val in obj.values():
+                    hit = _find_web_ref(val)
+                    if hit:
+                        return hit
+            if isinstance(obj, list):
+                for val in obj:
+                    hit = _find_web_ref(val)
+                    if hit:
+                        return hit
+            return None
+
+        web_ref = _find_web_ref(payload)
+        assert web_ref is not None
+        return AIMessage(
+            content="",
+            tool_calls=[
+                {
+                    "id": "sub_both",
+                    "name": "submit_result",
+                    "args": {
+                        "results": [
+                            {
+                                "task_index": 0,
+                                "explanation": "Cấu hình PC 20 triệu đã tối ưu xong.",
+                                "calls": ["build"],
+                            },
+                            {
+                                "task_index": 1,
+                                "explanation": "Monster Hunter Wilds yêu cầu cấu hình Recommended như nguồn Steam.",
+                                "refs": [web_ref],
+                                "calls": ["res_clean"],
+                                "quotes": [
+                                    {
+                                        "evidence_ref": web_ref,
+                                        "quote": "CPU Intel Core i5-10400 or AMD Ryzen 5 3600, RAM 16GB, GPU RTX 2060 Super or RX 6600.",
+                                    }
+                                ],
+                            },
+                        ]
+                    },
+                }
+            ],
+        )
+
+    provider = _ScriptedProvider(
+        [
+            # Step 1: invalid mixed batch (propose_requirements + research_workload)
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "mix_prop",
+                        "name": "propose_requirements",
+                        "args": {
+                            "items": [
+                                {
+                                    "operation": "SET",
+                                    "subject": "SETUP",
+                                    "predicate": "budget",
+                                    "target": "GOAL",
+                                    "operator": "LTE",
+                                    "value": 20_000_000,
+                                    "unit": "VND",
+                                    "strength": "HARD",
+                                    "quote": "20 triệu",
+                                },
+                                {
+                                    "operation": "SET",
+                                    "subject": "WORKLOAD",
+                                    "predicate": "use_case",
+                                    "target": "GOAL",
+                                    "operator": "EQ",
+                                    "value": "GAMING_1080P",
+                                    "strength": "HARD",
+                                    "quote": "chơi game Full HD",
+                                },
+                            ]
+                        },
+                    },
+                    {
+                        "id": "mix_res",
+                        "name": "research_workload",
+                        "args": {
+                            "mode": "REQUIREMENTS",
+                            "workload": "Monster Hunter Wilds",
+                            "benchmark_kind": "GAMING",
+                            "resolution": "1080p",
+                            "preset": "Recommended",
+                        },
+                    },
+                ],
+            ),
+            # Step 2 (repair turn): ONLY control actions offered -> calls propose_requirements alone
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "prop_clean",
+                        "name": "propose_requirements",
+                        "args": {
+                            "items": [
+                                {
+                                    "operation": "SET",
+                                    "subject": "SETUP",
+                                    "predicate": "budget",
+                                    "target": "GOAL",
+                                    "operator": "LTE",
+                                    "value": 20_000_000,
+                                    "unit": "VND",
+                                    "strength": "HARD",
+                                    "quote": "20 triệu",
+                                },
+                                {
+                                    "operation": "SET",
+                                    "subject": "WORKLOAD",
+                                    "predicate": "use_case",
+                                    "target": "GOAL",
+                                    "operator": "EQ",
+                                    "value": "GAMING_1080P",
+                                    "strength": "HARD",
+                                    "quote": "chơi game Full HD",
+                                },
+                            ]
+                        },
+                    }
+                ],
+            ),
+            # Step 3 (post-build): business tools reopen -> calls research_workload
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "res_clean",
+                        "name": "research_workload",
+                        "args": {
+                            "mode": "REQUIREMENTS",
+                            "workload": "Monster Hunter Wilds",
+                            "benchmark_kind": "GAMING",
+                            "resolution": "1080p",
+                            "preset": "Recommended",
+                        },
+                    }
+                ],
+            ),
+            # Step 4: submit BOTH build and workload research
+            _submit_mixed_build_and_research,
+        ]
+    )
+    trusted = context().model_copy(update={"catalog": catalog, "catalog_ready": True})
+    graph = build_flexible_graph(
+        NativeFlexibleModel(provider),
+        ToolDispatcher(store, PCBuildApplicationService(), _SteamMhwSearch(), _SteamMhwReader()),
+        trusted,
+        [],
+        Budget(),
+        conversation_revision=0,
+        publication=_publication(msg),
+        task_catalog=store,
+        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+    )
     result = await graph.ainvoke({"message": msg})
     assert result["phase"] == "READY_TO_PUBLISH"
-    accepted = AcceptedConversationSnapshot.model_validate(result["accepted_snapshot"])
-    assert accepted.public_build is None
-    assert accepted.flexible is not None and accepted.flexible.answer is not None
-    assert accepted.flexible.answer.outcome == "INSUFFICIENT_EVIDENCE"
-    assert accepted.flexible.answer.status == "UNRESOLVED"
-    assert any(
-        row.task.kind == "BUILD" and row.status == "UNRESOLVED"
-        for row in accepted.flexible.answer.task_outcomes
+    # Step 2 (repair turn) offered ONLY control actions (no research_workload / search_catalog)
+    assert "propose_requirements" in provider.model.invocations[1]["tools"]
+    assert "research_workload" not in provider.model.invocations[1]["tools"]
+    assert "search_catalog" not in provider.model.invocations[1]["tools"]
+    # Step 3 (after build_pc) reopened research_workload
+    assert "research_workload" in provider.model.invocations[2]["tools"]
+
+
+@pytest.mark.asyncio
+async def test_unsupported_repair_allows_subject_fix_and_plain_text_falls_back_to_waiting_input() -> None:
+    """Two live MI-BUILD-LOOKUP regressions fixed:
+    (a) Repairing SETUP.use_case -> WORKLOAD.use_case (subject fix) succeeds and runs build_pc;
+    (b) Replying plain text during unsupported_repair cleanly enters WAITING_INPUT instead of
+        burning all repair retries until REACT_VALIDATION_EXHAUSTED."""
+    catalog = _real_catalog_rows()
+    store = _MonitorCatalog()
+    msg = "Build PC chơi game Full HD 20 triệu."
+
+    # (a) Model fixes SETUP.use_case -> WORKLOAD.use_case on repair
+    p_fix = _ScriptedProvider(
+        [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "prop_bad_subj",
+                        "name": "propose_requirements",
+                        "args": {
+                            "items": [
+                                {
+                                    "operation": "SET",
+                                    "subject": "SETUP",
+                                    "predicate": "budget",
+                                    "target": "GOAL",
+                                    "operator": "LTE",
+                                    "value": 20_000_000,
+                                    "unit": "VND",
+                                    "strength": "HARD",
+                                    "quote": "20 triệu",
+                                },
+                                {
+                                    "operation": "SET",
+                                    "subject": "SETUP",
+                                    "predicate": "use_case",
+                                    "target": "GOAL",
+                                    "operator": "EQ",
+                                    "value": "GAMING_1080P",
+                                    "strength": "HARD",
+                                    "quote": "chơi game Full HD",
+                                },
+                            ]
+                        },
+                    }
+                ],
+            ),
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "prop_fixed_subj",
+                        "name": "propose_requirements",
+                        "args": {
+                            "items": [
+                                {
+                                    "operation": "SET",
+                                    "subject": "SETUP",
+                                    "predicate": "budget",
+                                    "target": "GOAL",
+                                    "operator": "LTE",
+                                    "value": 20_000_000,
+                                    "unit": "VND",
+                                    "strength": "HARD",
+                                    "quote": "20 triệu",
+                                },
+                                {
+                                    "operation": "SET",
+                                    "subject": "WORKLOAD",
+                                    "predicate": "use_case",
+                                    "target": "GOAL",
+                                    "operator": "EQ",
+                                    "value": "GAMING_1080P",
+                                    "strength": "HARD",
+                                    "quote": "chơi game Full HD",
+                                },
+                            ]
+                        },
+                    }
+                ],
+            ),
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "sub_ok",
+                        "name": "submit_result",
+                        "args": {
+                            "results": [
+                                {
+                                    "explanation": "Đã hoàn thành bộ PC chơi game Full HD 20 triệu.",
+                                    "calls": ["build"],
+                                }
+                            ]
+                        },
+                    }
+                ],
+            ),
+        ]
     )
+    g_fix = build_flexible_graph(
+        NativeFlexibleModel(p_fix),
+        ToolDispatcher(store, PCBuildApplicationService()),
+        context().model_copy(update={"catalog": catalog, "catalog_ready": True}),
+        [],
+        Budget(),
+        conversation_revision=0,
+        publication=_publication(msg),
+        task_catalog=store,
+        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+    )
+    res_fix = await g_fix.ainvoke({"message": msg})
+    assert res_fix["phase"] == "READY_TO_PUBLISH"
+    acc_fix = AcceptedConversationSnapshot.model_validate(res_fix["accepted_snapshot"])
+    assert acc_fix.public_build is not None
+    assert acc_fix.flexible is not None and acc_fix.flexible.answer is not None
+    assert acc_fix.flexible.answer.outcome == "BUILT"
+
+    # (b) Model replies plain text during unsupported_repair -> cleanly enters WAITING_INPUT in 2 calls
+    p_plain = _ScriptedProvider(
+        [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "prop_bad_subj_2",
+                        "name": "propose_requirements",
+                        "args": {
+                            "items": [
+                                {
+                                    "operation": "SET",
+                                    "subject": "SETUP",
+                                    "predicate": "budget",
+                                    "target": "GOAL",
+                                    "operator": "LTE",
+                                    "value": 20_000_000,
+                                    "unit": "VND",
+                                    "strength": "HARD",
+                                    "quote": "20 triệu",
+                                },
+                                {
+                                    "operation": "SET",
+                                    "subject": "SETUP",
+                                    "predicate": "use_case",
+                                    "target": "GOAL",
+                                    "operator": "EQ",
+                                    "value": "GAMING_1080P",
+                                    "strength": "HARD",
+                                    "quote": "chơi game Full HD",
+                                },
+                            ]
+                        },
+                    }
+                ],
+            ),
+            AIMessage(content="Mình cần bạn xác nhận lại yêu cầu sử dụng để dựng cấu hình nhé."),
+        ]
+    )
+    g_plain = build_flexible_graph(
+        NativeFlexibleModel(p_plain),
+        ToolDispatcher(store, PCBuildApplicationService()),
+        context().model_copy(update={"catalog": catalog, "catalog_ready": True}),
+        [],
+        Budget(),
+        conversation_revision=0,
+        publication=_publication(msg),
+        task_catalog=store,
+        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+    )
+    res_plain = await g_plain.ainvoke({"message": msg})
+    assert res_plain["phase"] == "WAITING_INPUT"
+    assert len(p_plain.model.invocations) == 2

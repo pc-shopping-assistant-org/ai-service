@@ -236,6 +236,18 @@ def validate_negative_answer(
         item.constraints_revision != context.requirements.revision for item in selected
     ):
         raise ValueError("Negative answer uses stale requirements")
+    if any(task.kind == "BUILD" for task in tasks) and any(
+        item.status == "COMPLETED"
+        and item.constraints_revision == context.requirements.revision
+        and isinstance(item.result, BuildResult)
+        and item.result.receipt.outcome == "BUILT"
+        for item in ledger
+    ):
+        raise AnswerValidationError(
+            "A completed build cannot be discarded by a negative lookup; submit the build alongside any unresolved lookup.",
+            repair_code="TASK_INCOMPLETE",
+            missing_fields=["submit_result.build_ref"],
+        )
     if action.answer.evidence_refs:
         from .tools import validate_answer
 

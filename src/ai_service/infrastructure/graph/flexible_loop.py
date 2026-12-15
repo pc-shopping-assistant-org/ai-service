@@ -592,7 +592,16 @@ def build_loop_nodes(
             and entry.result.result.receipt.outcome == "BUILT"
             for entry in entries
         )
-        if state.get("unsupported_repair") or state.get("tool_calls", 0) >= runtime.limits.max_tool_calls:
+        eligible_controls = allowed_controls(transcript, ctx, feedback, state["message"])
+        if (
+            state.get("unsupported_repair")
+            or state.get("tool_calls", 0) >= runtime.limits.max_tool_calls
+            or (
+                feedback is not None
+                and feedback.code == "MIXED_CONTROL_TOOL_BATCH"
+                and bool(eligible_controls)
+            )
+        ):
             exposed: tuple[ToolName, ...] = ()
         elif has_completed_build and explicit_build_only:
             exposed = (
@@ -605,7 +614,7 @@ def build_loop_nodes(
         eligible = ActionOffer(
             step=count + 1,
             tools=exposed,
-            controls=allowed_controls(transcript, ctx, feedback, state["message"]),
+            controls=eligible_controls,
         )
         relevant = relevant_offer(eligible, intents)
         if (policy.mode == RoutingMode.LLM and eligible.tools and not relevant.tools
@@ -681,6 +690,8 @@ def build_loop_nodes(
 
     async def validate(state: FlexibleState) -> FlexibleState:
         if state.get("decision") is None:
+            if state.get("unsupported_repair"):
+                return ask_unsupported(state)
             reason = state.get("last_rejection_reason")
             rejection_code = state.get("last_rejection_code") or "INVALID_ACTION"
             prev_feedback = (
@@ -714,7 +725,10 @@ def build_loop_nodes(
                     (
                         candidate
                         for candidate in remaining
-                        if candidate.model_copy(update={"predicate": item.predicate}) == item
+                        if candidate.model_copy(
+                            update={"subject": item.subject, "predicate": item.predicate}
+                        )
+                        == item
                     ),
                     None,
                 )
@@ -1140,6 +1154,35 @@ def build_loop_nodes(
                 "TASK_INCOMPLETE",
                 unresolved,
                 next_actions=[a for a in ActionKind if a != ActionKind.RESPOND],
+            )
+        if (
+            runtime.has_build_request(state, ctx)
+            and ctx.execution_allowed
+            and ctx.read_catalog_allowed
+            and not state.get("side_read")
+            and not state.get("pending_proposal")
+            and not state.get("pending_draft")
+            and action.outcome
+            not in {"BUILT", "INFEASIBLE", "SEARCH_INCOMPLETE", "DEPENDENCY_UNAVAILABLE"}
+            and not any(task.kind == "BUILD" for task in ctx.completion_requirements)
+            and not any(
+                entry.call.name == ToolName.BUILD_PC
+                and entry.origin_run_id == ctx.run_id
+                and entry.result is not None
+                and entry.result.status == "COMPLETED"
+                for entry in entries
+            )
+        ):
+            return repair_or_fallback(
+                state,
+                "TASK_INCOMPLETE",
+                [
+                    "propose_requirements: user requested a PC build; call propose_requirements before submitting final answer"
+                ],
+                next_actions=[
+                    ActionKind.PROPOSE_REQUIREMENTS,
+                    ActionKind.ASK_CLARIFICATION,
+                ],
             )
         transcript = project_current_tools(entries, ctx)
         try:

@@ -139,8 +139,8 @@ _COURTESY = re.compile(
 _CLAUSES = re.compile(
     r"[;!?\n]+|\b(?:sau do|dong thoi|roi|and then)\b"
     r"|\b(?:va|and)\b(?=\s+(?:tim|tra cuu|so sanh|kiem tra|build|rap|lap|"
-    r"doi|thay|nang cap|cho minh|cho toi|tai|lay|gui|tu van|goi y|"
-    r"find|compare|research|check|replace|upgrade|download|send|get)\b)"
+    r"doi|thay|nang cap|cho minh|cho toi|tai|lay|gui|tu van|goi y|xem|bao gia|hoi|"
+    r"find|compare|research|check|replace|upgrade|download|send|get|show)\b)"
 )
 _BUILD = re.compile(
     r"^(?:build|rap|lap|dung|tao|len|assemble|configure)\b"
