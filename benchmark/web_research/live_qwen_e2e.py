@@ -35,15 +35,39 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
-from ai_service.capabilities.assistant.react.tools import ToolDispatcher
+from ai_service.application.ports.web_search import (
+    WebPageReader,
+    WebPageReadStatus,
+    WebSearchClient,
+    WebSearchQuery,
+    WebSearchResult,
+)
+from ai_service.application.ports.web_search import (
+    WebPageReadResult as PortWebPageReadResult,
+)
+from ai_service.capabilities.assistant.react.contracts import (
+    ResearchResult,
+    ToolCall,
+    ToolContext,
+    ToolResult,
+)
+from ai_service.capabilities.assistant.react.tools import (
+    ToolDispatcher,
+    matches_source_content,
+)
 from ai_service.capabilities.pc_builder.application.service import (
     PCBuildApplicationService,
 )
 from ai_service.capabilities.web_search.source_policy import ResearchSourcePolicy
 from ai_service.infrastructure.hardware import LocalHardwareRuleEngine
 from ai_service.infrastructure.search.duckduckgo_adapter import DuckDuckGoSearchAdapter
-from ai_service.infrastructure.search.http_safety import create_external_web_client
+from ai_service.infrastructure.search.http_safety import (
+    SafeAsyncHTTPTransport,
+    SafeAsyncNetworkBackend,
+    create_external_web_client,
+)
 from ai_service.infrastructure.search.trafilatura_reader import TrafilaturaReader
+from benchmark.runner.adapters.base import AdapterResponse, ModelToolCall
 from benchmark.runner.adapters.openai_compatible import OpenAICompatibleAdapter
 from benchmark.runner.config import load_config
 from benchmark.runner.evaluator import BenchmarkEvaluator
@@ -402,6 +426,262 @@ def _evaluate_scenario_assertions(
     }
 
 
+class _ObservingSearch(WebSearchClient):
+    """Read-only telemetry observer around WebSearchClient (zero behavior change)."""
+
+    def __init__(self, inner: WebSearchClient) -> None:
+        self._inner = inner
+        self.queries: list[dict[str, Any]] = []
+
+    async def search(self, query: WebSearchQuery) -> WebSearchResult:
+        res = await self._inner.search(query)
+        self.queries.append(
+            {
+                "query": query.query,
+                "target_domains": list(query.target_domains or []),
+                "items": len(res.items),
+                "note": res.note,
+            }
+        )
+        return res
+
+
+class _ObservingReader(WebPageReader):
+    """Read-only telemetry observer around WebPageReader (zero behavior change)."""
+
+    def __init__(self, inner: WebPageReader) -> None:
+        self._inner = inner
+        self.urls_attempted: int = 0
+        self.urls_connected_ok: int = 0
+        self.urls_connected_failed: int = 0
+        self.pages_readable: int = 0
+        self.pages_unreadable: int = 0
+
+    async def read(self, url: str) -> PortWebPageReadResult:
+        self.urls_attempted += 1
+        try:
+            page = await self._inner.read(url)
+        except Exception:
+            self.urls_connected_failed += 1
+            raise
+        if page.status == WebPageReadStatus.READABLE:
+            self.urls_connected_ok += 1
+            self.pages_readable += 1
+        else:
+            # UNREADABLE may be a connection failure, HTTP 4xx/5xx, or unusable HTML.
+            self.pages_unreadable += 1
+            if page.content_hash is None:
+                self.urls_connected_failed += 1
+            else:
+                self.urls_connected_ok += 1
+        return page
+
+
+class _ObservingDispatcher(ToolDispatcher):
+    """Read-only observer that captures research ledger metrics even if a turn later fails."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.research_ledger_bytes: int = 0
+        self.research_pages_kept: int = 0
+        self.research_passages_stored: int = 0
+        self.research_total_passages: int = 0
+        self.research_tiers: list[str] = []
+        self.research_seg_versions: set[str] = set()
+        self.offered_passage_refs: list[str] = []
+        self.page_contents_by_ref: dict[str, str] = {}
+
+    async def execute(self, call: ToolCall, context: ToolContext) -> ToolResult:
+        res = await super().execute(call, context)
+        if res.status == "COMPLETED" and isinstance(res.result, ResearchResult):
+            dumped = res.model_dump(mode="json")
+            self.research_ledger_bytes += len(
+                json.dumps(dumped, ensure_ascii=False).encode("utf-8")
+            )
+            for sec in res.result.sections:
+                for step in sec.search_steps:
+                    self.research_tiers.append(f"{step.tier.value}:{step.status.value}")
+                for page in sec.pages:
+                    self.research_pages_kept += 1
+                    self.research_passages_stored += len(page.passages)
+                    self.research_total_passages += int(page.total_passages or 0)
+                    if page.segmentation_version:
+                        self.research_seg_versions.add(page.segmentation_version)
+                    if page.evidence_ref and page.content:
+                        self.page_contents_by_ref[page.evidence_ref] = page.content
+                    for passage in page.passages:
+                        if passage.evidence_ref not in self.offered_passage_refs:
+                            self.offered_passage_refs.append(passage.evidence_ref)
+        return res
+
+
+def _extract_token_and_finish_metrics(trace: list[dict[str, Any]]) -> dict[str, Any]:
+    per_call: list[dict[str, Any]] = []
+    finish_counts: dict[str, int] = {}
+    prompt_total = 0
+    completion_total = 0
+    tokens_total = 0
+    reasoning_chars_total = 0
+    provider_thinking_values: list[int] = []
+    for ev in trace:
+        if ev.get("event") != "model_response":
+            continue
+        rr = ev.get("raw_response") or {}
+        usage = ev.get("usage") or rr.get("usage") or {}
+        choice = (rr.get("choices") or [{}])[0] if isinstance(rr.get("choices"), list) else {}
+        msg = choice.get("message") or {}
+        reasoning_text = str(msg.get("reasoning") or "")
+        finish_reason = str(ev.get("finish_reason") or choice.get("finish_reason") or "unknown")
+        finish_counts[finish_reason] = finish_counts.get(finish_reason, 0) + 1
+        p_tok = int(usage.get("prompt_tokens") or 0)
+        c_tok = int(usage.get("completion_tokens") or 0)
+        t_tok = int(usage.get("total_tokens") or (p_tok + c_tok))
+        prompt_total += p_tok
+        completion_total += c_tok
+        tokens_total += t_tok
+        reasoning_chars_total += len(reasoning_text)
+        details = usage.get("completion_tokens_details") or {}
+        if isinstance(details, dict) and isinstance(details.get("reasoning_tokens"), int):
+            provider_thinking_values.append(details["reasoning_tokens"])
+        per_call.append(
+            {
+                "step": ev.get("step"),
+                "finish_reason": finish_reason,
+                "prompt_tokens": p_tok,
+                "completion_tokens": c_tok,
+                "reasoning_chars": len(reasoning_text),
+            }
+        )
+    return {
+        "prompt_tokens": prompt_total,
+        "completion_tokens": completion_total,
+        "total_tokens": tokens_total,
+        "provider_thinking_tokens": (
+            sum(provider_thinking_values) if provider_thinking_values else None
+        ),
+        "estimated_thinking_tokens": round(reasoning_chars_total / 4),
+        "reasoning_chars": reasoning_chars_total,
+        "finish_reason_counts": finish_counts,
+        "per_call": per_call,
+    }
+
+
+def _classify_submission_rejections(
+    trace: list[dict[str, Any]],
+    *,
+    runtime_status: str | None,
+    offered_passage_refs: list[str],
+    page_contents_by_ref: dict[str, str],
+) -> dict[str, Any]:
+    submit_calls: list[dict[str, Any]] = []
+    for ev in trace:
+        if ev.get("event") != "model_response":
+            continue
+        found_native = False
+        for tc in ev.get("tool_calls") or []:
+            if tc.get("name") == "submit_result":
+                found_native = True
+                submit_calls.append(
+                    {
+                        "step": ev.get("step"),
+                        "mode": "native",
+                        "arguments": tc.get("arguments") or {},
+                    }
+                )
+        if not found_native and ev.get("structured_output") == "submit_result":
+            rr = ev.get("raw_response") or {}
+            choice = (rr.get("choices") or [{}])[0] if isinstance(rr.get("choices"), list) else {}
+            content = str((choice.get("message") or {}).get("content") or "")
+            parsed_args: dict[str, Any] = {}
+            try:
+                loaded = json.loads(content)
+                if isinstance(loaded, dict):
+                    parsed_args = loaded
+            except json.JSONDecodeError:
+                parsed_args = {}
+            submit_calls.append(
+                {
+                    "step": ev.get("step"),
+                    "mode": "constrained",
+                    "arguments": parsed_args,
+                }
+            )
+    total_attempted = len(submit_calls)
+    # If the turn succeeded with a final accepted submit_result, exclude the final call.
+    rejected_calls = (
+        submit_calls[:-1]
+        if runtime_status == "SUCCESS" and submit_calls
+        else list(submit_calls)
+    )
+    offered_set = set(offered_passage_refs)
+    offered_base_refs = {ref.split("#", 1)[0] for ref in offered_passage_refs}
+    counts = {
+        "base_ref": 0,
+        "passage_ref": 0,
+        "non_verbatim_quote": 0,
+        "missing_refs": 0,
+        "other": 0,
+    }
+    details: list[dict[str, Any]] = []
+    for call in rejected_calls:
+        args = call["arguments"]
+        refs_raw = args.get("refs")
+        refs = [str(r) for r in refs_raw] if isinstance(refs_raw, list) else []
+        quotes_raw = args.get("quotes")
+        quotes = [q for q in quotes_raw if isinstance(q, dict)] if isinstance(quotes_raw, list) else []
+        # Also handle multi-task submit_result.results
+        if isinstance(args.get("results"), list):
+            for item in args["results"]:
+                if isinstance(item, dict):
+                    if isinstance(item.get("refs"), list):
+                        refs.extend(str(r) for r in item["refs"])
+                    if isinstance(item.get("quotes"), list):
+                        quotes.extend(q for q in item["quotes"] if isinstance(q, dict))
+
+        has_invalid_passage = any(
+            "#" in r and r.startswith("web:") and r not in offered_set for r in refs
+        )
+        has_base_web_ref_only = any(
+            "#" not in r and r in offered_base_refs for r in refs
+        ) and not any(r in offered_set for r in refs)
+        has_bad_quote = False
+        for q in quotes:
+            q_ref = str(q.get("ref") or q.get("evidence_ref") or "").split("#", 1)[0]
+            q_text = str(q.get("quote") or "")
+            content = page_contents_by_ref.get(q_ref)
+            if not q_text or content is None or not matches_source_content(q_text, content):
+                has_bad_quote = True
+                break
+
+        if has_bad_quote:
+            reason = "non_verbatim_quote"
+        elif has_invalid_passage:
+            reason = "passage_ref"
+        elif has_base_web_ref_only and not quotes:
+            reason = "base_ref"
+        elif not refs:
+            reason = "missing_refs"
+        else:
+            reason = "other"
+        counts[reason] += 1
+        details.append({"step": call["step"], "reason": reason, "refs": refs, "quotes_count": len(quotes)})
+
+    rejected_total = len(rejected_calls)
+    denom = max(total_attempted, 1)
+    return {
+        "total_submissions_attempted": total_attempted,
+        "rejected_total": rejected_total,
+        "counts": counts,
+        "rates": {
+            "rejected_rate": round(rejected_total / denom, 4) if total_attempted else 0.0,
+            "base_ref_rate": round(counts["base_ref"] / denom, 4) if total_attempted else 0.0,
+            "passage_ref_rate": round(counts["passage_ref"] / denom, 4) if total_attempted else 0.0,
+            "non_verbatim_quote_rate": round(counts["non_verbatim_quote"] / denom, 4) if total_attempted else 0.0,
+        },
+        "details": details,
+    }
+
+
 async def _run_scenario(
     scenario: dict[str, Any],
     *,
@@ -428,6 +708,9 @@ async def _run_scenario(
         action_policy_mode="D",
         routing_mode="off",
     )
+    obs_search: _ObservingSearch | None = None
+    obs_reader: _ObservingReader | None = None
+    obs_dispatcher: _ObservingDispatcher | None = None
     if is_live_web and web_client is not None:
         live_search = DuckDuckGoSearchAdapter(
             min_request_interval=2.0,
@@ -437,14 +720,17 @@ async def _run_scenario(
             retry_backoff_seconds=0.8,
         )
         live_reader = TrafilaturaReader(client=web_client, validate_public_urls=True)
-        runtime.dispatcher = ToolDispatcher(
+        obs_search = _ObservingSearch(live_search)
+        obs_reader = _ObservingReader(live_reader)
+        obs_dispatcher = _ObservingDispatcher(
             runtime.catalog,
             PCBuildApplicationService(),
-            live_search,
-            live_reader,
+            obs_search,
+            obs_reader,
             source_policy=ResearchSourcePolicy(allow_general_fallback=True),
             rule_engine=LocalHardwareRuleEngine(),
         )
+        runtime.dispatcher = obs_dispatcher
 
     started = time.perf_counter()
     try:
@@ -465,26 +751,63 @@ async def _run_scenario(
     accepted_refs = list(observation.get("accepted_evidence_refs") or [])
     tools_called = [call.name for call in response.tool_calls]
 
-    web_ledger_bytes = 0
-    web_pages_kept = 0
-    web_passages_stored = 0
-    web_total_passages = 0
-    web_tiers_used: list[str] = []
-    web_seg_versions: set[str] = set()
-    for ev in trace:
-        if ev.get("event") == "tool_result" and str(ev.get("tool") or "").startswith("research_"):
-            res_obj = ev.get("result") or {}
-            web_ledger_bytes += len(json.dumps(res_obj, ensure_ascii=False).encode("utf-8"))
-            payload = res_obj.get("result") or {}
-            for sec in payload.get("sections") or []:
-                for step in sec.get("search_steps") or []:
-                    web_tiers_used.append(f"{step.get('tier')}:{step.get('status')}")
-                for page in sec.get("pages") or []:
-                    web_pages_kept += 1
-                    web_passages_stored += len(page.get("passages") or [])
-                    web_total_passages += int(page.get("total_passages") or 0)
-                    if page.get("segmentation_version"):
-                        web_seg_versions.add(str(page["segmentation_version"]))
+    # Collect web metrics from trace (succeeded turns) and fall back to read-only observer
+    # counters so metrics remain complete even when a turn fails with REACT_VALIDATION_EXHAUSTED.
+    web_ledger_bytes = obs_dispatcher.research_ledger_bytes if obs_dispatcher else 0
+    web_pages_kept = obs_dispatcher.research_pages_kept if obs_dispatcher else 0
+    web_passages_stored = obs_dispatcher.research_passages_stored if obs_dispatcher else 0
+    web_total_passages = obs_dispatcher.research_total_passages if obs_dispatcher else 0
+    web_tiers_used = list(obs_dispatcher.research_tiers) if obs_dispatcher else []
+    web_seg_versions = set(obs_dispatcher.research_seg_versions) if obs_dispatcher else set()
+    offered_passage_refs = list(obs_dispatcher.offered_passage_refs) if obs_dispatcher else []
+    page_contents_by_ref = dict(obs_dispatcher.page_contents_by_ref) if obs_dispatcher else {}
+    if not obs_dispatcher:
+        for ev in trace:
+            if ev.get("event") == "tool_result" and str(ev.get("tool") or "").startswith("research_"):
+                res_obj = ev.get("result") or {}
+                web_ledger_bytes += len(json.dumps(res_obj, ensure_ascii=False).encode("utf-8"))
+                payload = res_obj.get("result") or {}
+                for sec in payload.get("sections") or []:
+                    for step in sec.get("search_steps") or []:
+                        web_tiers_used.append(f"{step.get('tier')}:{step.get('status')}")
+                    for page in sec.get("pages") or []:
+                        web_pages_kept += 1
+                        web_passages_stored += len(page.get("passages") or [])
+                        web_total_passages += int(page.get("total_passages") or 0)
+                        if page.get("segmentation_version"):
+                            web_seg_versions.add(str(page["segmentation_version"]))
+                        if page.get("evidence_ref") and page.get("content"):
+                            page_contents_by_ref[str(page["evidence_ref"])] = str(page["content"])
+                        for p in page.get("passages") or []:
+                            pref = str(p.get("evidence_ref") or "")
+                            if pref and pref not in offered_passage_refs:
+                                offered_passage_refs.append(pref)
+
+    transport = getattr(web_client, "_transport", None) if web_client is not None else None
+    backend = (
+        transport.network_backend
+        if isinstance(transport, SafeAsyncHTTPTransport)
+        and isinstance(transport.network_backend, SafeAsyncNetworkBackend)
+        else None
+    )
+    network_metrics = {
+        "tcp_connect_successes": backend.connect_successes if backend else 0,
+        "tcp_connect_failures": backend.connect_failures if backend else 0,
+        "ipv6_to_ipv4_fallbacks": backend.ipv6_to_ipv4_fallbacks if backend else 0,
+        "urls_attempted": obs_reader.urls_attempted if obs_reader else 0,
+        "urls_connected_ok": obs_reader.urls_connected_ok if obs_reader else 0,
+        "urls_connected_failed": obs_reader.urls_connected_failed if obs_reader else 0,
+        "pages_readable": obs_reader.pages_readable if obs_reader else 0,
+        "pages_unreadable": obs_reader.pages_unreadable if obs_reader else 0,
+        "queries_count": len(obs_search.queries) if obs_search else 0,
+    }
+    token_and_finish = _extract_token_and_finish_metrics(trace)
+    submission_rejections = _classify_submission_rejections(
+        trace,
+        runtime_status=observation.get("status"),
+        offered_passage_refs=offered_passage_refs,
+        page_contents_by_ref=page_contents_by_ref,
+    )
 
     repairs_detail = [
         {
@@ -528,12 +851,16 @@ async def _run_scenario(
         "repairs_detail": repairs_detail,
         "error": pg.get("exception_detail") or response.format_error,
         "usage": response.usage,
+        "token_and_finish_metrics": token_and_finish,
+        "submission_rejections": submission_rejections,
         "latency_s": elapsed_s,
+        "network_metrics": network_metrics,
         "web_metrics": {
             "ledger_bytes": web_ledger_bytes,
             "pages_kept": web_pages_kept,
             "passages_stored": web_passages_stored,
             "total_passages_across_docs": web_total_passages,
+            "offered_passage_refs": offered_passage_refs,
             "segmentation_versions": sorted(web_seg_versions),
             "tiers": web_tiers_used,
         },
@@ -548,11 +875,118 @@ async def _run_scenario(
         f"cov={assertions['coverage']['passed']} cor={assertions['correctness']['passed']}) "
         f"status={result['runtime_status']}/{result['agent_status']} "
         f"tools={tools_called} calls={result['model_calls']} rep={result['repairs']} "
-        f"tok={result['usage'].get('total_tokens', 0)} lat={elapsed_s}s "
-        f"web_ledger={web_ledger_bytes}B passages={web_passages_stored}/{web_total_passages}",
+        f"tok={result['usage'].get('total_tokens', 0)} finish={token_and_finish['finish_reason_counts']} "
+        f"lat={elapsed_s}s urls(ok={network_metrics['urls_connected_ok']},fail={network_metrics['urls_connected_failed']},v6->v4={network_metrics['ipv6_to_ipv4_fallbacks']}) "
+        f"q={network_metrics['queries_count']} pages={web_pages_kept} passages={web_passages_stored}/{web_total_passages} "
+        f"sub_rej={submission_rejections['counts']}",
         flush=True,
     )
     return result
+
+
+def rescore_saved_report(
+    report_path: Path, *, only: set[str] | None = None
+) -> dict[str, Any]:
+    """Deterministically re-evaluate saved E2E traces without calling the model."""
+    saved = json.loads(report_path.read_text(encoding="utf-8"))
+    by_id = {s["id"]: s for s in E2E_SCENARIOS}
+    updated_scenarios: list[dict[str, Any]] = []
+    for entry in saved.get("scenarios") or []:
+        sid = entry.get("id")
+        if only and sid not in only:
+            continue
+        scenario = by_id.get(sid)
+        if scenario is None:
+            updated_scenarios.append(entry)
+            continue
+        trace = list(entry.get("raw_trace") or [])
+        agent_event = next((e for e in trace if e.get("event") == "agent_state"), {})
+        tools_executed: list[dict[str, Any]] = []
+        offered_passage_refs: list[str] = []
+        page_contents_by_ref: dict[str, str] = {}
+        for ev in trace:
+            if ev.get("event") == "tool_result":
+                res_obj = ev.get("result") or {}
+                payload = res_obj.get("result") or {}
+                if isinstance(payload, dict):
+                    tools_executed.append(
+                        {
+                            "tool": ev.get("tool"),
+                            "status": res_obj.get("status"),
+                            "evidence_refs": list(res_obj.get("evidence_refs") or []),
+                            **payload,
+                        }
+                    )
+                    for sec in payload.get("sections") or []:
+                        for page in sec.get("pages") or []:
+                            if page.get("evidence_ref") and page.get("content"):
+                                page_contents_by_ref[str(page["evidence_ref"])] = str(page["content"])
+                            for p in page.get("passages") or []:
+                                pref = str(p.get("evidence_ref") or "")
+                                if pref and pref not in offered_passage_refs:
+                                    offered_passage_refs.append(pref)
+        tool_calls: list[ModelToolCall] = []
+        for ev in trace:
+            if ev.get("event") == "model_response":
+                for tc in ev.get("tool_calls") or []:
+                    tool_calls.append(
+                        ModelToolCall(
+                            call_id=str(tc.get("call_id") or ""),
+                            name=str(tc.get("name") or ""),
+                            arguments=tc.get("arguments") or {},
+                        )
+                    )
+        response = AdapterResponse(
+            raw_text=str(entry.get("published_answer") or ""),
+            tool_calls=tool_calls,
+            usage=dict(entry.get("usage") or {}),
+        )
+        observation = {
+            "status": entry.get("runtime_status"),
+            "agent_state": {
+                "status": entry.get("agent_status"),
+                "answer_outcome": entry.get("answer_outcome"),
+                "published_build": entry.get("published_build"),
+                "total_spending_vnd": entry.get("total_spending_vnd"),
+                **{
+                    k: v
+                    for k, v in agent_event.items()
+                    if k not in {"event", "published_text"}
+                },
+            },
+            "accepted_evidence_refs": list(entry.get("accepted_evidence_refs") or []),
+            "published_cards": list(entry.get("published_cards") or []),
+            "published_facts": list(entry.get("published_facts") or []),
+            "tools_executed": tools_executed,
+        }
+        new_assertions = _evaluate_scenario_assertions(
+            scenario,
+            response=response,
+            observation=observation,
+            trace=trace,
+        )
+        updated = dict(entry)
+        updated["assertions"] = new_assertions
+        updated["token_and_finish_metrics"] = _extract_token_and_finish_metrics(trace)
+        updated["submission_rejections"] = _classify_submission_rejections(
+            trace,
+            runtime_status=entry.get("runtime_status"),
+            offered_passage_refs=offered_passage_refs,
+            page_contents_by_ref=page_contents_by_ref,
+        )
+        updated.setdefault("web_metrics", {})["offered_passage_refs"] = offered_passage_refs
+        updated_scenarios.append(updated)
+    passed = sum(1 for r in updated_scenarios if r["assertions"]["overall_pass"])
+    return {
+        **{k: v for k, v in saved.items() if k not in {"scenarios", "summary"}},
+        "rescored_from": str(report_path),
+        "summary": {
+            "total": len(updated_scenarios),
+            "passed": passed,
+            "failed": len(updated_scenarios) - passed,
+        },
+        "scenarios": updated_scenarios,
+    }
 
 
 async def _run_all(
@@ -602,17 +1036,29 @@ def main() -> None:
     parser.add_argument("--timeout", type=float, default=240.0)
     parser.add_argument("--cooldown", type=float, default=4.0)
     parser.add_argument("--only", nargs="*", default=None, help="Optional scenario IDs to run")
+    parser.add_argument(
+        "--rescore-from",
+        type=Path,
+        default=None,
+        help="Deterministically rescore saved E2E report traces without running inference",
+    )
     parser.add_argument("--out", type=Path, default=None)
     args = parser.parse_args()
-    report = asyncio.run(
-        _run_all(
-            model_name=args.model,
-            base_url=args.base_url,
-            timeout=args.timeout,
-            cooldown_s=args.cooldown,
+    if args.rescore_from is not None:
+        report = rescore_saved_report(
+            args.rescore_from,
             only=set(args.only) if args.only else None,
         )
-    )
+    else:
+        report = asyncio.run(
+            _run_all(
+                model_name=args.model,
+                base_url=args.base_url,
+                timeout=args.timeout,
+                cooldown_s=args.cooldown,
+                only=set(args.only) if args.only else None,
+            )
+        )
     out_text = json.dumps(report, ensure_ascii=False, indent=2)
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)

@@ -1723,24 +1723,35 @@ async def test_p1_4_multiproduct_coverage_and_no_domain_only_bypass() -> None:
 
 
 @pytest.mark.asyncio
-async def test_safe_network_backend_connect_error_fallback_and_ipv4_preference(
+async def test_safe_network_backend_sequential_fallback_all_fail_timeout_and_cancel(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Live E2E P0 fix: SafeAsyncNetworkBackend must fall back across verified public IPs
-    on httpcore.ConnectError / httpcore.ConnectTimeout (not just OSError) and prefer IPv4
-    over IPv6 on dual-stack hosts while still rejecting any mixed private IP."""
+    """Live E2E P0 fix: SafeAsyncNetworkBackend tries verified public IPs sequentially,
+    catches (OSError, httpcore.ConnectError, httpcore.ConnectTimeout), preserves total
+    connection timeout and cancellation, and never re-resolves DNS or falls back to
+    unverified hostnames."""
     import httpcore
 
     from ai_service.infrastructure.search import http_safety as safety_mod
 
-    attempted: list[str] = []
+    resolve_calls = 0
+    attempted: list[tuple[str, float | None]] = []
+    now = [100.0]
+
+    def _fake_monotonic() -> float:
+        return now[0]
 
     async def _fake_resolve(hostname: str, port: int) -> list[str]:
+        nonlocal resolve_calls
+        resolve_calls += 1
         if hostname == "dualstack.example":
-            # DNS returns IPv6 first, IPv4 second (typical Cloudflare/Shopify dual-stack).
-            return ["2606:4700::6812:1f29", "104.18.31.41", "104.18.30.41"]
-        if hostname == "ipv6only.example":
-            return ["2606:4700::1", "2606:4700::2"]
+            return ["2606:4700::6812:1f29", "104.18.31.41"]
+        if hostname == "allfail.example":
+            return ["2606:4700::1", "104.18.31.42"]
+        if hostname == "timeout.example":
+            return ["2606:4700::1", "2606:4700::2", "104.18.31.43"]
+        if hostname == "cancel.example":
+            return ["2606:4700::1", "104.18.31.44"]
         raise AssertionError(f"Unexpected host: {hostname}")
 
     async def _fake_super_connect(
@@ -1751,25 +1762,59 @@ async def test_safe_network_backend_connect_error_fallback_and_ipv4_preference(
         local_address: str | None = None,
         socket_options: Any = None,
     ) -> Any:
-        attempted.append(host)
+        attempted.append((host, timeout))
+        if host == "2606:4700::6812:1f29":
+            now[0] += 1.0
+            raise httpcore.ConnectError("IPv6 unreachable")
         if host == "104.18.31.41":
-            raise httpcore.ConnectError("simulated connect error on first IPv4")
+            return {"connected_ip": host, "port": port}
         if host == "2606:4700::1":
-            raise httpcore.ConnectTimeout("simulated timeout on first IPv6")
-        return {"connected_ip": host, "port": port}
+            # Used for allfail, timeout, and cancel scenarios via sentinel port.
+            if port == 444:
+                raise asyncio.CancelledError()
+            if port == 445:
+                # Simulate exhausting the entire 4.0s total deadline during attempt 1.
+                now[0] += 4.5
+                raise httpcore.ConnectTimeout("IPv6 timed out")
+            raise OSError("IPv6 OS error")
+        if host == "104.18.31.42":
+            raise httpcore.ConnectError("IPv4 also refused")
+        raise AssertionError(f"Should not have attempted {host}:{port}")
 
+    monkeypatch.setattr(safety_mod.time, "monotonic", _fake_monotonic)
     monkeypatch.setattr(safety_mod, "resolve_verified_public_ips", _fake_resolve)
     monkeypatch.setattr(httpcore.AnyIOBackend, "connect_tcp", _fake_super_connect)
 
     backend = safety_mod.SafeAsyncNetworkBackend()
 
-    # 1. Dual-stack: tries IPv4 first; falls back past httpcore.ConnectError to next public IPv4!
-    stream = await backend.connect_tcp("dualstack.example", 443)
-    assert stream == {"connected_ip": "104.18.30.41", "port": 443}
-    assert attempted == ["104.18.31.41", "104.18.30.41"]
+    # 1. IPv6 fail (httpcore.ConnectError) -> IPv4 success; single DNS resolve; total timeout shared.
+    stream = await backend.connect_tcp("dualstack.example", 443, timeout=10.0)
+    assert stream == {"connected_ip": "104.18.31.41", "port": 443}
+    assert resolve_calls == 1
+    assert [ip for ip, _ in attempted] == ["2606:4700::6812:1f29", "104.18.31.41"]
+    assert attempted[0][1] == pytest.approx(5.0)
+    assert attempted[1][1] == pytest.approx(9.0)
+    assert backend.connect_successes == 1
+    assert backend.connect_failures == 0
+    assert backend.ipv6_to_ipv4_fallbacks == 1
 
-    # 2. IPv6-only: falls back past httpcore.ConnectTimeout to second verified public IPv6!
+    # 2. All IPs fail -> tries every verified IP once, raises last ConnectError, increments failures.
     attempted.clear()
-    stream2 = await backend.connect_tcp("ipv6only.example", 443)
-    assert stream2 == {"connected_ip": "2606:4700::2", "port": 443}
-    assert attempted == ["2606:4700::1", "2606:4700::2"]
+    with pytest.raises(httpcore.ConnectError, match="IPv4 also refused"):
+        await backend.connect_tcp("allfail.example", 443, timeout=10.0)
+    assert [ip for ip, _ in attempted] == ["2606:4700::1", "104.18.31.42"]
+    assert backend.connect_failures == 1
+
+    # 3. Total connection timeout preserved -> once deadline is exceeded, remaining IPs are NOT tried.
+    attempted.clear()
+    with pytest.raises(httpcore.ConnectTimeout):
+        await backend.connect_tcp("timeout.example", 445, timeout=4.0)
+    assert [ip for ip, _ in attempted] == ["2606:4700::1"]
+    assert attempted[0][1] == pytest.approx(4.0 / 3.0)
+    assert backend.connect_failures == 2
+
+    # 4. Cancellation propagates immediately without falling back to the next IP.
+    attempted.clear()
+    with pytest.raises(asyncio.CancelledError):
+        await backend.connect_tcp("cancel.example", 444, timeout=10.0)
+    assert [ip for ip, _ in attempted] == ["2606:4700::1"]

@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import socket
+import time
 import typing
 from dataclasses import dataclass
 from urllib.parse import urljoin, urlsplit
@@ -151,9 +152,16 @@ class SafeAsyncNetworkBackend(httpcore.AnyIOBackend):
     """DNS-pinning network backend that eliminates DNS-rebinding TOCTOU.
 
     Resolves `host` once inside `connect_tcp`, verifies EVERY resolved IP is a
-    public global IP, and connects TCP directly to the verified IP address while
-    preserving the original `host` for httpcore's TLS SNI & certificate check.
+    public global IP, and connects TCP sequentially across those verified IPs
+    within the total connection timeout while preserving the original `host`
+    for httpcore's TLS SNI & certificate check.
     """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.connect_successes: int = 0
+        self.connect_failures: int = 0
+        self.ipv6_to_ipv4_fallbacks: int = 0
 
     async def connect_tcp(
         self,
@@ -163,27 +171,42 @@ class SafeAsyncNetworkBackend(httpcore.AnyIOBackend):
         local_address: str | None = None,
         socket_options: typing.Iterable[typing.Any] | None = None,
     ) -> httpcore.AsyncNetworkStream:
+        deadline = time.monotonic() + timeout if timeout is not None else None
         verified_ips = await resolve_verified_public_ips(host, port)
-        # Every resolved IP (both IPv4 and IPv6) has already been verified public above.
-        # Prefer IPv4 first to avoid IPv6 blackhole/unreachable stalls on IPv4-only hosts,
-        # while falling back across all verified public IPs on connect failures/timeouts.
-        ordered_ips = sorted(
-            verified_ips,
-            key=lambda ip: ipaddress.ip_address(ip).version != 4,
-        )
         last_exc: Exception | None = None
-        for ip in ordered_ips:
+        saw_ipv6_failure = False
+        for idx, ip in enumerate(verified_ips):
+            attempt_timeout = timeout
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    last_exc = httpcore.ConnectTimeout(
+                        f"Timed out connecting to verified public IPs for {host}"
+                    )
+                    break
+                # Bound each sequential attempt to a fair share of the remaining
+                # total connection timeout so an unreachable/blackholed first IP
+                # (e.g., IPv6 on an IPv4-only host) cannot starve subsequent IPs.
+                remaining_ips = len(verified_ips) - idx
+                attempt_timeout = remaining / remaining_ips
             try:
-                return await super().connect_tcp(
+                stream = await super().connect_tcp(
                     ip,
                     port,
-                    timeout=timeout,
+                    timeout=attempt_timeout,
                     local_address=local_address,
                     socket_options=socket_options,
                 )
             except (OSError, httpcore.ConnectError, httpcore.ConnectTimeout) as exc:
                 last_exc = exc
+                if ipaddress.ip_address(ip).version == 6:
+                    saw_ipv6_failure = True
                 continue
+            self.connect_successes += 1
+            if saw_ipv6_failure and ipaddress.ip_address(ip).version == 4:
+                self.ipv6_to_ipv4_fallbacks += 1
+            return stream
+        self.connect_failures += 1
         if last_exc is not None:
             raise last_exc
         raise UnsafeWebUrlError(f"Failed to connect to verified public IPs for {host}")
@@ -213,6 +236,9 @@ class SafeAsyncHTTPTransport(httpx.AsyncHTTPTransport):
             proxy=None,
             retries=retries,
         )
+        self.network_backend: httpcore.AsyncNetworkBackend = (
+            network_backend or SafeAsyncNetworkBackend()
+        )
         ssl_context = httpx.create_ssl_context(verify=True, trust_env=False)
         self._pool = httpcore.AsyncConnectionPool(
             ssl_context=ssl_context,
@@ -222,7 +248,7 @@ class SafeAsyncHTTPTransport(httpx.AsyncHTTPTransport):
             http1=http1,
             http2=http2,
             retries=retries,
-            network_backend=network_backend or SafeAsyncNetworkBackend(),
+            network_backend=self.network_backend,
         )
 
 
