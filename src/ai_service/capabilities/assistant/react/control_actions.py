@@ -111,7 +111,8 @@ CONTROL_DESCRIPTIONS = {
         "explain why recommended items fit, compare key differences/tradeoffs, and mention products naturally "
         "by exact catalog name so the UI links them; do not dump a bare product/price list because the UI "
         "renders verified product cards and build tables automatically; never invent URLs, prices, or specs). "
-        "Use `quotes` for exact web excerpts."
+        "For web/research sources, prefer passing returned passage refs like 'web:...#p1' directly in `refs` "
+        "(the server attaches the exact source excerpt automatically); `quotes` is only needed for custom verbatim substrings."
     ),
 }
 

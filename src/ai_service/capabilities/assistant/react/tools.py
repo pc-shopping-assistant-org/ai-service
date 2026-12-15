@@ -973,10 +973,23 @@ def validate_answer(
             or any(fact.evidence_ref in selected for fact in page.facts)
             for page in result_web_pages(payload)
         ):
+            readable_ref = next(
+                (
+                    page.evidence_ref
+                    for page in result_web_pages(payload)
+                    if page.status == WebPageReadStatus.READABLE and page.evidence_ref
+                ),
+                None,
+            )
+            hint = (
+                f"submit_result.refs (use passage ref '{readable_ref}#p1') or submit_result.quotes"
+                if readable_ref
+                else "submit_result.quotes"
+            )
             raise AnswerValidationError(
-                "Research answer requires selected source excerpts or typed facts",
+                "Research answer requires selected source excerpts, passage refs (#p1), or typed facts",
                 repair_code="MISSING_EVIDENCE",
-                missing_fields=["submit_result.quotes"],
+                missing_fields=[hint],
             )
 
     if candidate.review is not None:

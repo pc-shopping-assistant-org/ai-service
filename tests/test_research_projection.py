@@ -88,6 +88,7 @@ def test_research_projection_drops_replay_data_but_keeps_sources_and_tier_status
             "title": "T0",
             "evidence_ref": "web:ref0",
             "content": "Nội dung nguồn hãng.",
+            "passage_refs": ["web:ref0#p1"],
         }
     ]
     assert section["tiers"] == {"OFFICIAL": "READABLE", "INDEPENDENT_REVIEW": "NO_RESULTS"}

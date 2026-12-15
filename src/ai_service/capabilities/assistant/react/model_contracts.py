@@ -190,7 +190,7 @@ class EvidenceResultInput(Contract):
     refs: list[Text] = Field(
         default_factory=list,
         max_length=100,
-        description="Selected evidence_ref strings from tool outputs or build_result.",
+        description="Selected evidence_ref strings (for web sources, pass passage refs like 'web:...#p1').",
     )
     build_ref: OptionalUUID = Field(
         default=None,
@@ -210,7 +210,7 @@ class ResultInput(EvidenceResultInput):
     quotes: list[WebExcerpt] = Field(
         default_factory=list,
         max_length=8,
-        description="Verbatim substrings copied from selected readable web sources.",
+        description="Optional verbatim substrings; prefer passing 'web:...#p1' passage refs in `refs` instead.",
     )
     review: ProductReview | None = None
 

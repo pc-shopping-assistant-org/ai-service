@@ -857,3 +857,76 @@ def test_propose_requirements_schema_compact_and_goal_defaults() -> None:
         subject="GPU", predicate="model", value="RTX 4060", target="RESOURCE", quote="đã có RTX 4060"
     ).quoted()
     assert owned_item.target == "RESOURCE"
+
+
+@pytest.mark.asyncio
+async def test_web_passage_ref_submission_resolves_canonical_excerpt_without_manual_quotes() -> None:
+    """Passing 'web:<hash>#p1' in submit_result.refs automatically resolves the canonical
+    verbatim passage from the Ledger, passes require_evidence, and rejects invalid #p99."""
+    from test_orchestration_p0_fixes import _SteamMhwReader, _SteamMhwSearch
+
+    from ai_service.capabilities.assistant.react.submissions import (
+        ResultSelection,
+        SubmitResults,
+        derive_final_action,
+    )
+    from ai_service.infrastructure.providers.tool_projection import observation_json
+
+    store = _DualProductCatalog()
+    service = PCBuildApplicationService()
+    dispatcher = ToolDispatcher(store, service, _SteamMhwSearch(), _SteamMhwReader())
+    ctx = context().model_copy(
+        update={
+            "task_message": "Theo cấu hình chính thức trên Steam, chơi Monster Hunter Wilds Recommended 1080p 60fps cần gì?",
+            "completion_requirements": [CompletionRequirement(kind="ANSWER")],
+        }
+    )
+    call = ToolCall(
+        call_id="w1",
+        name="research_workload",
+        arguments={
+            "mode": "REQUIREMENTS",
+            "workload": "Monster Hunter Wilds",
+            "benchmark_kind": "GAMING",
+            "resolution": "1080p",
+            "preset": "Recommended",
+        },
+    )
+    res = await dispatcher.execute(call, ctx)
+    row = ToolRecord(call=call, result=res, origin_run_id=ctx.run_id)
+    projected = json.loads(observation_json(res, 12_000))
+    source = projected["result"]["sections"][0]["sources"][0]
+    passage_ref = source["passage_refs"][0]
+    assert passage_ref.endswith("#p1")
+
+    # Positive: model submits passage_ref in refs WITHOUT manually copying quotes!
+    sub = SubmitResults(
+        results=[
+            ResultSelection(
+                text="Monster Hunter Wilds Recommended 1080p 60fps yêu cầu i5-10400/Ryzen 5 3600, RAM 16GB, RTX 2060 Super/RX 6600.",
+                explanation="Monster Hunter Wilds Recommended 1080p 60fps yêu cầu i5-10400/Ryzen 5 3600, RAM 16GB, RTX 2060 Super/RX 6600.",
+                evidence_refs=[passage_ref],
+                supporting_tool_call_ids=["w1"],
+            )
+        ]
+    )
+    action = derive_final_action(sub, [row])
+    validated = validate_final_answer(action, [res], ctx, ctx.completion_requirements, service)
+    assert validated.status == "COMPLETED"
+    assert "Intel Core i5-10400" in validated.text
+    assert "store.steampowered.com" in validated.text
+    assert all("#p" not in r for r in validated.evidence_refs)
+
+    # Negative: out-of-range passage index (#p99) or unknown page ref is rejected!
+    bad_sub = SubmitResults(
+        results=[
+            ResultSelection(
+                text="Test",
+                explanation="Test",
+                evidence_refs=[passage_ref.replace("#p1", "#p99")],
+                supporting_tool_call_ids=["w1"],
+            )
+        ]
+    )
+    with pytest.raises(ValueError, match="Unknown web passage reference"):
+        derive_final_action(bad_sub, [row])

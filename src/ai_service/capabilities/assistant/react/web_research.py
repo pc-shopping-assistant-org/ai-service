@@ -1,6 +1,7 @@
 """Bounded search/read workflows. Readability is not benchmark verification."""
 
 import logging
+import re
 from dataclasses import dataclass
 
 from ai_service.application.ports.hardware import ComponentCategory
@@ -135,6 +136,46 @@ class ResearchRequest:
     brand: str | None = None
     official_subjects: list[str] | None = None
     review_focus: HardwareResearchFocus | None = None
+
+
+MAX_PASSAGES_PER_PAGE = 12
+_PASSAGE_TARGET_CHARS = 450
+_PASSAGE_MAX_CHARS = 1800
+_PASSAGE_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
+
+
+def web_page_passages(content: str | None) -> list[str]:
+    """Deterministically segment readable page content into verbatim substrings
+    addressable by '#p1', '#p2', ... without mutating canonical Ledger text."""
+    if not content or not content.strip():
+        return []
+    blocks = [part.strip() for part in re.split(r"\n+", content) if part.strip()]
+    passages: list[str] = []
+    for block in blocks:
+        if len(block) <= _PASSAGE_TARGET_CHARS:
+            passages.append(block)
+            continue
+        sentences = [s.strip() for s in _PASSAGE_SENTENCE_SPLIT.split(block) if s.strip()]
+        buf = ""
+        for sent in sentences:
+            if len(sent) > _PASSAGE_MAX_CHARS:
+                if buf:
+                    passages.append(buf)
+                    buf = ""
+                passages.append(sent[:_PASSAGE_MAX_CHARS].rstrip())
+                continue
+            candidate = f"{buf} {sent}".strip() if buf else sent
+            if len(candidate) <= _PASSAGE_TARGET_CHARS:
+                buf = candidate
+            else:
+                if buf:
+                    passages.append(buf)
+                buf = sent
+        if buf:
+            passages.append(buf)
+    filtered = [p for p in passages if len(p) >= 8]
+    result = (filtered or [content.strip()[:_PASSAGE_MAX_CHARS]])[:MAX_PASSAGES_PER_PAGE]
+    return result
 
 
 async def read_page_evidence(

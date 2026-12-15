@@ -14,6 +14,7 @@ from ai_service.capabilities.assistant.react.contracts import (
     ToolCall,
     ToolResult,
 )
+from ai_service.capabilities.assistant.react.web_research import web_page_passages
 
 
 def _clip(text: str, limit: int) -> str:
@@ -46,6 +47,15 @@ def _source(page: ReadWebPageResult) -> dict[str, Any]:
         source["evidence_ref"] = page.evidence_ref
     if page.content:
         source["content"] = page.content
+        if page.evidence_ref:
+            passages = web_page_passages(page.content)
+            if len(passages) == 1:
+                source["passage_refs"] = [f"{page.evidence_ref}#p1"]
+            elif len(passages) > 1:
+                source["passages"] = [
+                    {"ref": f"{page.evidence_ref}#p{idx}", "text": chunk}
+                    for idx, chunk in enumerate(passages, 1)
+                ]
     if page.facts:
         source["facts"] = [item.model_dump(mode="json") for item in page.facts]
     return source
@@ -85,6 +95,8 @@ def _research_payload(result: ToolResult, research: ResearchResult, limit: int) 
     sources = [s for sec in projected["sections"] for s in sec["sources"]]
     contents = [s for s in sources if "content" in s]
     payload["projection"] = {"truncated": True}
+    for source in sources:
+        source.pop("passages", None)
     for source in contents:
         source["content"] = ""
     overhead = len(encoded().encode())

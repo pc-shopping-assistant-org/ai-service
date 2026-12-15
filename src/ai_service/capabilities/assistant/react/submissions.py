@@ -41,6 +41,7 @@ from .contracts import (
     WebExcerpt,
     result_web_pages,
 )
+from .web_research import web_page_passages
 
 MAX_TASK_RESULTS = 8
 MAX_SUPPORTING_CALL_IDS = 20
@@ -461,7 +462,53 @@ def resolve_result_selection(
                         f"catalog:variant:{part_id}", canonical_ref
                     )
 
-    def _normalize_ref(ref: str) -> str:
+    web_passages_by_ref: dict[str, list[str]] = {}
+    for record in records:
+        if not record.result or record.result.status != "COMPLETED":
+            continue
+        for page in result_web_pages(record.result.result):
+            if (
+                page.status == WebPageReadStatus.READABLE
+                and page.evidence_ref
+                and page.evidence_ref in known_refs
+                and page.content
+            ):
+                web_passages_by_ref.setdefault(
+                    page.evidence_ref, web_page_passages(page.content)
+                )
+
+    resolved_excerpts: list[WebExcerpt] = []
+    seen_excerpts: set[tuple[str, str]] = set()
+
+    def _add_excerpt(base_ref: str, quote: str) -> None:
+        key = (base_ref, quote)
+        if key not in seen_excerpts and len(resolved_excerpts) < 8:
+            seen_excerpts.add(key)
+            resolved_excerpts.append(WebExcerpt(evidence_ref=base_ref, quote=quote))
+
+    def _resolve_passage_ref(ref: str) -> tuple[str, str] | None:
+        base, sep, suffix = ref.partition("#p")
+        if not sep or not base.startswith("web:") or not suffix.isdecimal():
+            return None
+        index = int(suffix)
+        passages = web_passages_by_ref.get(base)
+        if not passages or not 1 <= index <= len(passages):
+            raise ValueError("Unknown web passage reference")
+        return base, passages[index - 1]
+
+    for excerpt in selection.web_excerpts:
+        resolved = _resolve_passage_ref(excerpt.evidence_ref)
+        if resolved is not None:
+            _add_excerpt(resolved[0], resolved[1])
+        else:
+            _add_excerpt(excerpt.evidence_ref, excerpt.quote)
+
+    def _normalize_ref(ref: str, *, collect_excerpt: bool = True) -> str:
+        resolved = _resolve_passage_ref(ref)
+        if resolved is not None:
+            if collect_excerpt:
+                _add_excerpt(resolved[0], resolved[1])
+            return resolved[0]
         if ref in known_refs:
             return ref
         return build_alias_to_ref.get(ref, ref)
@@ -472,7 +519,8 @@ def resolve_result_selection(
     normalized_explanation_refs = (
         list(
             dict.fromkeys(
-                _normalize_ref(ref) for ref in selection.explanation_evidence_refs
+                _normalize_ref(ref, collect_excerpt=False)
+                for ref in selection.explanation_evidence_refs
             )
         )
         if selection.explanation_evidence_refs is not None
@@ -589,6 +637,8 @@ def resolve_result_selection(
         updates["explanation_evidence_refs"] = normalized_explanation_refs
     if resolved_build_ref != selection.build_ref:
         updates["build_ref"] = resolved_build_ref
+    if resolved_excerpts != selection.web_excerpts:
+        updates["web_excerpts"] = resolved_excerpts
     resolved_selection = selection.model_copy(update=updates) if updates else selection
     if not resolved_selection.evidence_refs and any(
         record.result
