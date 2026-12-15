@@ -164,8 +164,15 @@ class SafeAsyncNetworkBackend(httpcore.AnyIOBackend):
         socket_options: typing.Iterable[typing.Any] | None = None,
     ) -> httpcore.AsyncNetworkStream:
         verified_ips = await resolve_verified_public_ips(host, port)
+        # Every resolved IP (both IPv4 and IPv6) has already been verified public above.
+        # Prefer IPv4 first to avoid IPv6 blackhole/unreachable stalls on IPv4-only hosts,
+        # while falling back across all verified public IPs on connect failures/timeouts.
+        ordered_ips = sorted(
+            verified_ips,
+            key=lambda ip: ipaddress.ip_address(ip).version != 4,
+        )
         last_exc: Exception | None = None
-        for ip in verified_ips:
+        for ip in ordered_ips:
             try:
                 return await super().connect_tcp(
                     ip,
@@ -174,7 +181,7 @@ class SafeAsyncNetworkBackend(httpcore.AnyIOBackend):
                     local_address=local_address,
                     socket_options=socket_options,
                 )
-            except OSError as exc:
+            except (OSError, httpcore.ConnectError, httpcore.ConnectTimeout) as exc:
                 last_exc = exc
                 continue
         if last_exc is not None:

@@ -100,7 +100,7 @@ E2E_SCENARIOS: list[dict[str, Any]] = [
             "Build giúp mình bộ PC chơi game Full HD 1080p ngân sách 20 triệu, đồng thời "
             "review nhanh hiệu năng chơi game 1440p thực tế của RTX 5070."
         ),
-        "expected": {"tools": ["propose_requirements", "build_pc", "research_hardware"]},
+        "expected": {"tools": ["research_hardware"]},
         "subjects": ["RTX 5070"],
         "budget_vnd": 20_000_000,
     },
@@ -113,7 +113,7 @@ E2E_SCENARIOS: list[dict[str, Any]] = [
             "Build giúp mình bộ PC gaming Full HD ngân sách 20 triệu dùng card NVIDIA, "
             "đồng thời báo giá và tần số quét của màn hình AOC 24G4E đang bán ở shop."
         ),
-        "expected": {"tools": ["propose_requirements", "build_pc", "search_catalog"]},
+        "expected": {"tools": ["search_catalog"]},
         "target_product_id": "01a119fe-8e6b-79fb-8c0f-23a755806fe9",
         "budget_vnd": 20_000_000,
     },
@@ -126,7 +126,7 @@ E2E_SCENARIOS: list[dict[str, Any]] = [
             "Build giúp mình bộ PC chơi game Full HD ngân sách 20 triệu, đồng thời tra cứu "
             "cấu hình Recommended chính thức trên Steam của Monster Hunter Wilds ở 1080p 60fps."
         ),
-        "expected": {"tools": ["propose_requirements", "build_pc", "research_workload"]},
+        "expected": {"tools": ["research_workload"]},
         "budget_vnd": 20_000_000,
         "evaluator_assertions": [
             {

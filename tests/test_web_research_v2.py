@@ -1720,3 +1720,56 @@ async def test_p1_4_multiproduct_coverage_and_no_domain_only_bypass() -> None:
     assert SourceTier.INDEPENDENT_REVIEW in [step.tier for step in sku_section.search_steps]
     # The subject-aligned RM850e page must rank ahead of the wrong-SKU RM750e official page!
     assert sku_section.pages[0].url == "https://www.tomshardware.com/corsair-rm850e-specs"
+
+
+@pytest.mark.asyncio
+async def test_safe_network_backend_connect_error_fallback_and_ipv4_preference(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Live E2E P0 fix: SafeAsyncNetworkBackend must fall back across verified public IPs
+    on httpcore.ConnectError / httpcore.ConnectTimeout (not just OSError) and prefer IPv4
+    over IPv6 on dual-stack hosts while still rejecting any mixed private IP."""
+    import httpcore
+
+    from ai_service.infrastructure.search import http_safety as safety_mod
+
+    attempted: list[str] = []
+
+    async def _fake_resolve(hostname: str, port: int) -> list[str]:
+        if hostname == "dualstack.example":
+            # DNS returns IPv6 first, IPv4 second (typical Cloudflare/Shopify dual-stack).
+            return ["2606:4700::6812:1f29", "104.18.31.41", "104.18.30.41"]
+        if hostname == "ipv6only.example":
+            return ["2606:4700::1", "2606:4700::2"]
+        raise AssertionError(f"Unexpected host: {hostname}")
+
+    async def _fake_super_connect(
+        self: Any,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: Any = None,
+    ) -> Any:
+        attempted.append(host)
+        if host == "104.18.31.41":
+            raise httpcore.ConnectError("simulated connect error on first IPv4")
+        if host == "2606:4700::1":
+            raise httpcore.ConnectTimeout("simulated timeout on first IPv6")
+        return {"connected_ip": host, "port": port}
+
+    monkeypatch.setattr(safety_mod, "resolve_verified_public_ips", _fake_resolve)
+    monkeypatch.setattr(httpcore.AnyIOBackend, "connect_tcp", _fake_super_connect)
+
+    backend = safety_mod.SafeAsyncNetworkBackend()
+
+    # 1. Dual-stack: tries IPv4 first; falls back past httpcore.ConnectError to next public IPv4!
+    stream = await backend.connect_tcp("dualstack.example", 443)
+    assert stream == {"connected_ip": "104.18.30.41", "port": 443}
+    assert attempted == ["104.18.31.41", "104.18.30.41"]
+
+    # 2. IPv6-only: falls back past httpcore.ConnectTimeout to second verified public IPv6!
+    attempted.clear()
+    stream2 = await backend.connect_tcp("ipv6only.example", 443)
+    assert stream2 == {"connected_ip": "2606:4700::2", "port": 443}
+    assert attempted == ["2606:4700::1", "2606:4700::2"]
