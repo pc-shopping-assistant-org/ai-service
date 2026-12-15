@@ -187,18 +187,21 @@ def observation_json(result: ToolResult, byte_limit: int, *, call: ToolCall | No
         payload["result"] = project_build_result(build)
     elif isinstance(result.result, (CatalogResult, DetailsResult, ComparisonResult)):
         payload = _base_payload(result, include_evidence_refs=False)
+        # Drop non-decision catalog metadata (constant status, URL slug, image URL)
+        # from model-facing observations while keeping canonical Ledger untouched.
+        excluded_product_fields = {"retrieved_at", "status", "seo_name", "image_url"}
         if isinstance(result.result, DetailsResult):
             payload["result"] = {
                 "tool": result.result.tool,
                 "product": result.result.product.model_dump(
-                    mode="json", exclude={"retrieved_at"}
+                    mode="json", exclude=excluded_product_fields
                 ),
             }
         else:
             payload["result"] = {
                 "tool": result.result.tool,
                 "products": [
-                    item.model_dump(mode="json", exclude={"retrieved_at"})
+                    item.model_dump(mode="json", exclude=excluded_product_fields)
                     for item in result.result.products
                 ],
             }

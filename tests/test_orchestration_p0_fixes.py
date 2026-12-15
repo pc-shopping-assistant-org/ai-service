@@ -448,7 +448,7 @@ async def test_graph_rejects_mixed_batch_without_mutating_revision_and_recovers_
     assert step2["options"]["parallel_tool_calls"] is False
     sys_text = step2["messages"][0].content
     assert "MIXED_CONTROL_TOOL_BATCH" in sys_text
-    assert '"revision": 0' in sys_text
+    assert '"revision":0' in sys_text
     # After Step 2 succeeded, working_requirements advanced to revision 1 cleanly
     assert result["working_requirements"]["revision"] == 1
 

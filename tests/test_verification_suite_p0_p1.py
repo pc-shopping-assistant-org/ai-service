@@ -756,3 +756,56 @@ async def test_clarification_missing_budget_or_workload_enters_waiting_input_wit
     assert lookup_clarification(
         "Cho mình xin driver NVIDIA RTX 4070 mới nhất cho Windows 11", context()
     ) is None
+
+
+# ---------------------------------------------------------------------------
+# P2 — Context Engineering: Lossless Observation & Context Compaction
+# ---------------------------------------------------------------------------
+
+
+def test_context_engineering_compacts_catalog_and_empty_requirements_losslessly() -> None:
+    """Model-facing catalog observations omit non-decision fields (status/seo_name/image_url)
+    and empty requirement buckets while keeping every canonical ref, price, stock, and spec."""
+    from ai_service.capabilities.assistant.react.contracts import (
+        CatalogResult,
+        ToolResult,
+    )
+    from ai_service.infrastructure.providers.react_model import build_react_request
+    from ai_service.infrastructure.providers.tool_projection import observation_json
+
+    store = _DualProductCatalog()
+    rich = store.gpu_a.model_copy(
+        update={
+            "seo_name": "vga-msi-geforce-rtx-4060-ventus-2x-8gb",
+            "image_url": "https://cdn.example.com/images/rtx-4060-ventus-2x-8gb.webp",
+        }
+    )
+    res = ToolResult(
+        tool_call_id="s1",
+        tool="search_catalog",
+        input_hash="a" * 64,
+        constraints_revision=0,
+        status="COMPLETED",
+        result=CatalogResult(products=[rich]),
+        evidence_refs=[rich.evidence_ref],
+    )
+    projected = json.loads(observation_json(res, 16_000))
+    item = projected["result"]["products"][0]
+    # Non-decision metadata stripped
+    for omitted in ("status", "seo_name", "image_url", "retrieved_at"):
+        assert omitted not in item
+    # Decision/grounding fields preserved 100%
+    assert item["product_id"] == str(rich.product_id)
+    assert item["name"] == rich.name
+    assert item["price_vnd"] == rich.price_vnd
+    assert item["in_stock"] is True
+    assert item["specifications"] == rich.specifications
+    assert item["evidence_ref"] == rich.evidence_ref
+    # Canonical Ledger record untouched
+    assert res.result is not None and res.result.products[0].image_url == rich.image_url
+
+    # Empty Turn 1 requirements compacted to {"revision": 0} with compact JSON separators
+    messages, _ = build_react_request("Giá RTX 4060 bao nhiêu?", [], (), None, context())
+    _, data = messages[0].content.split(" Application context (data): ", 1)
+    assert json.loads(data) == {"requirements": {"revision": 0}}
+    assert ": " not in data and ", " not in data

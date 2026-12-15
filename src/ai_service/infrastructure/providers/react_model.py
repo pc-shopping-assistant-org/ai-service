@@ -507,8 +507,14 @@ def _build_react_request_internal(
     if context is not None:
         context = ToolContext.model_validate(context.model_dump())
         controls = context.control_history
+        raw_requirements = context.requirements.model_dump(mode="json")
+        compact_requirements = {
+            key: value
+            for key, value in raw_requirements.items()
+            if key == "revision" or (key != "schema_version" and value not in ({}, [], None))
+        }
         context_payload: dict[str, Any] = {
-            "requirements": context.requirements.model_dump(mode="json"),
+            "requirements": compact_requirements,
         }
         req_state_sections["requirements"] = context_payload["requirements"]
         if context.pending is not None:
@@ -553,6 +559,7 @@ def _build_react_request_internal(
         instruction += " Application context (data): " + json.dumps(
             context_payload,
             ensure_ascii=False,
+            separators=(",", ":"),
         )
     elif latest_build is not None:
         projected_build = project_build_result(latest_build)
@@ -560,6 +567,7 @@ def _build_react_request_internal(
         instruction += " Application context (data): " + json.dumps(
             {"build_result": projected_build},
             ensure_ascii=False,
+            separators=(",", ":"),
         )
     messages: list[BaseMessage] = [SystemMessage(instruction), HumanMessage(message)]
     pairs: list[tuple[int, ToolCall, str]] = []
