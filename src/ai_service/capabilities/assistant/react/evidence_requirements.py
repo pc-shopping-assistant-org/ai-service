@@ -26,6 +26,7 @@ from .action_policy import (
     _MANUFACTURER,
     _PART,
     _SOFTWARE,
+    _build_clause,
     _independent_software_request,
     _shop_lookup,
     catalog_repair_hint,
@@ -55,6 +56,10 @@ _MODEL = re.compile(
 )
 _OS = re.compile(
     r"\b(?:windows|win|ubuntu|linux|macos|debian|fedora)\s*(?:\d+(?:\.\d+)?)?\b"
+)
+_WORKLOAD_REQ = re.compile(
+    r"\b(?:steam|recommended|minimum|fps|1080p|1440p|4k|system requirements|"
+    r"cau hinh (?:de nghi|khuyen nghi|toi thieu))\b"
 )
 _ATTRIBUTES = {
     "threads": r"(?<!dung )(?<!khoi )\b(?:luong|threads?)\b",
@@ -356,7 +361,16 @@ def evidence_needs(message: str, context: ToolContext) -> list[EvidenceNeed]:
             needs.append(EvidenceNeed(ToolName.RESEARCH_DRIVER, clause, subject))
         if fit:
             needs.append(EvidenceNeed(ToolName.RESEARCH_COMPATIBILITY, clause, subject))
-        if official_request(clause) and not driver and not fit:
+        workload = bool(
+            not _build_clause(clause)
+            and not driver
+            and not fit
+            and not _models(subject)
+            and _WORKLOAD_REQ.search(clause)
+        )
+        if workload:
+            needs.append(EvidenceNeed(ToolName.RESEARCH_WORKLOAD, clause, subject))
+        elif official_request(clause) and not driver and not fit:
             needs.append(EvidenceNeed(ToolName.RESEARCH_HARDWARE, clause, subject))
     return needs
 
@@ -459,7 +473,10 @@ def _supports(
             domains = _SOURCES.official_domains("Radeon")
         elif any(model.startswith("i") for model in models):
             domains = _SOURCES.official_domains("Intel")
-    official = official_request(need.clause) or need.tool == ToolName.RESEARCH_DRIVER
+    official = (
+        (official_request(need.clause) and need.tool != ToolName.RESEARCH_WORKLOAD)
+        or need.tool == ToolName.RESEARCH_DRIVER
+    )
     for page in result_web_pages(payload):
         if page.status != WebPageReadStatus.READABLE or (
             official and not within_domains(page.final_url, domains)

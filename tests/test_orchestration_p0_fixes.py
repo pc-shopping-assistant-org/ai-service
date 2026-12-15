@@ -1908,15 +1908,32 @@ async def test_task_coverage_negative_build_plus_lookup_without_shop_cue_drops_l
 
 
 @pytest.mark.asyncio
-async def test_task_coverage_negative_build_plus_research_workload_drops_research() -> None:
-    """Gap characterized: on Build + Research Workload (Steam MHW requirements),
-    if the model runs build_pc and omits research_workload, evidence_needs() has no
-    RESEARCH_WORKLOAD obligation and runtime publishes BUILT without workload research."""
+async def test_task_coverage_negative_build_plus_research_workload_drops_research_is_caught() -> None:
+    """Enforced by P0 Task Coverage: on Build + Research Workload (Steam MHW
+    recommended requirements), evidence_needs() emits RESEARCH_WORKLOAD (not
+    RESEARCH_HARDWARE) and rejects build-only submission omitting workload research."""
     catalog = _real_catalog_rows()
     store = _MonitorCatalog()
     msg = (
         "Build PC chơi game Full HD 20 triệu và kiểm tra cấu hình khuyến nghị "
         "Monster Hunter Wilds trên Steam."
+    )
+    submit_build_only = AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "id": "sub_build_only",
+                "name": "submit_result",
+                "args": {
+                    "results": [
+                        {
+                            "explanation": "Đã hoàn thành cấu hình PC chơi game Full HD 20 triệu.",
+                            "calls": ["build"],
+                        }
+                    ]
+                },
+            }
+        ],
     )
     provider = _ScriptedProvider(
         [
@@ -1954,23 +1971,11 @@ async def test_task_coverage_negative_build_plus_research_workload_drops_researc
                     }
                 ],
             ),
-            AIMessage(
-                content="",
-                tool_calls=[
-                    {
-                        "id": "sub_build_only",
-                        "name": "submit_result",
-                        "args": {
-                            "results": [
-                                {
-                                    "explanation": "Đã hoàn thành cấu hình PC chơi game Full HD 20 triệu.",
-                                    "calls": ["build"],
-                                }
-                            ]
-                        },
-                    }
-                ],
-            ),
+            submit_build_only,
+            submit_build_only,
+            submit_build_only,
+            submit_build_only,
+            submit_build_only,
         ]
     )
     trusted = context().model_copy(update={"catalog": catalog, "catalog_ready": True})
@@ -1985,16 +1990,15 @@ async def test_task_coverage_negative_build_plus_research_workload_drops_researc
         task_catalog=store,
         action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
     )
-    result = await graph.ainvoke({"message": msg})
-    # Current behavior (known Task Coverage gap for Step 6):
-    # publishes BUILT without calling research_workload or mentioning Steam MHW.
-    assert result["phase"] == "READY_TO_PUBLISH"
-    accepted = AcceptedConversationSnapshot.model_validate(result["accepted_snapshot"])
-    assert accepted.flexible is not None and accepted.flexible.answer is not None
-    assert accepted.flexible.answer.outcome == "BUILT"
-    assert not [
-        row for row in result["ledger"] if row["call"]["name"] == ToolName.RESEARCH_WORKLOAD
+    with pytest.raises(ValueError, match="REACT_VALIDATION_EXHAUSTED"):
+        await graph.ainvoke({"message": msg})
+    repair_msgs = [
+        str(m.content)
+        for inv in provider.model.invocations[2:]
+        for m in inv["messages"]
+        if "research_workload" in str(m.content)
     ]
+    assert repair_msgs
 
 
 @pytest.mark.asyncio
