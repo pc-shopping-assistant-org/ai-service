@@ -673,6 +673,9 @@ def build_loop_nodes(
                 "last_rejection_reason": getattr(model, "last_rejection_reason", None)
                 if decision is None
                 else None,
+                "last_rejection_code": getattr(model, "last_rejection_code", None)
+                if decision is None
+                else None,
                 "phase": ReActPhase.REGISTER_REQUEST.code
                 if decision and decision.registration is not None
                 else ReActPhase.DECIDED.code,
@@ -682,6 +685,7 @@ def build_loop_nodes(
     async def validate(state: FlexibleState) -> FlexibleState:
         if state.get("decision") is None:
             reason = state.get("last_rejection_reason")
+            rejection_code = state.get("last_rejection_code") or "INVALID_ACTION"
             prev_feedback = (
                 RepairFeedback.model_validate(state["repair_feedback"])
                 if state.get("repair_feedback")
@@ -689,7 +693,7 @@ def build_loop_nodes(
             )
             return repair_or_fallback(
                 state,
-                "INVALID_ACTION",
+                rejection_code,
                 [reason] if isinstance(reason, str) and reason else None,
                 next_actions=prev_feedback.allowed_next_actions
                 if prev_feedback

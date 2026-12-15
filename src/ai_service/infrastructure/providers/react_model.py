@@ -718,10 +718,7 @@ def _requires_single_tool_call(
     tool_actions = {ActionKind.CALL_TOOL, ActionKind.CALL_TOOLS}
     if not tool_actions.intersection(repair.allowed_next_actions):
         return True
-    return repair.code == "INVALID_ACTION" and any(
-        "cannot be combined with" in item or "Only one control action" in item
-        for item in repair.missing_fields
-    )
+    return repair.code == "MIXED_CONTROL_TOOL_BATCH"
 
 
 def parse_flexible_response(
@@ -734,6 +731,7 @@ def parse_flexible_response(
     context: ToolContext | None = None,
     transcript: list[ToolRecord] | None = None,
     rejection_out: list[str] | None = None,
+    rejection_code_out: list[str] | None = None,
 ) -> FlexibleDecision | None:
     """Reject malformed native protocol; plain text never asserts task completion."""
     if response.invalid_tool_calls:
@@ -784,6 +782,8 @@ def parse_flexible_response(
                     )
                 )
                 if len(calls) > 1 and business_names:
+                    if rejection_code_out is not None:
+                        rejection_code_out.append("MIXED_CONTROL_TOOL_BATCH")
                     reason = (
                         f"Control action ({', '.join(control_names)}) cannot be combined with "
                         f"business tools ({', '.join(business_names)}) in the same step because "
@@ -791,6 +791,8 @@ def parse_flexible_response(
                         "in its own step first, or call only read/business tools together."
                     )
                 elif len(calls) > 1:
+                    if rejection_code_out is not None:
+                        rejection_code_out.append("MIXED_CONTROL_TOOL_BATCH")
                     reason = (
                         f"Only one control action may be called per step "
                         f"(got: {', '.join(control_names)}). Call one control action alone."
@@ -885,6 +887,7 @@ class NativeFlexibleModel:
         self._model: ToolCallingModel | None = None
         self.text_sink = text_sink
         self.last_rejection_reason: str | None = None
+        self.last_rejection_code: str | None = None
 
     async def decide(
         self,
@@ -895,6 +898,7 @@ class NativeFlexibleModel:
         context: ToolContext | None = None,
     ) -> FlexibleDecision | None:
         self.last_rejection_reason = None
+        self.last_rejection_code = None
         mode = SubmissionMode(getattr(self.provider, "submission_mode", SubmissionMode.NATIVE))
         choices: tuple[CatalogChoice, ...] = ()
         choice_scope = None
@@ -1049,6 +1053,7 @@ class NativeFlexibleModel:
                 self.last_rejection_reason = "Expected one valid submit_result with selected evidence."
                 return None
         rejections: list[str] = []
+        rejection_codes: list[str] = []
         decision = parse_flexible_response(
             response,
             allowed,
@@ -1058,7 +1063,10 @@ class NativeFlexibleModel:
             context=context,
             transcript=transcript,
             rejection_out=rejections,
+            rejection_code_out=rejection_codes,
         )
         if decision is None and rejections:
             self.last_rejection_reason = rejections[0]
+        if decision is None and rejection_codes:
+            self.last_rejection_code = rejection_codes[0]
         return decision

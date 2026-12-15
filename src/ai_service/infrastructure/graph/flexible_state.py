@@ -110,6 +110,7 @@ class FlexibleState(TypedDict, total=False):
     routing_recovery_tool: str | None
     side_read: bool
     last_rejection_reason: str | None
+    last_rejection_code: str | None
     model_calls: int
     tool_calls: int
     repairs: int

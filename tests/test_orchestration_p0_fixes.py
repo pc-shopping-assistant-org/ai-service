@@ -172,6 +172,7 @@ def test_parse_flexible_response_explains_mixed_control_and_business_batch() -> 
         ],
     )
     rejections: list[str] = []
+    rejection_codes: list[str] = []
     decision = parse_flexible_response(
         msg,
         (ToolName.SEARCH_CATALOG,),
@@ -179,12 +180,13 @@ def test_parse_flexible_response_explains_mixed_control_and_business_batch() -> 
         message="Build PC 20 triệu và hỏi giá AOC 24G4E",
         context=context(),
         rejection_out=rejections,
+        rejection_code_out=rejection_codes,
     )
     assert decision is None
+    assert rejection_codes == ["MIXED_CONTROL_TOOL_BATCH"]
     assert len(rejections) == 1
     assert "propose_requirements" in rejections[0]
     assert "search_catalog" in rejections[0]
-    assert "cannot be combined with" in rejections[0]
 
 
 def test_parse_flexible_response_never_returns_empty_rejection_reason() -> None:
@@ -288,12 +290,10 @@ async def test_parallel_tool_calls_disabled_on_control_only_and_mixed_batch_retr
     await NativeFlexibleModel(p_ctrl).decide("Build PC", [], (), None, ctx)
     assert p_ctrl.model.invocations[0]["options"]["parallel_tool_calls"] is False
 
-    # Retry immediately after mixed control/business batch rejection -> parallel_tool_calls=False
+    # Retry immediately after mixed control/business batch rejection -> controlled strictly by typed code!
     mixed_repair = RepairFeedback(
-        code="INVALID_ACTION",
-        missing_fields=[
-            "Control action (propose_requirements) cannot be combined with business tools (search_catalog) in the same step."
-        ],
+        code="MIXED_CONTROL_TOOL_BATCH",
+        missing_fields=["Custom localized guidance text with no English keywords"],
         allowed_next_actions=list(ActionKind),
     )
     p_retry = _ScriptedProvider([AIMessage(content="OK")])
@@ -301,6 +301,18 @@ async def test_parallel_tool_calls_disabled_on_control_only_and_mixed_batch_retr
         "Build PC và hỏi màn hình", [], (ToolName.SEARCH_CATALOG,), mixed_repair, ctx
     )
     assert p_retry.model.invocations[0]["options"]["parallel_tool_calls"] is False
+
+    # Conversely, INVALID_ACTION keeps parallel_tool_calls=True even if prose mentions old phrasing!
+    non_mixed_repair = RepairFeedback(
+        code="INVALID_ACTION",
+        missing_fields=["cannot be combined with unrelated text"],
+        allowed_next_actions=list(ActionKind),
+    )
+    p_non_mixed = _ScriptedProvider([AIMessage(content="OK")])
+    await NativeFlexibleModel(p_non_mixed).decide(
+        "Build PC và hỏi màn hình", [], (ToolName.SEARCH_CATALOG,), non_mixed_repair, ctx
+    )
+    assert p_non_mixed.model.invocations[0]["options"]["parallel_tool_calls"] is True
 
 
 @pytest.mark.asyncio
@@ -417,11 +429,12 @@ async def test_graph_rejects_mixed_batch_without_mutating_revision_and_recovers_
     result = await graph.ainvoke({"message": msg})
     assert result["phase"] == "READY_TO_PUBLISH"
     assert result["repairs"] == 1
-    # Verify Step 2 received structured feedback AND parallel_tool_calls=False AND revision was still 0 before Step 2
+    # Verify Step 2 received typed MIXED_CONTROL_TOOL_BATCH code, structured guidance,
+    # parallel_tool_calls=False, and revision remained 0 before Step 2
     step2 = provider.model.invocations[1]
     assert step2["options"]["parallel_tool_calls"] is False
     sys_text = step2["messages"][0].content
-    assert "cannot be combined with" in sys_text
+    assert "MIXED_CONTROL_TOOL_BATCH" in sys_text
     assert '"revision": 0' in sys_text
     # After Step 2 succeeded, working_requirements advanced to revision 1 cleanly
     assert result["working_requirements"]["revision"] == 1

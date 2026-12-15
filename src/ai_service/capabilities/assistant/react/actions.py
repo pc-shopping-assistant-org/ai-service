@@ -205,6 +205,7 @@ def decode_flexible_decision(value: object) -> FlexibleDecision:
 class RepairFeedback(Contract):
     code: Literal[
         "INVALID_ACTION",
+        "MIXED_CONTROL_TOOL_BATCH",
         "BAD_TOOL_ARGUMENTS",
         "TOOL_NOT_ALLOWED",
         "PROPOSAL_CONFIRMATION_REQUIRED",
