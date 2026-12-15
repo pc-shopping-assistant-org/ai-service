@@ -1016,17 +1016,21 @@ def validate_answer(
             or any(fact.evidence_ref in selected for fact in page.facts)
             for page in result_web_pages(payload)
         ):
-            readable_ref = next(
+            readable_passage_ref = next(
                 (
-                    page.evidence_ref
+                    (
+                        page.passages[0].evidence_ref
+                        if page.passages
+                        else f"{page.evidence_ref}#p1"
+                    )
                     for page in result_web_pages(payload)
                     if page.status == WebPageReadStatus.READABLE and page.evidence_ref
                 ),
                 None,
             )
             hint = (
-                f"submit_result.refs (use passage ref '{readable_ref}#p1') or submit_result.quotes"
-                if readable_ref
+                f"submit_result.refs (use passage ref '{readable_passage_ref}') or submit_result.quotes"
+                if readable_passage_ref
                 else "submit_result.quotes"
             )
             raise AnswerValidationError(

@@ -38,7 +38,12 @@ def _base_payload(
     return payload
 
 
-def _source(page: ReadWebPageResult, *, query: str | None = None) -> dict[str, Any]:
+def _source(
+    page: ReadWebPageResult,
+    *,
+    query: str | None = None,
+    passage_scores: dict[int, list[float]] | None = None,
+) -> dict[str, Any]:
     source: dict[str, Any] = {
         "url": page.final_url or page.url,
         "status": page.status.value,
@@ -47,12 +52,36 @@ def _source(page: ReadWebPageResult, *, query: str | None = None) -> dict[str, A
         source["title"] = page.title
     if page.evidence_ref:
         source["evidence_ref"] = page.evidence_ref
-    if page.content:
+    if page.passages and page.evidence_ref:
+        # Project directly from stored immutable canonical passages (NEVER re-chunking).
+        total_passages = page.total_passages or len(page.passages)
+        if len(page.passages) == 1 and total_passages == 1:
+            only = page.passages[0]
+            source["content"] = only.text
+            source["passage_refs"] = [only.evidence_ref]
+            if passage_scores is not None:
+                passage_scores[id(source)] = [only.relevance_score]
+        else:
+            source["total_passages"] = total_passages
+            source["projected_passages"] = len(page.passages)
+            source["passages"] = [
+                {
+                    "ref": p.evidence_ref,
+                    **({"heading": p.heading} if p.heading else {}),
+                    "text": p.text,
+                }
+                for p in page.passages
+            ]
+            if passage_scores is not None:
+                passage_scores[id(source)] = [p.relevance_score for p in page.passages]
+    elif page.content:
         if page.evidence_ref:
             selected, total_passages = select_relevant_passages(page.content, query)
             if len(selected) == 1 and total_passages == 1:
                 source["content"] = selected[0].text
                 source["passage_refs"] = [f"{page.evidence_ref}#p{selected[0].index}"]
+                if passage_scores is not None:
+                    passage_scores[id(source)] = [selected[0].score]
             elif selected:
                 # Project ONLY selected top-K passages with immutable #pN indices;
                 # never duplicate full `content` alongside `passages`.
@@ -66,6 +95,8 @@ def _source(page: ReadWebPageResult, *, query: str | None = None) -> dict[str, A
                     }
                     for passage in selected
                 ]
+                if passage_scores is not None:
+                    passage_scores[id(source)] = [passage.score for passage in selected]
         else:
             source["content"] = page.content
     if page.facts:
@@ -73,7 +104,11 @@ def _source(page: ReadWebPageResult, *, query: str | None = None) -> dict[str, A
     return source
 
 
-def _section(section: ResearchSection) -> dict[str, Any]:
+def _section(
+    section: ResearchSection,
+    *,
+    passage_scores: dict[int, list[float]] | None = None,
+) -> dict[str, Any]:
     return {
         "subjects": section.subjects,
         "focus": section.focus,
@@ -82,14 +117,21 @@ def _section(section: ResearchSection) -> dict[str, Any]:
         # Query history/domains/hashes are replay data; the model only needs
         # to know which source tiers produced nothing to avoid overclaiming.
         "tiers": {step.tier.value: step.status.value for step in section.search_steps},
-        "sources": [_source(page, query=section.query) for page in section.pages],
+        "sources": [
+            _source(page, query=section.query, passage_scores=passage_scores)
+            for page in section.pages
+        ],
     }
 
 
 def _research_payload(result: ToolResult, research: ResearchResult, limit: int) -> str:
     payload = _base_payload(result, include_evidence_refs=False)
+    passage_scores: dict[int, list[float]] = {}
     projected: dict[str, Any] = {
-        "sections": [_section(section) for section in research.sections],
+        "sections": [
+            _section(section, passage_scores=passage_scores)
+            for section in research.sections
+        ],
     }
     if research.missing_conditions:
         projected["missing_conditions"] = [c.value for c in research.missing_conditions]
@@ -102,32 +144,99 @@ def _research_payload(result: ToolResult, research: ResearchResult, limit: int) 
 
     if len(encoded().encode()) <= limit:
         return encoded()
-    # First trim trailing passages gracefully while keeping immutable #pN indices intact.
+
+    # Relevance-first pruning: drop lowest-relevance passages first while preserving
+    # immutable #pN refs on all surviving passages. Never revert to raw prefix clipping
+    # that strips passage refs!
     sources = [s for sec in projected["sections"] for s in sec["sources"]]
     payload["projection"] = {"truncated": True}
+
     while len(encoded().encode()) > limit:
-        trimmable = [s for s in sources if isinstance(s.get("passages"), list) and len(s["passages"]) > 1]
-        if not trimmable:
+        candidates: list[tuple[float, int, dict[str, Any], int]] = []
+        for s_idx, src in enumerate(sources):
+            plist = src.get("passages")
+            if isinstance(plist, list) and len(plist) > 1:
+                scores = passage_scores.get(id(src)) or [0.0] * len(plist)
+                for p_idx in range(len(plist)):
+                    score = scores[p_idx] if p_idx < len(scores) else 0.0
+                    candidates.append((score, -p_idx, src, p_idx))
+        if not candidates:
             break
-        widest = max(trimmable, key=lambda s: len(s["passages"]))
-        widest["passages"].pop()
-        widest["projected_passages"] = len(widest["passages"])
+        # Drop the globally lowest-relevance passage (tie-break: later passage first).
+        _, _, victim_src, victim_idx = min(candidates, key=lambda row: (row[0], row[1]))
+        victim_src["passages"].pop(victim_idx)
+        victim_scores = passage_scores.get(id(victim_src))
+        if victim_scores is not None and victim_idx < len(victim_scores):
+            victim_scores.pop(victim_idx)
+        victim_src["projected_passages"] = len(victim_src["passages"])
+
     if len(encoded().encode()) <= limit:
         return encoded()
-    # Final fallback: clip remaining text fields proportionally, never dropping evidence_refs or facts.
-    contents = [s for s in sources if "content" in s or s.get("passages")]
-    for source in sources:
-        source.pop("passages", None)
-        source.pop("passage_refs", None)
-        source.pop("projected_passages", None)
-    for source in contents:
-        source["content"] = ""
-    overhead = len(encoded().encode())
-    share = (limit - overhead) // max(len(contents), 1)
-    for page, source in zip(
-        [p for sec in research.sections for p in sec.pages if p.content], contents
-    ):
-        source["content"] = _clip(page.content or "", share)
+
+    has_immutable_passages = any(
+        bool(page.passages) for sec in research.sections for page in sec.pages
+    )
+    if not has_immutable_passages:
+        # Legacy pages without stored WebPassageRecord: share remaining budget across
+        # all sources proportionally while preserving every evidence_ref and fact.
+        contents = [s for s in sources if "content" in s or s.get("passages")]
+        for source in sources:
+            source.pop("passages", None)
+            source.pop("passage_refs", None)
+            source.pop("projected_passages", None)
+        for source in contents:
+            source["content"] = ""
+        overhead = len(encoded().encode())
+        share = (limit - overhead) // max(len(contents), 1)
+        for page, source in zip(
+            [p for sec in research.sections for p in sec.pages if p.content], contents
+        ):
+            source["content"] = _clip(page.content or "", share)
+        output = encoded()
+        if len(output.encode()) > limit:
+            raise ValueError("REACT_TOOL_CONTEXT_TOO_LARGE")
+        return output
+
+    # For immutable stored passages: drop lowest-relevance secondary source first, then
+    # clip INSIDE the surviving highest-relevance passage while keeping its canonical `ref`!
+    while len(encoded().encode()) > limit:
+        populated = [
+            (
+                max(passage_scores.get(id(src)) or [0.0]),
+                src,
+            )
+            for src in sources
+            if (isinstance(src.get("passages"), list) and src["passages"])
+            or bool(src.get("content"))
+        ]
+        if len(populated) <= 1:
+            break
+        _, weakest = min(populated, key=lambda row: row[0])
+        if isinstance(weakest.get("passages"), list):
+            weakest["passages"] = []
+            weakest["projected_passages"] = 0
+        else:
+            weakest.pop("content", None)
+            weakest.pop("passage_refs", None)
+
+    if len(encoded().encode()) <= limit:
+        return encoded()
+
+    active_entries: list[tuple[dict[str, Any], str]] = []
+    for src in sources:
+        if isinstance(src.get("passages"), list) and src["passages"]:
+            for p_entry in src["passages"]:
+                active_entries.append((p_entry, "text"))
+        elif isinstance(src.get("content"), str) and src["content"]:
+            active_entries.append((src, "content"))
+    if active_entries:
+        originals = [entry[key] for entry, key in active_entries]
+        for entry, key in active_entries:
+            entry[key] = ""
+        overhead = len(encoded().encode())
+        share = (limit - overhead) // max(len(active_entries), 1)
+        for (entry, key), orig in zip(active_entries, originals):
+            entry[key] = _clip(orig, share)
     output = encoded()
     if len(output.encode()) > limit:
         raise ValueError("REACT_TOOL_CONTEXT_TOO_LARGE")

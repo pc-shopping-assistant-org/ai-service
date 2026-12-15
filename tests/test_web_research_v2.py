@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -23,16 +24,21 @@ from ai_service.application.ports.web_search import (
     WebPageReader,
     WebPageReadResult,
     WebPageReadStatus,
+    WebSearchCategory,
     WebSearchClient,
     WebSearchItem,
     WebSearchQuery,
     WebSearchResult,
 )
 from ai_service.capabilities.assistant.react.contracts import (
+    ResearchResult,
+    ResearchSection,
+    SearchWebItem,
     ToolCall,
     ToolError,
     ToolName,
     ToolRecord,
+    ToolResult,
 )
 from ai_service.capabilities.assistant.react.submissions import (
     ResultSelection,
@@ -58,9 +64,14 @@ from ai_service.capabilities.pc_builder.application.service import (
 from ai_service.capabilities.web_search.research_contracts import (
     HardwareResearchFocus,
     ResearchHardwareArgs,
+    ResearchSourceStatus,
 )
-from ai_service.capabilities.web_search.source_policy import ResearchSourcePolicy
+from ai_service.capabilities.web_search.source_policy import (
+    OfficialSourceStatus,
+    ResearchSourcePolicy,
+)
 from ai_service.infrastructure.providers.tool_projection import observation_json
+from ai_service.infrastructure.search.duckduckgo_adapter import DuckDuckGoSearchAdapter
 from ai_service.infrastructure.search.http_safety import (
     UnsafeWebUrlError,
     create_external_web_client,
@@ -543,3 +554,706 @@ async def test_generalized_contract_and_adaptive_search_dedupe_and_budget() -> N
     )
     r5 = await dispatcher.execute(c5, ctx, records=recs)
     assert r5.status == "REJECTED" and r5.error == ToolError.PREREQUISITE_MISSING
+
+
+# ---------------------------------------------------------------------------
+# Integrity & Correctness Fixes (Post-0eaa7f4 Review)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_dns_rebinding_toctou_pinned_connect_and_proxy_tls_isolation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fix 1: SafeAsyncNetworkBackend resolves DNS ONCE and connects TCP directly to the
+    verified public IP (eliminating DNS rebinding TOCTOU), keeps strict TLS verification,
+    and ignores ambient HTTP_PROXY/HTTPS_PROXY environment variables."""
+    import ssl
+
+    import httpcore
+
+    from ai_service.infrastructure.search import http_safety
+    from ai_service.infrastructure.search.http_safety import (
+        SafeAsyncHTTPTransport,
+        SafeAsyncNetworkBackend,
+        create_external_web_client,
+    )
+
+    # 1. Ambient proxies MUST be ignored (trust_env=False) and TLS verification MUST stay strict.
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9999")
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9999")
+    client = create_external_web_client(timeout_seconds=5.0)
+    try:
+        assert client._trust_env is False
+        assert client.follow_redirects is False
+        assert isinstance(client._transport, SafeAsyncHTTPTransport)
+        pool = client._transport._pool
+        assert isinstance(pool, httpcore.AsyncConnectionPool)
+        assert isinstance(pool._network_backend, SafeAsyncNetworkBackend)
+        ssl_ctx = pool._ssl_context
+        assert ssl_ctx is not None
+        assert ssl_ctx.verify_mode == ssl.CERT_REQUIRED
+        assert ssl_ctx.check_hostname is True
+    finally:
+        await client.aclose()
+
+    # 2. DNS pinning: attacker flips DNS from public -> 127.0.0.1 on a 2nd lookup,
+    #    but SafeAsyncNetworkBackend resolves ONCE and connects directly to the verified IP.
+    resolve_calls = 0
+
+    def _flipping_dns(hostname: str, port: int) -> list[str]:
+        nonlocal resolve_calls
+        resolve_calls += 1
+        return ["93.184.216.34"] if resolve_calls == 1 else ["127.0.0.1"]
+
+    connected_targets: list[tuple[str, int]] = []
+
+    async def _fake_super_connect(
+        self: httpcore.AnyIOBackend,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: object = None,
+    ) -> object:
+        connected_targets.append((host, port))
+        return object()
+
+    monkeypatch.setattr(http_safety, "_resolve_host_ips", _flipping_dns)
+    monkeypatch.setattr(httpcore.AnyIOBackend, "connect_tcp", _fake_super_connect)
+    backend = SafeAsyncNetworkBackend()
+    await backend.connect_tcp("rebind.example.com", 443)
+    assert resolve_calls == 1
+    assert connected_targets == [("93.184.216.34", 443)]
+
+    # 3. Rebound/mixed DNS answer containing ANY private IP is rejected BEFORE opening a socket.
+    monkeypatch.setattr(
+        http_safety,
+        "_resolve_host_ips",
+        lambda host, port: ["93.184.216.34", "169.254.169.254"],
+    )
+    connected_targets.clear()
+    with pytest.raises(UnsafeWebUrlError):
+        await backend.connect_tcp("dual-rebind.example.com", 443)
+    assert connected_targets == []
+
+
+@pytest.mark.asyncio
+async def test_full_doc_retrieval_beyond_16k_chars_and_48_passages_with_compact_ledger() -> None:
+    """Fix 3: Evidence sitting AFTER char 16,000 AND AFTER passage #48 MUST be retrieved with
+    its immutable passage_id (> p48), table + benchmark conditions intact, and compact Ledger."""
+    filler_sections = [
+        f"## Filler Section {i}\n"
+        + (f"General unboxing and aesthetics commentary paragraph {i}. " * 12)
+        for i in range(1, 56)
+    ]
+    target_section = (
+        "## Cyberpunk 2077 1440p Ultra Benchmark\n"
+        "Test conditions: 2560x1440, Ultra preset, Ray Tracing Off, Native rendering.\n\n"
+        "| GPU | Average FPS | 1% Low FPS |\n"
+        "|---|---|---|\n"
+        "| RTX 5070 | 95 FPS | 78 FPS |\n"
+        "| RTX 4070 Super | 87 FPS | 71 FPS |\n"
+    )
+    long_doc = "# RTX 5070 vs RTX 4070 Super Review\n\n" + "\n\n".join(filler_sections) + "\n\n" + target_section
+    assert len(long_doc) > 25_000  # Well beyond old 16,000-char prefix cap!
+
+    class _LongSearch(WebSearchClient):
+        async def search(self, query: WebSearchQuery) -> WebSearchResult:
+            return WebSearchResult(
+                query=query.query,
+                category=query.category,
+                items=[
+                    WebSearchItem(
+                        title="RTX 5070 vs RTX 4070 Super 1440p Review",
+                        url="https://www.techpowerup.com/review/rtx-5070-vs-4070-super",
+                        snippet="RTX 5070 vs RTX 4070 Super 1440p Cyberpunk 2077 Ultra benchmark.",
+                    )
+                ],
+                total_results=1,
+            )
+
+    class _LongReader(WebPageReader):
+        async def read(self, url: str) -> WebPageReadResult:
+            return WebPageReadResult(
+                url=url,
+                final_url=url,
+                title="RTX 5070 vs RTX 4070 Super Review",
+                status=WebPageReadStatus.READABLE,
+                content=long_doc,
+                content_hash="a" * 64,
+                document_hash="b" * 64,
+                evidence_ref="web:longsource",
+                extraction_status=WebExtractionStatus.CONTENT_ONLY,
+            )
+
+    args = ResearchHardwareArgs(
+        subjects=["RTX 5070", "RTX 4070 Super"],
+        query="Cyberpunk 2077 1440p Ultra FPS benchmark",
+        source_preference="REVIEWS",
+        max_sources=1,
+    )
+    res = await research_sources(
+        ToolName.RESEARCH_HARDWARE,
+        args,
+        _LongSearch(),
+        _LongReader(),
+        policy=ResearchSourcePolicy(allow_general_fallback=True),
+    )
+    page = res.sections[0].pages[0]
+    assert page.total_chars == len(long_doc)
+    assert page.total_passages is not None and page.total_passages > 48
+    # Ledger stores ONLY selected canonical passages (much smaller than raw 25k+ doc!)
+    assert page.content is not None and len(page.content) < 10_000
+    assert page.passages
+    target_passages = [p for p in page.passages if "95 FPS" in p.text and "2560x1440" in p.text]
+    assert len(target_passages) == 1
+    target_p = target_passages[0]
+    # Immutable passage ID is beyond p48!
+    assert int(target_p.passage_id[1:]) > 48
+    assert "| RTX 5070 | 95 FPS | 78 FPS |" in target_p.text
+    assert target_p.evidence_ref == f"{page.evidence_ref}#{target_p.passage_id}"
+
+
+def test_immutable_passages_never_rechunked_and_version_mismatch_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fix 2: Submission resolution uses stored immutable WebPassageRecord entries directly
+    without re-chunking, and rejects incompatible segmentation versions explicitly."""
+    from ai_service.capabilities.assistant.react import submissions as sub_mod
+    from ai_service.capabilities.assistant.react.contracts import (
+        WEB_PASSAGE_SEGMENTATION_VERSION,
+        ReadWebPageResult,
+        WebPassageRecord,
+    )
+
+    doc_hash = "c" * 64
+    base_ref = "web:imm123"
+    p_text = "Cyberpunk 2077 1440p Ultra: RTX 5070 averages 95 FPS."
+    page = ReadWebPageResult(
+        url="https://www.techpowerup.com/review/rtx-5070",
+        final_url="https://www.techpowerup.com/review/rtx-5070",
+        title="RTX 5070 Review",
+        status=WebPageReadStatus.READABLE,
+        content=p_text,
+        evidence_ref=base_ref,
+        document_hash=doc_hash,
+        segmentation_version=WEB_PASSAGE_SEGMENTATION_VERSION,
+        total_passages=60,
+        passages=[
+            WebPassageRecord(
+                passage_id="p58",
+                evidence_ref=f"{base_ref}#p58",
+                source_url="https://www.techpowerup.com/review/rtx-5070",
+                document_hash=doc_hash,
+                segmentation_version=WEB_PASSAGE_SEGMENTATION_VERSION,
+                heading="Benchmarks > 1440p",
+                text=p_text,
+                relevance_score=9.2,
+            )
+        ],
+    )
+    record = ToolRecord(
+        call=ToolCall(call_id="r1", name=ToolName.RESEARCH_HARDWARE, arguments={"subjects": ["RTX 5070"]}),
+        result=ToolResult(
+            tool_call_id="r1",
+            tool=ToolName.RESEARCH_HARDWARE,
+            status="COMPLETED",
+            input_hash="0" * 64,
+            constraints_revision=0,
+            result=ResearchResult(
+                tool=ToolName.RESEARCH_HARDWARE,
+                source_policy_version="test-v1",
+                source_policy_hash="0" * 64,
+                sections=[
+                    ResearchSection(
+                        subjects=["RTX 5070"],
+                        focus="PERFORMANCE",
+                        query="RTX 5070 1440p",
+                        status=ResearchSourceStatus.READABLE,
+                        official_source_status=OfficialSourceStatus.UNKNOWN,
+                        results=[
+                            SearchWebItem(
+                                title="RTX 5070 Review",
+                                url="https://www.techpowerup.com/review/rtx-5070",
+                                snippet="RTX 5070 1440p review",
+                            )
+                        ],
+                        pages=[page],
+                    )
+                ],
+            ),
+            evidence_refs=[base_ref],
+        ),
+        origin_run_id=uuid4(),
+    )
+
+    # Prove chunker is NEVER invoked for stored immutable passages!
+    def _boom(_content: str | None) -> list[str]:
+        raise AssertionError("Chunker must NOT be called when immutable passages are stored!")
+
+    monkeypatch.setattr(sub_mod, "web_page_passages", _boom)
+
+    submission = SubmitResults(
+        results=[
+            ResultSelection(
+                task_index=0,
+                text="RTX 5070 achieves 95 FPS at 1440p Ultra.",
+                evidence_refs=[f"{base_ref}#p58"],
+                supporting_tool_call_ids=["r1"],
+            )
+        ]
+    )
+    action = derive_final_action(submission, [record])
+    assert action.answer.evidence_refs == [base_ref]
+    assert action.answer.web_excerpts[0].quote == p_text
+
+    # Incompatible segmentation version MUST be rejected explicitly!
+    old_page = page.model_copy(
+        update={
+            "segmentation_version": "web-passage-v1-legacy",
+            "passages": [
+                page.passages[0].model_copy(update={"segmentation_version": "web-passage-v1-legacy"})
+            ],
+        }
+    )
+    old_record = record.model_copy(
+        update={
+            "result": record.result.model_copy(
+                update={
+                    "result": ResearchResult(
+                        tool=ToolName.RESEARCH_HARDWARE,
+                        source_policy_version="test-v1",
+                        source_policy_hash="0" * 64,
+                        sections=[
+                            ResearchSection(
+                                subjects=["RTX 5070"],
+                                focus="PERFORMANCE",
+                                query="RTX 5070 1440p",
+                                status=ResearchSourceStatus.READABLE,
+                                official_source_status=OfficialSourceStatus.UNKNOWN,
+                                results=[
+                                    SearchWebItem(
+                                        title="RTX 5070 Review",
+                                        url="https://www.techpowerup.com/review/rtx-5070",
+                                        snippet="RTX 5070 1440p review",
+                                    )
+                                ],
+                                pages=[old_page],
+                            )
+                        ],
+                    )
+                }
+            )
+        }
+    )
+    with pytest.raises(ValueError, match="Incompatible web passage segmentation version"):
+        derive_final_action(submission, [old_record])
+
+
+def test_mixed_catalog_and_multiple_passage_refs_preserves_n_key_positions() -> None:
+    """Fix 2: Deduplicating multiple #pN refs from the same web page MUST NOT shift 1-based
+    N:key catalog bindings onto the wrong product or fail with out-of-range position."""
+    from datetime import UTC, datetime
+
+    from ai_service.capabilities.assistant.react.contracts import (
+        WEB_PASSAGE_SEGMENTATION_VERSION,
+        CatalogResult,
+        ProductEvidence,
+        ReadWebPageResult,
+        WebPassageRecord,
+    )
+
+    doc_hash = "d" * 64
+    web_ref = "web:rtx5070rev"
+    p1_text = "RTX 5070 reaches 95 FPS at 1440p Ultra."
+    p2_text = "Peak power draw measured at 245W under load."
+    web_page = ReadWebPageResult(
+        url="https://www.techpowerup.com/review/rtx-5070",
+        final_url="https://www.techpowerup.com/review/rtx-5070",
+        title="RTX 5070 Review",
+        status=WebPageReadStatus.READABLE,
+        content=f"{p1_text}\n\n{p2_text}",
+        evidence_ref=web_ref,
+        document_hash=doc_hash,
+        segmentation_version=WEB_PASSAGE_SEGMENTATION_VERSION,
+        total_passages=20,
+        passages=[
+            WebPassageRecord(
+                passage_id="p5",
+                evidence_ref=f"{web_ref}#p5",
+                source_url="https://www.techpowerup.com/review/rtx-5070",
+                document_hash=doc_hash,
+                segmentation_version=WEB_PASSAGE_SEGMENTATION_VERSION,
+                text=p1_text,
+                relevance_score=5.0,
+            ),
+            WebPassageRecord(
+                passage_id="p14",
+                evidence_ref=f"{web_ref}#p14",
+                source_url="https://www.techpowerup.com/review/rtx-5070",
+                document_hash=doc_hash,
+                segmentation_version=WEB_PASSAGE_SEGMENTATION_VERSION,
+                text=p2_text,
+                relevance_score=4.5,
+            ),
+        ],
+    )
+    gpu1 = ProductEvidence(
+        product_id=uuid4(),
+        name="ASUS RTX 5070 Prime 12GB",
+        price_vnd=18_500_000,
+        in_stock=True,
+        specifications={"vram_gb": 12, "tdp_watts": 250},
+        evidence_ref="catalog:product:gpu1:aaaa",
+        retrieved_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    gpu2 = ProductEvidence(
+        product_id=uuid4(),
+        name="MSI RTX 4070 Super Ventus 12GB",
+        price_vnd=17_200_000,
+        in_stock=True,
+        specifications={"vram_gb": 12, "tdp_watts": 220},
+        evidence_ref="catalog:product:gpu2:bbbb",
+        retrieved_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    run_id = uuid4()
+    web_rec = ToolRecord(
+        call=ToolCall(call_id="w1", name=ToolName.RESEARCH_HARDWARE, arguments={"subjects": ["RTX 5070"]}),
+        result=ToolResult(
+            tool_call_id="w1",
+            tool=ToolName.RESEARCH_HARDWARE,
+            status="COMPLETED",
+            input_hash="0" * 64,
+            constraints_revision=0,
+            result=ResearchResult(
+                tool=ToolName.RESEARCH_HARDWARE,
+                source_policy_version="test-v1",
+                source_policy_hash="0" * 64,
+                sections=[
+                    ResearchSection(
+                        subjects=["RTX 5070"],
+                        focus="PERFORMANCE",
+                        query="RTX 5070 review",
+                        status=ResearchSourceStatus.READABLE,
+                        official_source_status=OfficialSourceStatus.UNKNOWN,
+                        results=[
+                            SearchWebItem(
+                                title="RTX 5070 Review",
+                                url="https://www.techpowerup.com/review/rtx-5070",
+                                snippet="RTX 5070 review",
+                            )
+                        ],
+                        pages=[web_page],
+                    )
+                ],
+            ),
+            evidence_refs=[web_ref],
+        ),
+        origin_run_id=run_id,
+    )
+    cat_rec = ToolRecord(
+        call=ToolCall(call_id="c1", name=ToolName.SEARCH_CATALOG, arguments={"query": "RTX 5070"}),
+        result=ToolResult(
+            tool_call_id="c1",
+            tool=ToolName.SEARCH_CATALOG,
+            status="COMPLETED",
+            input_hash="1" * 64,
+            constraints_revision=0,
+            result=CatalogResult(products=[gpu1, gpu2]),
+            evidence_refs=[gpu1.evidence_ref, gpu2.evidence_ref],
+        ),
+        origin_run_id=run_id,
+    )
+
+    # Model cites TWO passage refs from the SAME page BEFORE gpu1 (pos 3) and gpu2 (pos 4)!
+    submission = SubmitResults(
+        results=[
+            ResultSelection(
+                task_index=0,
+                text="RTX 5070 đạt 95 FPS ở 1440p; giá và thông số từ shop.",
+                evidence_refs=[
+                    f"{web_ref}#p5",
+                    f"{web_ref}#p14",
+                    gpu1.evidence_ref,
+                    gpu2.evidence_ref,
+                ],
+                specs=["3:vram_gb", "4:tdp_watts"],
+                supporting_tool_call_ids=["w1", "c1"],
+            )
+        ]
+    )
+    action = derive_final_action(submission, [web_rec, cat_rec])
+    # Deduplicated refs has length 3, YET bindings MUST accurately point to gpu1 and gpu2!
+    assert action.answer.evidence_refs == [web_ref, gpu1.evidence_ref, gpu2.evidence_ref]
+    assert len(action.answer.web_excerpts) == 2
+    bindings = {(b.ref, b.key) for b in action.answer.catalog_bindings}
+    assert bindings == {(gpu1.evidence_ref, "vram_gb"), (gpu2.evidence_ref, "tdp_watts")}
+
+    # Out-of-range position against original refs MUST still fail!
+    bad_sub = SubmitResults(
+        results=[
+            ResultSelection(
+                task_index=0,
+                text="Bad pos",
+                evidence_refs=[f"{web_ref}#p5", f"{web_ref}#p14", gpu1.evidence_ref],
+                specs=["4:vram_gb"],
+                supporting_tool_call_ids=["w1", "c1"],
+            )
+        ]
+    )
+    with pytest.raises(ValueError, match="1-based position"):
+        derive_final_action(bad_sub, [web_rec, cat_rec])
+
+
+def test_tight_context_pruning_keeps_highest_relevance_passage_and_refs() -> None:
+    """Fix 3: Under a tight byte_limit, projection MUST drop lowest-relevance passages first,
+    retain the highest-relevance passage even if it is last in document order, and NEVER
+    fall back to prefix clipping that deletes passage refs."""
+    from ai_service.capabilities.assistant.react.contracts import (
+        WEB_PASSAGE_SEGMENTATION_VERSION,
+        ReadWebPageResult,
+        WebPassageRecord,
+    )
+
+    doc_hash = "e" * 64
+    web_ref = "web:prune99"
+    filler1 = "Unrelated introduction filler text. " * 25
+    filler2 = "Secondary packaging discussion filler. " * 25
+    gold = "KEY BENCHMARK: RTX 5070 averages 95 FPS at 1440p Ultra with 245W draw."
+    page = ReadWebPageResult(
+        url="https://www.techpowerup.com/review/rtx-5070",
+        final_url="https://www.techpowerup.com/review/rtx-5070",
+        title="RTX 5070 Review",
+        status=WebPageReadStatus.READABLE,
+        content=f"{filler1}\n\n{filler2}\n\n{gold}",
+        evidence_ref=web_ref,
+        document_hash=doc_hash,
+        segmentation_version=WEB_PASSAGE_SEGMENTATION_VERSION,
+        total_passages=40,
+        passages=[
+            WebPassageRecord(
+                passage_id="p2",
+                evidence_ref=f"{web_ref}#p2",
+                source_url="https://www.techpowerup.com/review/rtx-5070",
+                document_hash=doc_hash,
+                segmentation_version=WEB_PASSAGE_SEGMENTATION_VERSION,
+                text=filler1,
+                relevance_score=0.3,
+            ),
+            WebPassageRecord(
+                passage_id="p10",
+                evidence_ref=f"{web_ref}#p10",
+                source_url="https://www.techpowerup.com/review/rtx-5070",
+                document_hash=doc_hash,
+                segmentation_version=WEB_PASSAGE_SEGMENTATION_VERSION,
+                text=filler2,
+                relevance_score=0.5,
+            ),
+            WebPassageRecord(
+                passage_id="p38",
+                evidence_ref=f"{web_ref}#p38",
+                source_url="https://www.techpowerup.com/review/rtx-5070",
+                document_hash=doc_hash,
+                segmentation_version=WEB_PASSAGE_SEGMENTATION_VERSION,
+                heading="Benchmarks > 1440p",
+                text=gold,
+                relevance_score=9.4,
+            ),
+        ],
+    )
+    tool_res = ToolResult(
+        tool_call_id="w_prune",
+        tool=ToolName.RESEARCH_HARDWARE,
+        status="COMPLETED",
+        input_hash="0" * 64,
+        constraints_revision=0,
+        result=ResearchResult(
+            tool=ToolName.RESEARCH_HARDWARE,
+            source_policy_version="test-v1",
+            source_policy_hash="0" * 64,
+            sections=[
+                ResearchSection(
+                    subjects=["RTX 5070"],
+                    focus="PERFORMANCE",
+                    query="RTX 5070 1440p FPS",
+                    status=ResearchSourceStatus.READABLE,
+                    official_source_status=OfficialSourceStatus.UNKNOWN,
+                    results=[
+                        SearchWebItem(
+                            title="RTX 5070 Review",
+                            url="https://www.techpowerup.com/review/rtx-5070",
+                            snippet="RTX 5070 1440p FPS",
+                        )
+                    ],
+                    pages=[page],
+                )
+            ],
+        ),
+        evidence_refs=[web_ref],
+    )
+    # Tight limit that cannot fit all 3 passages, forcing relevance-first pruning!
+    projected_str = observation_json(tool_res, byte_limit=900)
+    assert len(projected_str.encode("utf-8")) <= 900
+    projected = json.loads(projected_str)
+    src = projected["result"]["sections"][0]["sources"][0]
+    assert "passages" in src and len(src["passages"]) == 1
+    assert src["passages"][0]["ref"] == f"{web_ref}#p38"
+    assert "95 FPS" in src["passages"][0]["text"]
+    assert "content" not in src
+
+
+@pytest.mark.asyncio
+async def test_wrong_sku_readable_does_not_block_general_web_fallback_and_comparison_allowed() -> None:
+    """Fix 4: A READABLE wrong-SKU page (RM750e for RM850e) in INDEPENDENT_REVIEW must NOT
+    suppress GENERAL_WEB fallback, while a valid multi-SKU comparison mentioning RM850e IS accepted."""
+    from ai_service.capabilities.assistant.react.web_retrieval import (
+        page_matches_subjects,
+    )
+
+    # Valid comparison article mentioning BOTH requested subject and another SKU is NOT filtered!
+    assert page_matches_subjects(
+        ["Corsair RM850e"],
+        "Corsair RM850e vs Corsair RM850x Comparison",
+        "https://hwbusters.com/psus/corsair-rm850e-vs-rm850x",
+        "Both Corsair RM850e and Corsair RM850x pass ATX 3.1 hold-up time tests.",
+    )
+    # Wrong SKU article (RM750e only, no RM850e) is rejected as non-aligned!
+    assert not page_matches_subjects(
+        ["Corsair RM850e"],
+        "Corsair RM750e ATX 3.1 Review",
+        "https://www.tomshardware.com/psus/corsair-rm750e-review",
+        "The Corsair RM750e achieves 18ms hold-up time and low ripple.",
+    )
+
+    tiers_queried: list[bool] = []
+
+    class _TieredSearch(WebSearchClient):
+        async def search(self, query: WebSearchQuery) -> WebSearchResult:
+            is_general = not query.target_domains
+            tiers_queried.append(is_general)
+            if not is_general:
+                # INDEPENDENT_REVIEW only returns a wrong-SKU READABLE article (RM750e)!
+                return WebSearchResult(
+                    query=query.query,
+                    category=query.category,
+                    items=[
+                        WebSearchItem(
+                            title="Corsair RM750e ATX 3.1 PSU Review",
+                            url="https://www.tomshardware.com/psus/corsair-rm750e-review",
+                            snippet="Corsair RM750e ripple, hold-up time and noise test.",
+                        )
+                    ],
+                    total_results=1,
+                )
+            # GENERAL_WEB returns the actual Corsair RM850e review!
+            return WebSearchResult(
+                query=query.query,
+                category=query.category,
+                items=[
+                    WebSearchItem(
+                        title="Corsair RM850e ATX 3.1 Review - Ripple & Noise",
+                        url="https://hwbusters.com/psus/corsair-rm850e-atx-31-review",
+                        snippet="Corsair RM850e ATX 3.1 ripple suppression, hold-up time and Cybenetics noise.",
+                    )
+                ],
+                total_results=1,
+            )
+
+    class _TieredReader(WebPageReader):
+        async def read(self, url: str) -> WebPageReadResult:
+            if "rm750e" in url:
+                return WebPageReadResult(
+                    url=url,
+                    final_url=url,
+                    title="Corsair RM750e ATX 3.1 PSU Review",
+                    status=WebPageReadStatus.READABLE,
+                    content="# Corsair RM750e Review\n\nThe RM750e PSU delivers 19ms hold-up time and 15mV ripple with low fan noise across load tests.",
+                    evidence_ref="web:rm750e",
+                    extraction_status=WebExtractionStatus.CONTENT_ONLY,
+                )
+            return WebPageReadResult(
+                url=url,
+                final_url=url,
+                title="Corsair RM850e ATX 3.1 Review",
+                status=WebPageReadStatus.READABLE,
+                content="# Corsair RM850e ATX 3.1 Review\n\n## Ripple & Hold-up Time\nThe Corsair RM850e delivers 21ms hold-up time, under 18mV 12V ripple, and Cybenetics A- noise rating.",
+                evidence_ref="web:rm850e",
+                extraction_status=WebExtractionStatus.CONTENT_ONLY,
+            )
+
+    args = ResearchHardwareArgs(
+        subjects=["Corsair RM850e"],
+        query="ATX 3.1 ripple hold up time noise review",
+        source_preference="REVIEWS",
+        max_sources=1,
+    )
+    res = await research_sources(
+        ToolName.RESEARCH_HARDWARE,
+        args,
+        _TieredSearch(),
+        _TieredReader(),
+        policy=ResearchSourcePolicy(allow_general_fallback=True),
+    )
+    # GENERAL_WEB fallback MUST have been queried despite RM750e being READABLE!
+    assert True in tiers_queried
+    assert res.sections[0].pages[0].url == "https://hwbusters.com/psus/corsair-rm850e-atx-31-review"
+
+
+@pytest.mark.asyncio
+async def test_duckduckgo_bounded_retry_recovers_from_transient_throttle() -> None:
+    """Fix 4: DuckDuckGoSearchAdapter performs bounded retry/backoff on HTTP 202/429
+    throttling and fails cleanly after max_retries without infinite looping."""
+    attempts = 0
+    ok_html = """
+    <html><body>
+      <h2 class="result__title"><a class="result__a" href="https://rtings.com/cloud-iii">HyperX Cloud III Review</a></h2>
+      <a class="result__snippet">Detailed sound and mic test.</a>
+    </body></html>
+    """
+
+    def _recover_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(202, text="<html>challenge</html>")
+        if attempts == 2:
+            return httpx.Response(429, text="rate limited")
+        return httpx.Response(200, text=ok_html)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_recover_handler)) as client:
+        adapter = DuckDuckGoSearchAdapter(
+            min_request_interval=0.0,
+            client=client,
+            max_pages=1,
+            max_retries=2,
+            retry_backoff_seconds=0.01,
+        )
+        res = await adapter.search(
+            WebSearchQuery(query="HyperX Cloud III review", category=WebSearchCategory.REVIEWS, limit=5)
+        )
+    assert attempts == 3
+    assert len(res.items) == 1
+    assert res.note is None
+
+    # Always 429 -> stops after max_retries + 1 = 3 attempts and returns WEB_SEARCH_UNAVAILABLE!
+    fail_attempts = 0
+
+    def _always_429(request: httpx.Request) -> httpx.Response:
+        nonlocal fail_attempts
+        fail_attempts += 1
+        return httpx.Response(429, text="rate limited")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_always_429)) as client:
+        adapter2 = DuckDuckGoSearchAdapter(
+            min_request_interval=0.0,
+            client=client,
+            max_pages=1,
+            max_retries=2,
+            retry_backoff_seconds=0.01,
+        )
+        res2 = await adapter2.search(
+            WebSearchQuery(query="Keychron Q1 Max review", category=WebSearchCategory.REVIEWS, limit=5)
+        )
+    assert fail_attempts == 3
+    assert res2.note == "WEB_SEARCH_UNAVAILABLE"

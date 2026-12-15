@@ -19,6 +19,7 @@ from .actions import (
     decode_flexible_decision,
 )
 from .contracts import (
+    WEB_PASSAGE_SEGMENTATION_VERSION,
     AnswerCandidate,
     BuildResult,
     CatalogBinding,
@@ -491,7 +492,11 @@ def resolve_result_selection(
                         f"catalog:variant:{part_id}", canonical_ref
                     )
 
-    web_passages_by_ref: dict[str, tuple[str, list[str]]] = {}
+    # Map each readable page's evidence_ref to (page_content, segmentation_version, passages_by_id).
+    # Immutable stored `page.passages` are NEVER re-chunked with the current chunker;
+    # legacy checkpoints (passages=[] and segmentation_version=None) remain compatible,
+    # whereas mismatched segmentation versions are rejected explicitly.
+    web_passages_by_ref: dict[str, tuple[str, str | None, dict[str, str]]] = {}
     passage_records = (
         project_current_tools(records, context) if context is not None else records
     )
@@ -511,9 +516,32 @@ def resolve_result_selection(
                 and page.evidence_ref in record.result.evidence_refs
                 and page.content
             ):
-                web_passages_by_ref.setdefault(
-                    page.evidence_ref, (page.content, web_page_passages(page.content))
-                )
+                if page.passages:
+                    by_pid = {
+                        p.passage_id: p.text
+                        for p in page.passages
+                        if p.source_url == page.final_url
+                        and p.document_hash == page.document_hash
+                        and p.evidence_ref == f"{page.evidence_ref}#{p.passage_id}"
+                    }
+                    web_passages_by_ref.setdefault(
+                        page.evidence_ref,
+                        (page.content, page.segmentation_version, by_pid),
+                    )
+                elif page.segmentation_version is None:
+                    legacy_passages = {
+                        f"p{idx}": text
+                        for idx, text in enumerate(web_page_passages(page.content), 1)
+                    }
+                    web_passages_by_ref.setdefault(
+                        page.evidence_ref,
+                        (page.content, None, legacy_passages),
+                    )
+                else:
+                    web_passages_by_ref.setdefault(
+                        page.evidence_ref,
+                        (page.content, page.segmentation_version, {}),
+                    )
 
     resolved_excerpts: list[WebExcerpt] = []
     seen_excerpts: set[tuple[str, str]] = set()
@@ -528,14 +556,19 @@ def resolve_result_selection(
         base, sep, suffix = ref.partition("#p")
         if not sep or not base.startswith("web:") or not suffix.isdecimal():
             return None
-        index = int(suffix)
         entry = web_passages_by_ref.get(base)
         if not entry:
             raise ValueError("Unknown web passage reference")
-        page_content, passages = entry
-        if not 1 <= index <= len(passages):
+        page_content, seg_version, passages_by_id = entry
+        if (
+            seg_version is not None
+            and seg_version != WEB_PASSAGE_SEGMENTATION_VERSION
+        ):
+            raise ValueError("Incompatible web passage segmentation version")
+        pid = f"p{int(suffix)}"
+        quote = passages_by_id.get(pid)
+        if quote is None:
             raise ValueError("Unknown web passage reference")
-        quote = passages[index - 1]
         if not matches_source_content(quote, page_content):
             raise ValueError("Web passage reference failed source integrity verification")
         return base, quote
@@ -557,9 +590,25 @@ def resolve_result_selection(
             return ref
         return build_alias_to_ref.get(ref, ref)
 
-    normalized_refs = list(
-        dict.fromkeys(_normalize_ref(ref) for ref in selection.evidence_refs)
-    )
+    raw_normalized_refs = [_normalize_ref(ref) for ref in selection.evidence_refs]
+    normalized_refs = list(dict.fromkeys(raw_normalized_refs))
+    # Preserve 1-based N:key catalog bindings against the pre-deduplication `selection.evidence_refs`
+    # order so multiple passage refs from the same web page never shift catalog positions!
+    remapped_specs = list(selection.specs)
+    if selection.specs and raw_normalized_refs != normalized_refs:
+        ref_to_norm_pos = {ref: idx for idx, ref in enumerate(normalized_refs, 1)}
+        remapped_specs = []
+        for field in selection.specs:
+            index_str, sep, key = field.partition(":")
+            if sep and index_str.isdecimal():
+                orig_pos = int(index_str)
+                if not 1 <= orig_pos <= len(raw_normalized_refs):
+                    raise ValueError("Use a 1-based position in submit_result.refs")
+                target_ref = raw_normalized_refs[orig_pos - 1]
+                new_pos = ref_to_norm_pos[target_ref]
+                remapped_specs.append(f"{new_pos}:{key}")
+            else:
+                remapped_specs.append(field)
     normalized_explanation_refs = (
         list(
             dict.fromkeys(
@@ -677,6 +726,8 @@ def resolve_result_selection(
         updates["supporting_tool_call_ids"] = ids
     if normalized_refs != selection.evidence_refs:
         updates["evidence_refs"] = normalized_refs
+    if remapped_specs != selection.specs:
+        updates["specs"] = remapped_specs
     if normalized_explanation_refs != selection.explanation_evidence_refs:
         updates["explanation_evidence_refs"] = normalized_explanation_refs
     if resolved_build_ref != selection.build_ref:

@@ -379,6 +379,24 @@ class WebFactEvidence(Contract):
         return self
 
 
+WEB_PASSAGE_SEGMENTATION_VERSION = "web-passage-v2"
+
+
+class WebPassageRecord(Contract):
+    """Immutable selected canonical passage persisted in the Ledger."""
+
+    passage_id: Annotated[str, Field(pattern=r"^p[1-9]\d*$")]
+    evidence_ref: Text = Field(max_length=256)
+    source_url: Text = Field(max_length=2000)
+    document_hash: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
+    segmentation_version: Text = Field(
+        default=WEB_PASSAGE_SEGMENTATION_VERSION, max_length=64
+    )
+    heading: str = Field(default="", max_length=300)
+    text: Annotated[str, Field(strict=True, min_length=1, max_length=4_000)]
+    relevance_score: float = 0.0
+
+
 class ReadWebPageResult(Contract):
     tool: Literal["read_web_page"] = "read_web_page"
     url: Text = Field(max_length=2000)
@@ -396,6 +414,9 @@ class ReadWebPageResult(Contract):
     total_chars: NonNegativeInt | None = None
     extraction_status: WebExtractionStatus | None = None
     document_hash: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
+    segmentation_version: Text | None = Field(default=None, max_length=64)
+    total_passages: NonNegativeInt | None = None
+    passages: list[WebPassageRecord] = Field(default_factory=list, max_length=12)
     facts: list[WebFactEvidence] = Field(default_factory=list, max_length=20)
 
     @model_validator(mode="after")
@@ -417,6 +438,26 @@ class ReadWebPageResult(Contract):
             for f in self.facts
         ):
             raise ValueError("Web fact belongs to a different source document")
+        if self.passages:
+            if self.status != WebPageReadStatus.READABLE:
+                raise ValueError("Non-readable page cannot contain passages")
+            seen_ids: set[str] = set()
+            for passage in self.passages:
+                if passage.passage_id in seen_ids:
+                    raise ValueError("Duplicate passage_id on web page")
+                seen_ids.add(passage.passage_id)
+                if (
+                    passage.source_url != self.final_url
+                    or passage.document_hash != self.document_hash
+                ):
+                    raise ValueError("Web passage belongs to a different source document")
+                if self.evidence_ref and passage.evidence_ref != f"{self.evidence_ref}#{passage.passage_id}":
+                    raise ValueError("Web passage evidence_ref does not match page evidence_ref")
+                if (
+                    self.segmentation_version is not None
+                    and passage.segmentation_version != self.segmentation_version
+                ):
+                    raise ValueError("Web passage segmentation_version mismatch")
         return self
 
 

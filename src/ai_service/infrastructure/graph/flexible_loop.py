@@ -1026,7 +1026,11 @@ def build_loop_nodes(
                 missing_hints = list(exc.missing_fields or [])
                 if can_finalize:
                     passage_refs = [
-                        f"{page.evidence_ref}#p1"
+                        (
+                            page.passages[0].evidence_ref
+                            if page.passages
+                            else f"{page.evidence_ref}#p1"
+                        )
                         for item in completed_results
                         for page in result_web_pages(item.result)
                         if page.status == WebPageReadStatus.READABLE
