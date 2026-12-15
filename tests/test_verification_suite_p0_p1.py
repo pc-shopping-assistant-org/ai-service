@@ -14,7 +14,10 @@ from test_orchestration_p0_fixes import _publication, _ScriptedProvider
 from ai_service.application.ports.stateful_conversation import (
     AcceptedConversationSnapshot,
 )
-from ai_service.capabilities.assistant.react.action_policy import ActionPolicyConfig
+from ai_service.capabilities.assistant.react.action_policy import (
+    ActionPolicyConfig,
+    semantic_feedback,
+)
 from ai_service.capabilities.assistant.react.actions import (
     ActionKind,
     FinalAnswerAction,
@@ -24,10 +27,13 @@ from ai_service.capabilities.assistant.react.contracts import (
     AnswerCandidate,
     CompletionRequirement,
     ConsultationExplanation,
+    DialogueTurn,
     ProductEvidence,
+    SearchCatalogArgs,
     ToolCall,
     ToolRecord,
 )
+from ai_service.capabilities.assistant.react.dialogue import lookup_clarification
 from ai_service.capabilities.assistant.react.outcomes import (
     AnswerValidationError,
     validate_final_answer,
@@ -518,3 +524,235 @@ async def test_submission_mode_parity_rejects_wrong_spec_and_accepts_grounded_an
     )
     with pytest.raises(AnswerValidationError, match="refresh_hz=240"):
         validate_final_answer(unbound_wrong, [res], ctx, ctx.completion_requirements, service)
+
+
+# ---------------------------------------------------------------------------
+# P1 — Constraint Preservation: Reject Invented Price / Brand / Compound Brand
+# ---------------------------------------------------------------------------
+
+
+def test_constraint_preservation_rejects_invented_price_brand_and_compound_brand() -> None:
+    """semantic_feedback / argument_conflict must reject invented max_price/min_price,
+    invented brand, and compound Boolean brand strings while allowing explicit user constraints."""
+    ctx = context()
+
+    # 1. Invented max_price when user did not mention any price
+    msg_no_price = "Tìm RAM DDR5 32GB đang có hàng ở shop"
+    assert semantic_feedback(
+        SearchCatalogArgs(query="RAM DDR5 32GB", max_price=3_000_000), msg_no_price, ctx
+    ) is not None
+    assert semantic_feedback(
+        SearchCatalogArgs(query="RAM DDR5 32GB", min_price=1_000_000), msg_no_price, ctx
+    ) is not None
+    # Allowed when user specifies price
+    assert semantic_feedback(
+        SearchCatalogArgs(query="RAM DDR5 32GB", max_price=3_000_000),
+        "Tìm RAM DDR5 32GB dưới 3 triệu",
+        ctx,
+    ) is None
+
+    # 2. Invented brand when user did not mention any brand
+    assert semantic_feedback(
+        SearchCatalogArgs(query="RAM DDR5 32GB", brand="Corsair"), msg_no_price, ctx
+    ) is not None
+    # Allowed when user mentions the brand (either current turn or recent history)
+    assert semantic_feedback(
+        SearchCatalogArgs(query="RAM DDR5 32GB", brand="Corsair"),
+        "Tìm RAM DDR5 32GB của Corsair",
+        ctx,
+    ) is None
+    ctx_hist = ctx.model_copy(
+        update={
+            "history": [
+                DialogueTurn(
+                    user_text="Mình đang xem đồ của Corsair",
+                    assistant_text="Bạn muốn tìm linh kiện nào của Corsair?",
+                )
+            ]
+        }
+    )
+    assert semantic_feedback(
+        SearchCatalogArgs(query="RAM DDR5 32GB", brand="Corsair"), msg_no_price, ctx_hist
+    ) is None
+
+    # 3. Compound/Boolean brand filter rejected even when both brands were mentioned
+    msg_or_brands = "Tìm nguồn Corsair hoặc Antec 850W Gold còn hàng"
+    assert semantic_feedback(
+        SearchCatalogArgs(query="850W Gold", brand="Corsair, Antec"), msg_or_brands, ctx
+    ) is not None
+    assert semantic_feedback(
+        SearchCatalogArgs(query="850W Gold", brand="Corsair hoặc Antec"), msg_or_brands, ctx
+    ) is not None
+    # Single brand from OR list is allowed (separate calls per brand)
+    assert semantic_feedback(
+        SearchCatalogArgs(query="850W Gold", brand="Corsair"), msg_or_brands, ctx
+    ) is None
+    assert semantic_feedback(
+        SearchCatalogArgs(query="850W Gold", brand="Antec"), msg_or_brands, ctx
+    ) is None
+
+
+@pytest.mark.asyncio
+async def test_constraint_preservation_graph_semantic_repair_recovers_invented_filter() -> None:
+    """With semantic_repair=True (Policy D), an invented max_price/brand is rejected
+    before hitting the catalog and repaired on the next step."""
+    store = _DualProductCatalog()
+    msg = "Tìm mấy mẫu card đồ họa NVIDIA đang có sẵn hàng"
+    provider = _ScriptedProvider(
+        [
+            # Step 1: model invents unrequested brand="ASUS" and max_price=5M
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "bad_search",
+                        "name": "search_catalog",
+                        "args": {"query": "NVIDIA", "brand": "ASUS", "max_price": 5_000_000},
+                    }
+                ],
+            ),
+            # Step 2: after SEMANTIC_MISMATCH feedback, model calls clean search_catalog
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "good_search",
+                        "name": "search_catalog",
+                        "args": {"query": "NVIDIA"},
+                    }
+                ],
+            ),
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "sub_ok",
+                        "name": "submit_result",
+                        "args": {
+                            "results": [
+                                {
+                                    "explanation": (
+                                        "1. VGA MSI GeForce RTX 4060 Ventus 2X 8GB — Giá: 8,000,000 VND\n"
+                                        "2. VGA Gigabyte GeForce RTX 3060 Gaming OC 12GB — Giá: 7,000,000 VND"
+                                    ),
+                                    "refs": [store.gpu_a.evidence_ref, store.gpu_b.evidence_ref],
+                                }
+                            ]
+                        },
+                    }
+                ],
+            ),
+        ]
+    )
+    graph = build_flexible_graph(
+        NativeFlexibleModel(provider),
+        ToolDispatcher(store, PCBuildApplicationService()),
+        context(),
+        [],
+        Budget(),
+        conversation_revision=0,
+        publication=_publication(msg),
+        task_catalog=store,
+        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF, semantic_repair=True),
+    )
+    res = await graph.ainvoke({"message": msg})
+    assert res["phase"] == "READY_TO_PUBLISH"
+    rejected_rows = [
+        row for row in res["ledger"]
+        if row["call"]["call_id"] == "bad_search" and row["result"]["error"] == "SEMANTIC_MISMATCH"
+    ]
+    assert len(rejected_rows) == 1
+    acc = AcceptedConversationSnapshot.model_validate(res["accepted_snapshot"])
+    assert acc.flexible is not None and acc.flexible.answer is not None
+    assert set(acc.flexible.answer.evidence_refs) == {
+        store.gpu_a.evidence_ref,
+        store.gpu_b.evidence_ref,
+    }
+
+
+# ---------------------------------------------------------------------------
+# P1 — Clarification: Ask Exact Missing Info, Enter WAITING_INPUT, Never Guess
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_clarification_missing_budget_or_workload_enters_waiting_input_with_exact_fields() -> None:
+    """Missing budget asks ONLY BUDGET_REQUIRED; missing workload asks ONLY USE_CASE_REQUIRED;
+    missing both asks both; no build_pc is run with guessed parameters."""
+    store = _DualProductCatalog()
+
+    # (a) Missing budget only (workload given)
+    msg_no_budget = "Build giúp mình bộ PC chơi game Full HD"
+    p_no_budget = _ScriptedProvider(
+        [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "p1",
+                        "name": "propose_requirements",
+                        "args": {
+                            "items": [
+                                {
+                                    "operation": "SET",
+                                    "subject": "WORKLOAD",
+                                    "predicate": "use_case",
+                                    "target": "GOAL",
+                                    "operator": "EQ",
+                                    "value": "GAMING_1080P",
+                                    "strength": "HARD",
+                                    "quote": "chơi game Full HD",
+                                }
+                            ]
+                        },
+                    }
+                ],
+            )
+        ]
+    )
+    g1 = build_flexible_graph(
+        NativeFlexibleModel(p_no_budget),
+        ToolDispatcher(store, PCBuildApplicationService()),
+        context(),
+        [],
+        Budget(),
+        conversation_revision=0,
+        publication=_publication(msg_no_budget),
+        task_catalog=store,
+        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+    )
+    r1 = await g1.ainvoke({"message": msg_no_budget})
+    assert r1["phase"] == "WAITING_INPUT"
+    assert r1["clarification"]["missing_fields"] == ["BUDGET_REQUIRED"]
+
+    # (b) Missing both budget & workload (model replies plain text asking clarification)
+    msg_both_missing = "Build giúp mình một bộ PC"
+    p_both = _ScriptedProvider(
+        [AIMessage(content="Bạn dự kiến ngân sách bao nhiêu và dùng PC cho mục đích gì?")]
+    )
+    g2 = build_flexible_graph(
+        NativeFlexibleModel(p_both),
+        ToolDispatcher(store, PCBuildApplicationService()),
+        context(),
+        [],
+        Budget(),
+        conversation_revision=0,
+        publication=_publication(msg_both_missing),
+        task_catalog=store,
+        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+    )
+    r2 = await g2.ainvoke({"message": msg_both_missing})
+    assert r2["phase"] == "WAITING_INPUT"
+    assert set(r2["clarification"]["missing_fields"]) == {
+        "BUDGET_REQUIRED",
+        "USE_CASE_REQUIRED",
+    }
+
+    # (c) Missing OS on driver lookup asks exact OS question instead of guessing Windows 11
+    clar = lookup_clarification("Cho mình xin driver NVIDIA RTX 4070 mới nhất", context())
+    assert clar is not None
+    assert clar.clarification_fields == ["operating_system"]
+    assert "hệ điều hành" in clar.text.casefold()
+    assert lookup_clarification(
+        "Cho mình xin driver NVIDIA RTX 4070 mới nhất cho Windows 11", context()
+    ) is None

@@ -39,6 +39,7 @@ from .contracts import (
     DetailsResult,
     ProductEvidence,
     ResearchResult,
+    SearchCatalogArgs,
     ToolContext,
     ToolName,
     ToolResult,
@@ -253,7 +254,55 @@ def _driver_version_conflict(version: str | None, clauses: tuple[str, ...]) -> s
     return "Copy the requested driver release, use latest for the newest release or omit version."
 
 
+_PRICE_MENTION_RE = re.compile(
+    r"\b\d+(?:[.,]\d+)*\s*(?:trieu|tr|k|nghin|ngan|vnd|dong|cu|usd|dollars?)\b"
+    r"|\b\d{1,3}(?:[.,]\d{3}){2,}\b|\b\d{6,}\b|\$\s*\d+"
+)
+_COMPOUND_BRAND_RE = re.compile(r"[,;/&|]|\b(?:or|hoac|and|va)\b")
+
+
+def _user_constraint_scope(message: str, context: ToolContext) -> str:
+    parts = [message]
+    if context.task_message and context.task_message != message:
+        parts.append(context.task_message)
+    parts.extend(turn.user_text for turn in context.history[-2:])
+    parts.extend(
+        req.evidence.quote
+        for req in (
+            *context.requirements.goals.values(),
+            *context.requirements.requirements.values(),
+        )
+    )
+    if context.saved_build:
+        parts.extend(part.name for part in context.saved_build.snapshot.parts)
+    return _fold(" ".join(parts))
+
+
 def argument_conflict(args: Contract, message: str, context: ToolContext) -> str | None:
+    if isinstance(args, SearchCatalogArgs):
+        scope = _user_constraint_scope(message, context)
+        if args.brand:
+            folded_brand = _fold(args.brand)
+            if _COMPOUND_BRAND_RE.search(folded_brand):
+                return (
+                    "Use one brand per search_catalog call; for multiple brands (OR), "
+                    "make separate calls or omit brand."
+                )
+            if folded_brand and not re.search(
+                rf"(?<!\w){re.escape(folded_brand)}(?!\w)", scope
+            ):
+                return "Do not invent a brand filter that the user did not specify."
+        if args.min_price is not None or args.max_price is not None:
+            has_budget_goal = any(
+                goal.predicate == "budget"
+                for goal in context.requirements.goals.values()
+            )
+            if not has_budget_goal and not _PRICE_MENTION_RE.search(scope):
+                return (
+                    "Do not invent min_price or max_price when the user did not "
+                    "specify a price range."
+                )
+        return None
     clauses = request_clauses(message)
     if isinstance(args, ResearchDriverArgs):
         clauses = (
