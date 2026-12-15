@@ -65,6 +65,7 @@ from ai_service.infrastructure.search.budgeted import (
     BudgetedWebSearch,
 )
 from ai_service.infrastructure.search.duckduckgo_adapter import DuckDuckGoSearchAdapter
+from ai_service.infrastructure.search.http_safety import create_external_web_client
 from ai_service.infrastructure.search.trafilatura_reader import TrafilaturaReader
 
 from .conversation import ConversationExecution
@@ -97,8 +98,10 @@ async def open_build_runtime(
         max_attempts=2,
         auto_recovery=True,
     )
-    web_search = DuckDuckGoSearchAdapter(settings)
-    web_reader = TrafilaturaReader(settings)
+    # Dedicated external-web HTTP client completely isolated from backend API credentials.
+    web_client = create_external_web_client(settings.request_timeout_seconds)
+    web_search = DuckDuckGoSearchAdapter(settings, client=web_client)
+    web_reader = TrafilaturaReader(settings, client=web_client)
     source_policy = ResearchSourcePolicy.model_validate(
         {"allow_general_fallback": True} | (settings.web_research_sources or {})
     )
@@ -310,3 +313,4 @@ async def open_build_runtime(
         while not await executor.stop(grace_seconds=30):
             logger.warning("Stateful shutdown is waiting for execution drain")
         await provider_registry.aclose()
+        await web_client.aclose()

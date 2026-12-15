@@ -36,12 +36,25 @@ class _ResultParser(HTMLParser):
         self.url = ""
         self.title: list[str] = []
         self.snippet: list[str] = []
+        self._in_next_form = False
+        self._form_inputs: dict[str, str] = {}
+        self.next_form_data: dict[str, str] | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = dict(attrs)
         classes = set((values.get("class") or "").split())
         if "no-results" in classes:
             self.no_results = True
+        if tag == "form" and "html" in (values.get("action") or ""):
+            self._in_next_form = True
+            self._form_inputs = {}
+        elif tag == "input" and self._in_next_form:
+            name = values.get("name")
+            val = values.get("value") or ""
+            if name:
+                self._form_inputs[name] = val
+            if values.get("type") == "submit" and "next" in val.casefold() and "s" in self._form_inputs:
+                self.next_form_data = dict(self._form_inputs)
         if tag == "h2" and "result__title" in classes:
             self.in_heading = True
             self.capture = None
@@ -60,6 +73,8 @@ class _ResultParser(HTMLParser):
             self.snippet.append(data)
 
     def handle_endtag(self, tag: str) -> None:
+        if tag == "form":
+            self._in_next_form = False
         if tag == "h2":
             self.in_heading = False
         if tag != "a":
@@ -101,9 +116,14 @@ class DuckDuckGoSearchAdapter(WebSearchClient):
         self,
         settings: Settings | None = None,
         min_request_interval: float = 2.0,
+        *,
+        client: httpx.AsyncClient | None = None,
+        max_pages: int = 2,
     ) -> None:
         self.settings = settings or get_settings()
         self.min_request_interval = min_request_interval
+        self._client = client
+        self._max_pages = max(1, max_pages)
         self._last_request_time: float = 0.0
         self._lock: asyncio.Lock | None = None
 
@@ -112,7 +132,7 @@ class DuckDuckGoSearchAdapter(WebSearchClient):
             self._lock = asyncio.Lock()
         return self._lock
 
-    async def search(self, query: WebSearchQuery) -> WebSearchResult:
+    async def _throttle(self) -> None:
         lock = self._get_lock()
         async with lock:
             loop = asyncio.get_running_loop()
@@ -122,32 +142,68 @@ class DuckDuckGoSearchAdapter(WebSearchClient):
                 await asyncio.sleep(self.min_request_interval - elapsed)
             self._last_request_time = loop.time()
 
+    async def _post_page(
+        self, client: httpx.AsyncClient, form_data: dict[str, str]
+    ) -> httpx.Response:
+        await self._throttle()
+        return await client.post(
+            "https://html.duckduckgo.com/html/",
+            data=form_data,
+            headers=DEFAULT_SEARCH_HEADERS,
+            follow_redirects=True,
+        )
+
+    async def search(self, query: WebSearchQuery) -> WebSearchResult:
         enriched_query = self._enrich_query(query)
         try:
+            if self._client is not None:
+                return await self._search_with_client(self._client, query, enriched_query)
             async with httpx.AsyncClient(
                 timeout=self.settings.request_timeout_seconds,
                 follow_redirects=True,
                 headers=DEFAULT_SEARCH_HEADERS,
             ) as client:
-                res = await client.post(
-                    "https://html.duckduckgo.com/html/",
-                    data={"q": enriched_query},
-                )
-                if res.status_code == 200:
-                    parsed = _ResultParser(self._clean_url, query.limit)
-                    parsed.feed(res.text)
-                    items = parsed.items
-                    if not items and not parsed.no_results:
-                        return self._fallback_result(query)
-                    return WebSearchResult(
-                        query=query.query, category=query.category,
-                        items=items, total_results=len(items),
-                        note=None if items else "WEB_SEARCH_NO_RESULTS",
-                    )
+                return await self._search_with_client(client, query, enriched_query)
+        except asyncio.CancelledError:
+            raise
         except Exception as exc:  # noqa: BLE001 - network or parsing error falls back gracefully
             LOGGER.warning("DuckDuckGo search unavailable: %s", exc)
 
         return self._fallback_result(query)
+
+    async def _search_with_client(
+        self, client: httpx.AsyncClient, query: WebSearchQuery, enriched_query: str
+    ) -> WebSearchResult:
+        items: list[WebSearchItem] = []
+        seen_urls: set[str] = set()
+        form_data: dict[str, str] | None = {"q": enriched_query}
+        no_results = False
+        for page_num in range(self._max_pages):
+            if form_data is None or len(items) >= query.limit:
+                break
+            res = await self._post_page(client, form_data)
+            if res.status_code != 200:
+                if page_num == 0:
+                    return self._fallback_result(query)
+                break
+            parsed = _ResultParser(self._clean_url, query.limit - len(items))
+            parsed.feed(res.text)
+            if page_num == 0:
+                no_results = parsed.no_results
+            for item in parsed.items:
+                if item.url and item.url not in seen_urls:
+                    seen_urls.add(item.url)
+                    items.append(item)
+            form_data = parsed.next_form_data
+        if not items and not no_results:
+            return self._fallback_result(query)
+        return WebSearchResult(
+            query=query.query,
+            category=query.category,
+            items=items[: query.limit],
+            total_results=len(items[: query.limit]),
+            note=None if items else "WEB_SEARCH_NO_RESULTS",
+        )
 
     def _enrich_query(self, query: WebSearchQuery) -> str:
         base = query.query.strip()
