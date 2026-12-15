@@ -259,33 +259,66 @@ def _driver_version_conflict(version: str | None, clauses: tuple[str, ...]) -> s
     return "Copy the requested driver release, use latest for the newest release or omit version."
 
 
-_PRICE_MENTION_RE = re.compile(
-    r"\b\d+(?:[.,]\d+)*\s*(?:trieu|tr|k|nghin|ngan|vnd|dong|cu|usd|dollars?)\b"
-    r"|\b\d{1,3}(?:[.,]\d{3}){2,}\b|\b\d{6,}\b|\$\s*\d+"
-)
 _COMPOUND_BRAND_RE = re.compile(r"[,;/&|]|\b(?:or|hoac|and|va)\b")
+_EXPLICIT_UPPER_PRICE_RE = re.compile(
+    r"\b(?:duoi|khong qua|toi da|<=|under|below|max)\s*(\d+(?:[.,]\d+)?)\s*(trieu|tr|cu|k|nghin|ngan|vnd|dong)?\b"
+)
+_EXPLICIT_LOWER_PRICE_RE = re.compile(
+    r"\b(?:tren|tu|toi thieu|>=|over|above|min)\s*(\d+(?:[.,]\d+)?)\s*(trieu|tr|cu|k|nghin|ngan|vnd|dong)?\b"
+)
 
 
-def _user_constraint_scope(message: str, context: ToolContext) -> str:
-    parts = [message]
-    if context.task_message and context.task_message != message:
-        parts.append(context.task_message)
-    parts.extend(turn.user_text for turn in context.history[-2:])
-    parts.extend(
-        req.evidence.quote
-        for req in (
-            *context.requirements.goals.values(),
-            *context.requirements.requirements.values(),
-        )
-    )
-    if context.saved_build:
-        parts.extend(part.name for part in context.saved_build.snapshot.parts)
-    return _fold(" ".join(parts))
+def _parse_vnd_amount(raw: str, unit: str | None) -> int | None:
+    try:
+        val = float(raw.replace(",", "."))
+    except ValueError:
+        return None
+    u = (unit or "").casefold()
+    if u in {"trieu", "tr", "cu"}:
+        return round(val * 1_000_000)
+    if u in {"k", "nghin", "ngan"}:
+        return round(val * 1_000)
+    if val >= 100_000:
+        return round(val)
+    return None
+
+
+def _confirmed_price_bounds(
+    message: str, context: ToolContext
+) -> tuple[int | None, int | None]:
+    """Return confirmed (lower_bound_vnd, upper_bound_vnd) from user constraints.
+    Does NOT trigger on exploratory queries without explicit user price bounds."""
+    from ai_service.capabilities.assistant.requirements.contracts import QuantityValue
+
+    lower: int | None = None
+    upper: int | None = None
+    for goal in context.requirements.goals.values():
+        if (
+            goal.predicate == "budget"
+            and goal.strength == "HARD"
+            and isinstance(goal.value, QuantityValue)
+            and goal.value.unit == "VND"
+        ):
+            if goal.operator in {"LTE", "EQ"}:
+                upper = min(upper, goal.value.amount) if upper is not None else goal.value.amount
+            elif goal.operator == "GTE":
+                lower = max(lower, goal.value.amount) if lower is not None else goal.value.amount
+    folded_msg = _fold(message)
+    for match in _EXPLICIT_UPPER_PRICE_RE.finditer(folded_msg):
+        amt = _parse_vnd_amount(match.group(1), match.group(2))
+        if amt is not None:
+            upper = min(upper, amt) if upper is not None else amt
+    for match in _EXPLICIT_LOWER_PRICE_RE.finditer(folded_msg):
+        amt = _parse_vnd_amount(match.group(1), match.group(2))
+        if amt is not None:
+            lower = max(lower, amt) if lower is not None else amt
+    return lower, upper
 
 
 def argument_conflict(args: Contract, message: str, context: ToolContext) -> str | None:
     if isinstance(args, SearchCatalogArgs):
-        scope = _user_constraint_scope(message, context)
+        from ai_service.capabilities.assistant.requirements.contracts import TextValue
+
         if args.brand:
             folded_brand = _fold(args.brand)
             if _COMPOUND_BRAND_RE.search(folded_brand):
@@ -293,19 +326,46 @@ def argument_conflict(args: Contract, message: str, context: ToolContext) -> str
                     "Use one brand per search_catalog call; for multiple brands (OR), "
                     "make separate calls or omit brand."
                 )
-            if folded_brand and not re.search(
-                rf"(?<!\w){re.escape(folded_brand)}(?!\w)", scope
-            ):
-                return "Do not invent a brand filter that the user did not specify."
+            # Distinguish exploration vs confirmed user constraints: allow exploratory
+            # single brands, but block a brand that directly contradicts an explicit
+            # HARD brand requirement for the same subject/category.
+            for req in context.requirements.requirements.values():
+                if (
+                    req.strength != "HARD"
+                    or req.predicate != "brand"
+                    or not isinstance(req.value, TextValue)
+                ):
+                    continue
+                if args.category is not None and str(req.subject) != str(args.category):
+                    continue
+                req_brand = _fold(req.value.text)
+                if req.operator == "NEQ" and folded_brand == req_brand:
+                    return (
+                        f"brand='{args.brand}' contradicts the user's exclusion "
+                        f"constraint ({req.subject}.brand != {req.value.text})."
+                    )
+                if req.operator == "EQ" and args.category is not None and folded_brand != req_brand:
+                    return (
+                        f"brand='{args.brand}' contradicts the user's required brand "
+                        f"({req.subject}.brand == {req.value.text})."
+                    )
+        if (
+            args.min_price is not None
+            and args.max_price is not None
+            and args.min_price > args.max_price
+        ):
+            return "Invalid price filter: min_price cannot exceed max_price."
         if args.min_price is not None or args.max_price is not None:
-            has_budget_goal = any(
-                goal.predicate == "budget"
-                for goal in context.requirements.goals.values()
-            )
-            if not has_budget_goal and not _PRICE_MENTION_RE.search(scope):
+            lower_bound, upper_bound = _confirmed_price_bounds(message, context)
+            if upper_bound is not None and args.min_price is not None and args.min_price > upper_bound:
                 return (
-                    "Do not invent min_price or max_price when the user did not "
-                    "specify a price range."
+                    f"min_price={args.min_price} contradicts the user's upper price "
+                    f"constraint ({upper_bound} VND)."
+                )
+            if lower_bound is not None and args.max_price is not None and args.max_price < lower_bound:
+                return (
+                    f"max_price={args.max_price} contradicts the user's lower price "
+                    f"constraint ({lower_bound} VND)."
                 )
         return None
     clauses = request_clauses(message)

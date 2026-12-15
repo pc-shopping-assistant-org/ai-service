@@ -474,8 +474,32 @@
                       "eq": "Card đồ họa"
                     },
                     {
-                      "field": "name",
-                      "contains": "RTX"
+                      "any": [
+                        {
+                          "field": "brand",
+                          "eq": "NVIDIA"
+                        },
+                        {
+                          "field": "specifications.gpu_chip",
+                          "contains": "RTX"
+                        },
+                        {
+                          "field": "specifications.gpu_chip",
+                          "contains": "GTX"
+                        },
+                        {
+                          "field": "specifications.gpu_chip",
+                          "contains": "GT "
+                        },
+                        {
+                          "field": "specifications.gpu_chip",
+                          "contains": "Quadro"
+                        },
+                        {
+                          "field": "specifications.gpu_chip",
+                          "eq": "T400"
+                        }
+                      ]
                     },
                     {
                       "field": "price",
@@ -625,7 +649,10 @@
               "mandatory": true,
               "params": {
                 "mode": "product_not_found",
-                "forbid_catalog_refs": true
+                "forbid_catalog_refs": true,
+                "target_query_tokens": [
+                  "1080"
+                ]
               }
             }
           ]
@@ -1200,7 +1227,7 @@
       "evidence_tier": "pc_builder"
     }
   ],
-  "dataset_version": "2.1",
+  "dataset_version": "2.2",
   "web_evidence_fixture": "benchmark/fixtures/common_web_evidence.json",
-  "evaluator_version_min": "2.1.0"
+  "evaluator_version_min": "2.2.0"
 }

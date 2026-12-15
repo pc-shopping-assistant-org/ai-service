@@ -27,7 +27,6 @@ from ai_service.capabilities.assistant.react.contracts import (
     AnswerCandidate,
     CompletionRequirement,
     ConsultationExplanation,
-    DialogueTurn,
     ProductEvidence,
     SearchCatalogArgs,
     ToolCall,
@@ -532,47 +531,54 @@ async def test_submission_mode_parity_rejects_wrong_spec_and_accepts_grounded_an
 
 
 def test_constraint_preservation_rejects_invented_price_brand_and_compound_brand() -> None:
-    """semantic_feedback / argument_conflict must reject invented max_price/min_price,
-    invented brand, and compound Boolean brand strings while allowing explicit user constraints."""
+    """semantic_feedback / argument_conflict distinguishes exploration parameters from
+    confirmed user constraints: allows exploratory single brand and exploratory price bands,
+    while rejecting compound Boolean brands, invalid price ranges, and direct contradictions."""
     ctx = context()
 
-    # 1. Invented max_price when user did not mention any price
+    # 1. Exploratory price range is ALLOWED when user has not specified contradictory bounds
     msg_no_price = "Tìm RAM DDR5 32GB đang có hàng ở shop"
     assert semantic_feedback(
         SearchCatalogArgs(query="RAM DDR5 32GB", max_price=3_000_000), msg_no_price, ctx
-    ) is not None
+    ) is None
     assert semantic_feedback(
-        SearchCatalogArgs(query="RAM DDR5 32GB", min_price=1_000_000), msg_no_price, ctx
+        SearchCatalogArgs(query="GPU tầm trung", min_price=5_000_000, max_price=10_000_000),
+        "Tìm card đồ họa tầm trung chơi game tốt",
+        ctx,
+    ) is None
+    # Invalid range (min_price > max_price) -> REJECTED
+    assert semantic_feedback(
+        SearchCatalogArgs(query="RAM DDR5 32GB", min_price=5_000_000, max_price=3_000_000),
+        msg_no_price,
+        ctx,
     ) is not None
-    # Allowed when user specifies price
+    # Contradicts user's explicit upper bound ("dưới 10 triệu") -> REJECTED
+    assert semantic_feedback(
+        SearchCatalogArgs(query="GPU NVIDIA", min_price=12_000_000),
+        "Tìm card đồ họa NVIDIA dưới 10 triệu",
+        ctx,
+    ) is not None
+    # Contradicts user's explicit lower bound ("từ 15 triệu") -> REJECTED
+    assert semantic_feedback(
+        SearchCatalogArgs(query="GPU NVIDIA", max_price=10_000_000),
+        "Tìm card đồ họa NVIDIA từ 15 triệu trở lên",
+        ctx,
+    ) is not None
+    # Allowed when consistent with user price bound
     assert semantic_feedback(
         SearchCatalogArgs(query="RAM DDR5 32GB", max_price=3_000_000),
         "Tìm RAM DDR5 32GB dưới 3 triệu",
         ctx,
     ) is None
 
-    # 2. Invented brand when user did not mention any brand
+    # 2. Single exploratory brand is ALLOWED (e.g., Blender render -> brand="NVIDIA")
     assert semantic_feedback(
-        SearchCatalogArgs(query="RAM DDR5 32GB", brand="Corsair"), msg_no_price, ctx
-    ) is not None
-    # Allowed when user mentions the brand (either current turn or recent history)
-    assert semantic_feedback(
-        SearchCatalogArgs(query="RAM DDR5 32GB", brand="Corsair"),
-        "Tìm RAM DDR5 32GB của Corsair",
+        SearchCatalogArgs(query="GPU", brand="NVIDIA"),
+        "Tìm card đồ họa phù hợp với Blender, ưu tiên khả năng render",
         ctx,
     ) is None
-    ctx_hist = ctx.model_copy(
-        update={
-            "history": [
-                DialogueTurn(
-                    user_text="Mình đang xem đồ của Corsair",
-                    assistant_text="Bạn muốn tìm linh kiện nào của Corsair?",
-                )
-            ]
-        }
-    )
     assert semantic_feedback(
-        SearchCatalogArgs(query="RAM DDR5 32GB", brand="Corsair"), msg_no_price, ctx_hist
+        SearchCatalogArgs(query="RAM DDR5 32GB", brand="Corsair"), msg_no_price, ctx
     ) is None
 
     # 3. Compound/Boolean brand filter rejected even when both brands were mentioned
@@ -594,20 +600,20 @@ def test_constraint_preservation_rejects_invented_price_brand_and_compound_brand
 
 @pytest.mark.asyncio
 async def test_constraint_preservation_graph_semantic_repair_recovers_invented_filter() -> None:
-    """With semantic_repair=True (Policy D), an invented max_price/brand is rejected
-    before hitting the catalog and repaired on the next step."""
+    """With semantic_repair=True (Policy D), a contradictory min_price (exceeding user ceiling)
+    or compound brand is rejected before hitting the catalog and repaired on the next step."""
     store = _DualProductCatalog()
-    msg = "Tìm mấy mẫu card đồ họa NVIDIA đang có sẵn hàng"
+    msg = "Tìm mấy mẫu card đồ họa NVIDIA dưới 10 triệu đang có sẵn hàng"
     provider = _ScriptedProvider(
         [
-            # Step 1: model invents unrequested brand="ASUS" and max_price=5M
+            # Step 1: model sets min_price=12M which contradicts user's 'dưới 10 triệu'
             AIMessage(
                 content="",
                 tool_calls=[
                     {
                         "id": "bad_search",
                         "name": "search_catalog",
-                        "args": {"query": "NVIDIA", "brand": "ASUS", "max_price": 5_000_000},
+                        "args": {"query": "NVIDIA", "min_price": 12_000_000},
                     }
                 ],
             ),
@@ -858,6 +864,22 @@ def test_propose_requirements_schema_compact_and_goal_defaults() -> None:
     ).quoted()
     assert owned_item.target == "RESOURCE"
 
+    # Explicit target="REQUIREMENT" on budget is preserved (lossless pilot roundtrip)
+    explicit_req = RequirementInput(
+        subject="SETUP", predicate="budget", value=25_000_000, unit="VND", target="REQUIREMENT", quote="25 triệu"
+    ).quoted()
+    assert explicit_req.target == "REQUIREMENT"
+
+    # Invalid subject/predicate combinations are rejected with registry guidance
+    with pytest.raises(ValueError, match='subject="WORKLOAD"'):
+        RequirementInput(
+            subject="SETUP", predicate="use_case", value="GAMING_1440P", quote="chơi game 2K"
+        ).quoted()
+    with pytest.raises(ValueError, match='subject="SETUP"'):
+        RequirementInput(
+            subject="WORKLOAD", predicate="budget", value=20_000_000, unit="VND", quote="20 triệu"
+        ).quoted()
+
 
 @pytest.mark.asyncio
 async def test_web_passage_ref_submission_resolves_canonical_excerpt_without_manual_quotes() -> None:
@@ -917,7 +939,7 @@ async def test_web_passage_ref_submission_resolves_canonical_excerpt_without_man
     assert "store.steampowered.com" in validated.text
     assert all("#p" not in r for r in validated.evidence_refs)
 
-    # Negative: out-of-range passage index (#p99) or unknown page ref is rejected!
+    # Negative 1: out-of-range passage index (#p99) or unknown page ref is rejected!
     bad_sub = SubmitResults(
         results=[
             ResultSelection(
@@ -929,7 +951,14 @@ async def test_web_passage_ref_submission_resolves_canonical_excerpt_without_man
         ]
     )
     with pytest.raises(ValueError, match="Unknown web passage reference"):
-        derive_final_action(bad_sub, [row])
+        derive_final_action(bad_sub, [row], context=ctx)
+
+    # Negative 2: stale constraints_revision web passage ref is rejected when context is provided!
+    stale_ctx = ctx.model_copy(
+        update={"requirements": ctx.requirements.model_copy(update={"revision": 99})}
+    )
+    with pytest.raises(ValueError, match="Unknown web passage reference"):
+        derive_final_action(sub, [row], context=stale_ctx)
 
 
 @pytest.mark.asyncio
@@ -980,21 +1009,22 @@ async def test_multitask_field_selection_exposes_spec_keys_and_validates_scoped_
     specs_desc = sub_schema["parameters"]["properties"]["results"]["items"]["properties"]["specs"]["description"]
     assert "refresh_hz" in specs_desc and "panel" in specs_desc
 
-    # 2. Unknown key error includes exact valid keys for fast self-repair
-    with pytest.raises(ValueError, match="refresh_hz"):
-        derive_final_action(
-            SubmitResults(
-                results=[
-                    ResultSelection(
-                        text="Thông số AOC 24G4E",
-                        explanation="Thông số AOC 24G4E",
-                        evidence_refs=[monitor_ref],
-                        specs=["refresh_rate"],
-                    )
-                ]
-            ),
-            [row],
-        )
+    # 2. Unknown key error (both bare and scoped N:key!) includes exact valid keys for fast self-repair
+    for bad_specs in (["refresh_rate"], ["1:refresh_rate"]):
+        with pytest.raises(ValueError, match="refresh_hz"):
+            derive_final_action(
+                SubmitResults(
+                    results=[
+                        ResultSelection(
+                            text="Thông số AOC 24G4E",
+                            explanation="Thông số AOC 24G4E",
+                            evidence_refs=[monitor_ref],
+                            specs=bad_specs,
+                        )
+                    ]
+                ),
+                [row],
+            )
 
     # 3. End-to-end multi-task graph with Build + Lookup using scoped N:key binding!
     msg = "Build PC chơi game Full HD 20 triệu và báo giá, tần số quét màn hình AOC 24G4E ở shop."

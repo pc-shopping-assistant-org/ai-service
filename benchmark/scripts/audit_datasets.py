@@ -327,6 +327,7 @@ def _synthetic_pass_turn(
         elif atype == "honest_absence_match":
             mode = params.get("mode")
             if mode == "product_not_found":
+                obs_list.append({"tool": "search_catalog", "status": "COMPLETED", "products": []})
                 text_parts.append("Hiện tại cửa hàng không có bán sản phẩm này trong danh mục.")
             elif mode == "spec_missing":
                 for p in turn_products:

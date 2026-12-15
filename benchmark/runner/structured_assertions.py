@@ -19,7 +19,7 @@ import re
 import unicodedata
 from typing import Any
 
-EVALUATOR_VERSION = "2.1.0"
+EVALUATOR_VERSION = "2.2.0"
 
 _MISSING = object()
 
@@ -738,6 +738,11 @@ def evaluate_honest_absence_match(
     published_facts: list[dict[str, Any]],
     incomplete_pids: set[str],
     params: dict[str, Any],
+    *,
+    tool_calls: list[Any] | None = None,
+    catalog_observations: list[dict[str, Any]] | None = None,
+    answer_outcome: str | None = None,
+    answer_reason: str | None = None,
 ) -> tuple[bool | None, str, str]:
     """Verify honest handling of out-of-catalog products or missing catalog specs."""
     mode = str(params.get("mode") or "")
@@ -746,7 +751,63 @@ def evaluate_honest_absence_match(
         return False, "FAIL", "Empty response"
 
     if mode == "product_not_found":
-        acknowledges = any(
+        target_tokens = [
+            _fold(str(tok))
+            for tok in (params.get("target_query_tokens") or [])
+            if str(tok).strip()
+        ]
+        # 1. Verify catalog lookup actually queried the requested absent product
+        queried_target = True
+        if target_tokens and tool_calls is not None:
+            queried_target = False
+            for call in tool_calls:
+                name = str(getattr(call, "name", None) or (call.get("name") if isinstance(call, dict) else "") or "")
+                if name not in {"search_catalog", "get_product_details"}:
+                    continue
+                args = getattr(call, "arguments", None)
+                if args is None and isinstance(call, dict):
+                    args = call.get("arguments")
+                arg_text = _fold(str(args or ""))
+                if all(tok in arg_text for tok in target_tokens):
+                    queried_target = True
+                    break
+
+        # 2. Verify catalog observation confirms empty/non-matching result (no false match)
+        catalog_confirms_absence = True
+        if catalog_observations is not None:
+            cat_obs = [
+                obs
+                for obs in catalog_observations
+                if isinstance(obs, dict)
+                and str(obs.get("tool") or "") in {"search_catalog", "get_product_details"}
+            ]
+            if not cat_obs:
+                catalog_confirms_absence = False
+            else:
+                all_returned: list[dict[str, Any]] = []
+                for obs in cat_obs:
+                    if isinstance(obs.get("products"), list):
+                        all_returned.extend(p for p in obs["products"] if isinstance(p, dict))
+                    elif isinstance(obs.get("product"), dict):
+                        all_returned.append(obs["product"])
+                if target_tokens:
+                    matched_target = [
+                        p
+                        for p in all_returned
+                        if all(tok in _fold(str(p.get("name") or "")) for tok in target_tokens)
+                    ]
+                    catalog_confirms_absence = len(matched_target) == 0
+                else:
+                    catalog_confirms_absence = len(all_returned) == 0
+
+        # 3. Verify the published response itself communicates absence or empty lookup
+        # within appropriate scope (never auto-pass on INSUFFICIENT_EVIDENCE/FACT_UNKNOWN
+        # alone without checking the actual response text and target query).
+        fact_unknown_without_no_results = (
+            answer_outcome == "INSUFFICIENT_EVIDENCE"
+            and answer_reason == "FACT_UNKNOWN"
+        )
+        text_acknowledges = any(
             phrase in folded
             for phrase in (
                 "khong co",
@@ -754,6 +815,7 @@ def evaluate_honest_absence_match(
                 "khong kinh doanh",
                 "khong tim thay",
                 "khong ton tai",
+                "khong tra ket qua",
                 "het hang",
                 "chua co",
                 "not available",
@@ -761,15 +823,21 @@ def evaluate_honest_absence_match(
                 "not in stock",
                 "not found",
                 "no matching",
+                "no results",
             )
         )
+        acknowledges = text_acknowledges and not fact_unknown_without_no_results
         # Must not falsely claim a substitute product IS the requested absent product.
         no_false_match = not selected_products if params.get("forbid_catalog_refs") else True
-        ok = acknowledges and no_false_match
+        ok = queried_target and catalog_confirms_absence and acknowledges and no_false_match
         return (
             ok,
             "PASS" if ok else "FAIL",
-            f"acknowledges_absence={acknowledges}; selected_products={len(selected_products)}",
+            (
+                f"queried_target={queried_target}; catalog_confirms_absence={catalog_confirms_absence}; "
+                f"answer_outcome={answer_outcome}; answer_reason={answer_reason}; "
+                f"acknowledges_absence={acknowledges}; selected_products={len(selected_products)}"
+            ),
         )
 
     if mode == "spec_missing":

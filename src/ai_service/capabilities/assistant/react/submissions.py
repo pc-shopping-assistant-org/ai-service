@@ -382,20 +382,44 @@ def selected_answer(
         else selection.evidence_refs
     )
     bindings = _scoped_specs(selection)
-    if selection.specs and not bindings:
-        keys: set[str] = set()
+    if selection.specs:
+        products_by_ref: dict[str, ProductEvidence] = {}
         for record in records:
             payload = record.result.result if record.result else None
             if isinstance(payload, (CatalogResult, ComparisonResult, DetailsResult)):
-                products = [payload.product] if isinstance(payload, DetailsResult) else payload.products
+                products = (
+                    [payload.product]
+                    if isinstance(payload, DetailsResult)
+                    else payload.products
+                )
                 for product in products:
                     if product.evidence_ref in selection.evidence_refs:
-                        keys.update(product.selectable_catalog_keys())
-        if keys and not set(selection.specs) <= keys:
-            valid_hint = ", ".join(sorted(keys)[:20])
-            raise ValueError(
-                f"Unknown specification key. Copy an exact key from [{valid_hint}] or use N:key / N: for missing data."
-            )
+                        products_by_ref[product.evidence_ref] = product
+        if bindings:
+            if products_by_ref:
+                for binding in bindings:
+                    bound_product = products_by_ref.get(binding.ref)
+                    if bound_product is None:
+                        raise ValueError(
+                            "Scoped spec position N:key must reference a catalog product in refs."
+                        )
+                    if binding.key is not None:
+                        valid_keys = bound_product.selectable_catalog_keys()
+                        if binding.key not in valid_keys:
+                            valid_hint = ", ".join(valid_keys[:20])
+                            raise ValueError(
+                                f"Unknown specification key '{binding.key}' for {bound_product.name}. "
+                                f"Copy an exact key from [{valid_hint}] or use N: for missing data."
+                            )
+        else:
+            keys: set[str] = set()
+            for product in products_by_ref.values():
+                keys.update(product.selectable_catalog_keys())
+            if keys and not set(selection.specs) <= keys:
+                valid_hint = ", ".join(sorted(keys)[:20])
+                raise ValueError(
+                    f"Unknown specification key. Copy an exact key from [{valid_hint}] or use N:key / N: for missing data."
+                )
     return AnswerCandidate(
         specs=[] if bindings else selection.specs,
         catalog_bindings=bindings,
@@ -414,9 +438,13 @@ def selected_answer(
 
 
 def resolve_result_selection(
-    selection: ResultSelection, records: list[ToolRecord]
+    selection: ResultSelection,
+    records: list[ToolRecord],
+    *,
+    context: ToolContext | None = None,
 ) -> tuple[ResultSelection, list[ToolRecord]]:
     """Resolve model-selected calls into canonical evidence for every answer lane."""
+    from .tools import matches_source_content, project_current_tools
     by_id = {record.call.call_id: record for record in records}
     by_name: dict[str, list[ToolRecord]] = {}
     for record in records:
@@ -463,19 +491,28 @@ def resolve_result_selection(
                         f"catalog:variant:{part_id}", canonical_ref
                     )
 
-    web_passages_by_ref: dict[str, list[str]] = {}
-    for record in records:
+    web_passages_by_ref: dict[str, tuple[str, list[str]]] = {}
+    passage_records = (
+        project_current_tools(records, context) if context is not None else records
+    )
+    for record in passage_records:
         if not record.result or record.result.status != "COMPLETED":
+            continue
+        if (
+            context is not None
+            and record.result.constraints_revision != context.requirements.revision
+        ):
             continue
         for page in result_web_pages(record.result.result):
             if (
                 page.status == WebPageReadStatus.READABLE
                 and page.evidence_ref
                 and page.evidence_ref in known_refs
+                and page.evidence_ref in record.result.evidence_refs
                 and page.content
             ):
                 web_passages_by_ref.setdefault(
-                    page.evidence_ref, web_page_passages(page.content)
+                    page.evidence_ref, (page.content, web_page_passages(page.content))
                 )
 
     resolved_excerpts: list[WebExcerpt] = []
@@ -492,10 +529,16 @@ def resolve_result_selection(
         if not sep or not base.startswith("web:") or not suffix.isdecimal():
             return None
         index = int(suffix)
-        passages = web_passages_by_ref.get(base)
-        if not passages or not 1 <= index <= len(passages):
+        entry = web_passages_by_ref.get(base)
+        if not entry:
             raise ValueError("Unknown web passage reference")
-        return base, passages[index - 1]
+        page_content, passages = entry
+        if not 1 <= index <= len(passages):
+            raise ValueError("Unknown web passage reference")
+        quote = passages[index - 1]
+        if not matches_source_content(quote, page_content):
+            raise ValueError("Web passage reference failed source integrity verification")
+        return base, quote
 
     for excerpt in selection.web_excerpts:
         resolved = _resolve_passage_ref(excerpt.evidence_ref)
@@ -679,11 +722,16 @@ def resolve_result_selection(
 
 
 def _derive_part(
-    selection: ResultSelection, records: list[ToolRecord]
+    selection: ResultSelection,
+    records: list[ToolRecord],
+    *,
+    context: ToolContext | None = None,
 ) -> TaskFinalCandidate:
     if selection.task_index is None:
         raise ValueError("Conversation response is not a business-task outcome")
-    resolved_selection, selected = resolve_result_selection(selection, records)
+    resolved_selection, selected = resolve_result_selection(
+        selection, records, context=context
+    )
     outcome: FinalOutcome = "ANSWERED"
     refs = set(resolved_selection.evidence_refs)
     supporting = list(resolved_selection.supporting_tool_call_ids)
@@ -739,10 +787,16 @@ def _derive_part(
 
 
 def derive_final_action(
-    submission: SubmitResults, records: list[ToolRecord]
+    submission: SubmitResults,
+    records: list[ToolRecord],
+    *,
+    context: ToolContext | None = None,
 ) -> FinalAnswerAction:
     submission = SubmitResults.model_validate(submission.model_dump())
-    parts = [_derive_part(selection, records) for selection in submission.results]
+    parts = [
+        _derive_part(selection, records, context=context)
+        for selection in submission.results
+    ]
     if len(parts) == 1:
         if parts[0].task_index != 0:
             raise ValueError("A single result must target the first requested task")

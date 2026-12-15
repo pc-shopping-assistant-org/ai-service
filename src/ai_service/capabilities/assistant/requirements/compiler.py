@@ -126,6 +126,12 @@ SUPPORTED_PROPOSAL_PREDICATES: tuple[str, ...] = (
     "selection",
     *SUPPORTED_COMPONENT_PREDICATES,
 )
+SUBJECT_PREDICATE_REGISTRY: dict[str, tuple[str, ...]] = {
+    "SETUP": ("budget", "accessory_budget", "objective", "scope"),
+    "WORKLOAD": ("use_case", "objective"),
+    "ACCESSORY": ("selection", "brand", "identity", "use_resource"),
+    "COMPONENT": SUPPORTED_COMPONENT_PREDICATES,
+}
 
 
 def _norm_alnum(value: str) -> str:

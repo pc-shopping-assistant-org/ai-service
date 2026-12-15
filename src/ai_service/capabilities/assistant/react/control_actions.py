@@ -276,7 +276,7 @@ def submission_decision(
     if (context and context.task_message and len(submitted.results) == 1
             and all(task.kind == "ANSWER" for task in context.completion_requirements)):
         for selection in submitted.results:
-            _, selected = resolve_result_selection(selection, records)
+            _, selected = resolve_result_selection(selection, records, context=context)
             for row in selected:
                 if row.call.name != ToolName.SEARCH_CATALOG or not row.result:
                     continue
@@ -352,9 +352,11 @@ def submission_decision(
                             if selection.explanation:
                                 selection.explanation = link.sub(r"\1", selection.explanation)
     if len(submitted.results) == 1 and submitted.results[0].task_index is None:
-        selection, rows = resolve_result_selection(submitted.results[0], records)
+        selection, rows = resolve_result_selection(
+            submitted.results[0], records, context=context
+        )
         response = RespondAction.model_validate(selected_answer(selection, rows).model_dump())
         return FlexibleDecision(action=response, control_call=call)
     return FlexibleDecision(
-        action=derive_final_action(submitted, records), control_call=call
+        action=derive_final_action(submitted, records, context=context), control_call=call
     )

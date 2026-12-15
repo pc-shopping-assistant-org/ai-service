@@ -1698,15 +1698,23 @@ class ProductionAgentRuntime:
                 if (record.get("result") or {}).get("status") != "COMPLETED":
                     continue
                 obs_item = _observation(record)
-                if isinstance(obs_item, dict) and isinstance(obs_item.get("products"), list):
-                    for prod in obs_item["products"]:
-                        if isinstance(prod, dict):
-                            meta = self._catalog_meta.get(str(prod.get("product_id") or ""))
-                            if meta:
-                                prod.setdefault("brand", meta.get("brand"))
-                                prod.setdefault("category", meta.get("category"))
-                                if prod.get("in_stock") is None:
-                                    prod["in_stock"] = meta.get("in_stock")
+                if isinstance(obs_item, dict):
+                    prods_to_enrich: list[dict[str, Any]] = []
+                    if isinstance(obs_item.get("products"), list):
+                        prods_to_enrich.extend(
+                            p for p in obs_item["products"] if isinstance(p, dict)
+                        )
+                    elif isinstance(obs_item.get("product"), dict):
+                        prods_to_enrich.append(obs_item["product"])
+                    for prod in prods_to_enrich:
+                        meta = self._catalog_meta.get(str(prod.get("product_id") or ""))
+                        if meta:
+                            if not prod.get("brand"):
+                                prod["brand"] = meta.get("brand")
+                            if not prod.get("category"):
+                                prod["category"] = meta.get("category")
+                            if prod.get("in_stock") is None:
+                                prod["in_stock"] = meta.get("in_stock")
                 observations.append(obs_item)
             trace: list[dict[str, Any]] = [
                 {
@@ -1759,6 +1767,9 @@ class ProductionAgentRuntime:
                 if accepted.flexible
                 else None
             )
+            if accepted.flexible and accepted.flexible.answer is not None:
+                agent_state["answer_outcome"] = accepted.flexible.answer.outcome
+                agent_state["answer_reason"] = accepted.flexible.answer.reason
             accepted_refs = list(published.evidence_refs) if published else []
             selected_bindings = _extract_selected_bindings(terminal)
             accepted_products = [

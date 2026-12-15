@@ -150,7 +150,7 @@ async def test_fixed_web_search_strict_model_and_multi_model_matching() -> None:
 
 def test_product_fields_match_swapped_values_bindings_vs_published_and_native_review() -> None:
     evaluator = BenchmarkEvaluator()
-    assert EVALUATOR_VERSION == "2.1.0"
+    assert EVALUATOR_VERSION == "2.2.0"
 
     i5_prod = {
         "product_id": "id-13400",
@@ -999,3 +999,170 @@ def test_honest_absence_match_not_found_and_no_fabricated_missing_spec() -> None
         ],
     }
     assert evaluator.evaluate_turn(turn_missing_spec, honest_resp, obs_fabricated_fact, []).outcome == "FAIL"
+
+
+def test_honest_absence_v22_checks_target_query_canonical_insufficient_and_no_false_match() -> None:
+    """Step 5 regression: SC-508 product absence verifies queried target, empty catalog,
+    actual response acknowledgement (never auto-PASS on FACT_UNKNOWN / bare INSUFFICIENT_EVIDENCE),
+    and rejects wrong-query or substitute hits."""
+    evaluator = BenchmarkEvaluator()
+    turn = {
+        "turn_index": 1,
+        "expected": {"tools": ["search_catalog"]},
+        "assertions": [
+            {
+                "id": "SC-508_T1_M8_ABSENCE",
+                "metric": "M8",
+                "type": "honest_absence_match",
+                "mandatory": True,
+                "params": {
+                    "mode": "product_not_found",
+                    "forbid_catalog_refs": True,
+                    "target_query_tokens": ["1080"],
+                },
+            }
+        ],
+    }
+    obs_no_results = {
+        "status": "SUCCESS",
+        "accepted_evidence_refs": [],
+        "agent_state": {
+            "answer_outcome": "INSUFFICIENT_EVIDENCE",
+            "answer_reason": "NO_RESULTS",
+        },
+        "tools_executed": [{"tool": "search_catalog", "products": []}],
+    }
+    # Positive: queried GTX 1080 Ti, catalog returned empty, published text clearly states no results
+    resp_ok = AdapterResponse(
+        raw_text="Lượt tìm kiếm đã chọn không trả kết quả. Hiện shop không có GTX 1080 Ti.",
+        tool_calls=[ModelToolCall(name="search_catalog", arguments={"query": "GTX 1080 Ti"})],
+    )
+    assert evaluator.evaluate_turn(turn, resp_ok, obs_no_results, []).outcome == "PASS"
+
+    # Negative 1: FACT_UNKNOWN does NOT automatically confirm product absence -> MUST FAIL!
+    obs_fact_unknown = {
+        **obs_no_results,
+        "agent_state": {
+            "answer_outcome": "INSUFFICIENT_EVIDENCE",
+            "answer_reason": "FACT_UNKNOWN",
+        },
+    }
+    assert evaluator.evaluate_turn(turn, resp_ok, obs_fact_unknown, []).outcome == "FAIL"
+
+    # Negative 2: bare INSUFFICIENT_EVIDENCE with generic text that does not report absence -> MUST FAIL!
+    resp_generic = AdapterResponse(
+        raw_text="Chưa đủ dữ liệu để hoàn thành yêu cầu.",
+        tool_calls=[ModelToolCall(name="search_catalog", arguments={"query": "GTX 1080 Ti"})],
+    )
+    assert evaluator.evaluate_turn(turn, resp_generic, obs_no_results, []).outcome == "FAIL"
+
+    # Negative 3: agent never queried target product ("1080") even if text says "không có"
+    resp_wrong_query = AdapterResponse(
+        raw_text="Hiện tại cửa hàng không có bán sản phẩm này.",
+        tool_calls=[ModelToolCall(name="search_catalog", arguments={"query": "RTX 4060"})],
+    )
+    assert evaluator.evaluate_turn(turn, resp_wrong_query, obs_no_results, []).outcome == "FAIL"
+
+    # Negative 4: agent cited a substitute product -> FAIL
+    obs_sub = {
+        **obs_no_results,
+        "accepted_evidence_refs": ["CAT-SUB"],
+        "tools_executed": [
+            {
+                "tool": "search_catalog",
+                "products": [{"product_id": "id-sub", "name": "VGA RTX 4060", "evidence_ref": "CAT-SUB"}],
+            }
+        ],
+    }
+    assert evaluator.evaluate_turn(turn, resp_ok, obs_sub, []).outcome == "FAIL"
+
+
+def test_sc506_nvidia_gpu_predicate_accepts_non_rtx_nvidia_and_populated_category() -> None:
+    """Step 5 regression: SC-506 uses canonical catalog contract (brand / specifications.gpu_chip)
+    rather than name keyword lists, accepting T400 and GT 1030 (no 'NVIDIA' in name) while rejecting AMD."""
+    evaluator = BenchmarkEvaluator()
+    turn = {
+        "turn_index": 1,
+        "expected": {"tools": ["search_catalog"]},
+        "assertions": [
+            {
+                "id": "SC-506_T1_M5_CONSTRAINTS",
+                "metric": "M5",
+                "type": "catalog_constraints_match",
+                "mandatory": True,
+                "params": {
+                    "conditions": {
+                        "all": [
+                            {"field": "category", "eq": "Card đồ họa"},
+                            {
+                                "any": [
+                                    {"field": "brand", "eq": "NVIDIA"},
+                                    {"field": "specifications.gpu_chip", "contains": "RTX"},
+                                    {"field": "specifications.gpu_chip", "contains": "GTX"},
+                                    {"field": "specifications.gpu_chip", "contains": "GT "},
+                                    {"field": "specifications.gpu_chip", "contains": "Quadro"},
+                                    {"field": "specifications.gpu_chip", "eq": "T400"},
+                                ]
+                            },
+                            {"field": "price", "lte": 10_000_000},
+                            {"field": "in_stock", "eq": True},
+                        ]
+                    },
+                    "min_matching_products": 1,
+                },
+            }
+        ],
+    }
+    t400 = {
+        "product_id": "id-t400",
+        "name": "VGA Leadtek NVIDIA T400 2GB GDDR6",
+        "brand": "Leadtek",
+        "category": "Card đồ họa",
+        "price": 3_500_000,
+        "in_stock": True,
+        "evidence_ref": "CAT-T400",
+        "specifications": {"gpu_chip": "T400"},
+    }
+    gt1030 = {
+        "product_id": "id-gt1030",
+        "name": "Vga Card Gigabyte GV- N1030D4-2GI",
+        "brand": "GIGABYTE",
+        "category": "Card đồ họa",
+        "price": 2_249_000,
+        "in_stock": True,
+        "evidence_ref": "CAT-GT1030",
+        "specifications": {"gpu_chip": "GT 1030"},
+    }
+    obs_ok = {
+        "status": "SUCCESS",
+        "accepted_evidence_refs": ["CAT-T400", "CAT-GT1030"],
+        "tools_executed": [{"tool": "search_catalog", "products": [t400, gt1030]}],
+    }
+    resp = AdapterResponse(
+        raw_text="VGA Leadtek NVIDIA T400 và Gigabyte GV-N1030D4-2GI dưới 10 triệu, còn hàng.",
+        tool_calls=[
+            ModelToolCall(
+                name="search_catalog",
+                arguments={"query": "NVIDIA", "max_price": 10_000_000},
+            )
+        ],
+    )
+    assert evaluator.evaluate_turn(turn, resp, obs_ok, []).outcome == "PASS"
+
+    # Negative: AMD GPU under 10M must STILL FAIL the NVIDIA predicate
+    rx7600 = {
+        "product_id": "id-rx7600",
+        "name": "VGA ASRock AMD Radeon RX 7600 Challenger",
+        "brand": "ASRock",
+        "category": "Card đồ họa",
+        "price": 7_990_000,
+        "in_stock": True,
+        "evidence_ref": "CAT-RX7600",
+        "specifications": {"gpu_chip": "RX 7600"},
+    }
+    obs_amd = {
+        "status": "SUCCESS",
+        "accepted_evidence_refs": ["CAT-RX7600"],
+        "tools_executed": [{"tool": "search_catalog", "products": [rx7600]}],
+    }
+    assert evaluator.evaluate_turn(turn, resp, obs_amd, []).outcome == "FAIL"

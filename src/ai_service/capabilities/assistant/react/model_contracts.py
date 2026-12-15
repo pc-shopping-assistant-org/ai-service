@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import BeforeValidator, Field, StrictInt
 
 from ai_service.capabilities.assistant.requirements.compiler import (
-    SUPPORTED_PROPOSAL_PREDICATES,
+    SUBJECT_PREDICATE_REGISTRY,
 )
 from ai_service.capabilities.assistant.requirements.contracts import (
     QuantityValue,
@@ -64,6 +64,10 @@ OptionalText = Annotated[Text | None, BeforeValidator(_empty_text_to_none)]
 OptionalQuantityUnit = Annotated[
     QuantityUnit | None, BeforeValidator(_empty_uuid_to_none)
 ]
+OptionalTarget = Annotated[
+    Literal["REQUIREMENT", "GOAL", "RESOURCE"] | None,
+    BeforeValidator(_empty_uuid_to_none),
+]
 
 
 class RequirementInput(Contract):
@@ -73,9 +77,11 @@ class RequirementInput(Contract):
     predicate: str = Field(
         pattern=r"^[a-z][a-z0-9_]{0,63}$",
         description=(
-            "Property name only: "
-            + ", ".join(SUPPORTED_PROPOSAL_PREDICATES)
-            + "."
+            "Valid predicates by subject: "
+            f"SETUP=[{', '.join(SUBJECT_PREDICATE_REGISTRY['SETUP'])}]; "
+            f"WORKLOAD=[{', '.join(SUBJECT_PREDICATE_REGISTRY['WORKLOAD'])}]; "
+            f"Accessory=[{', '.join(SUBJECT_PREDICATE_REGISTRY['ACCESSORY'])}]; "
+            f"Component=[{', '.join(SUBJECT_PREDICATE_REGISTRY['COMPONENT'])}]."
         ),
     )
     value: StrictInt | str | None = None
@@ -83,7 +89,7 @@ class RequirementInput(Contract):
     quote: Text = Field(
         description="Verbatim span from the latest user message (never from saved_build)."
     )
-    target: Literal["REQUIREMENT", "GOAL", "RESOURCE"] = "REQUIREMENT"
+    target: OptionalTarget = None
     operation: Literal["SET", "CLEAR"] = "SET"
     target_id: OptionalUUID = Field(
         default=None,
@@ -129,6 +135,26 @@ class RequirementInput(Contract):
             if value is not None
             else None
         )
+        if self.subject == "SETUP" and self.predicate not in SUBJECT_PREDICATE_REGISTRY["SETUP"]:
+            hint = (
+                ' Use subject="WORKLOAD" for predicate="use_case".'
+                if self.predicate == "use_case"
+                else ""
+            )
+            raise ValueError(
+                f"Invalid subject/predicate pair SETUP.{self.predicate}; "
+                f"SETUP accepts [{', '.join(SUBJECT_PREDICATE_REGISTRY['SETUP'])}].{hint}"
+            )
+        if self.subject == "WORKLOAD" and self.predicate not in SUBJECT_PREDICATE_REGISTRY["WORKLOAD"]:
+            hint = (
+                ' Use subject="SETUP" for budget/accessory_budget.'
+                if self.predicate in ("budget", "accessory_budget")
+                else ""
+            )
+            raise ValueError(
+                f"Invalid subject/predicate pair WORKLOAD.{self.predicate}; "
+                f"WORKLOAD accepts [{', '.join(SUBJECT_PREDICATE_REGISTRY['WORKLOAD'])}].{hint}"
+            )
         operator = (
             "LTE"
             if "operator" not in self.model_fields_set
@@ -136,11 +162,10 @@ class RequirementInput(Contract):
             and self.predicate in ("budget", "accessory_budget")
             else self.operator
         )
-        target = (
-            "GOAL"
-            if "target" not in self.model_fields_set
-            and self.predicate in _GOAL_PREDICATES
-            else self.target
+        target: Literal["REQUIREMENT", "GOAL", "RESOURCE"] = (
+            self.target
+            if self.target is not None
+            else ("GOAL" if self.predicate in _GOAL_PREDICATES else "REQUIREMENT")
         )
         return QuotedDraftItem.model_validate(
             self.model_dump(exclude={"value", "unit"})

@@ -1816,8 +1816,22 @@ class BenchmarkEvaluator:
                             else []
                         )
                     )
+                agent_state_for_abs = (
+                    observation.get("agent_state")
+                    if isinstance(observation, dict)
+                    and isinstance(observation.get("agent_state"), dict)
+                    else {}
+                )
                 evaluation = evaluate_honest_absence_match(
-                    raw_text, selected_for_abs, obs_published_facts, inc_pids, params
+                    raw_text,
+                    selected_for_abs,
+                    obs_published_facts,
+                    inc_pids,
+                    params,
+                    tool_calls=adapter_response.tool_calls,
+                    catalog_observations=observations,
+                    answer_outcome=agent_state_for_abs.get("answer_outcome"),
+                    answer_reason=agent_state_for_abs.get("answer_reason"),
                 )
             elif known_evaluation is not None:
                 evaluation = known_evaluation

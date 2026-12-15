@@ -97,6 +97,7 @@ def _research_payload(result: ToolResult, research: ResearchResult, limit: int) 
     payload["projection"] = {"truncated": True}
     for source in sources:
         source.pop("passages", None)
+        source.pop("passage_refs", None)
     for source in contents:
         source["content"] = ""
     overhead = len(encoded().encode())
