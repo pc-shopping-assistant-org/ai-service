@@ -1032,3 +1032,164 @@ async def test_topic_switch_side_read_during_pending_confirmation_preserves_pend
     assert accepted_out.flexible.pending_proposal.proposal_id == pending_prop.proposal_id
     assert accepted_out.flexible.response is not None
     assert monitor_ref in accepted_out.flexible.response.evidence_refs
+
+
+# ---------------------------------------------------------------------------
+# P0-3: Reproduce & fix prepare_publish schema collision (SMOKE-S5-516)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_plain_text_promotion_after_build_persists_final_decision_for_prepare_publish() -> None:
+    """Reproduces SMOKE-S5-516 prepare_publish crash: after build_pc completes, model
+    returns plain text (RespondAction) which validate_action promotes via promote_plain_text().
+    LangGraph MUST persist the promoted FinalAnswerAction in state['decision'] so
+    prepare_publish validates FinalAnswerAction instead of crashing on RespondAction."""
+    catalog = _real_catalog_rows()
+    store = _MonitorCatalog()
+    msg = "Build giúp mình bộ PC chơi game Full HD tầm 20 triệu."
+    def _plain_text_referencing_build(messages: list[Any]) -> AIMessage:
+        sys_text = str(messages[0].content)
+        marker = "Application context (data): "
+        ctx_json = json.loads(sys_text.split(marker, 1)[1])
+        names: list[str] = []
+
+        def _collect_names(obj: Any) -> None:
+            if isinstance(obj, dict):
+                if isinstance(obj.get("name"), str):
+                    names.append(obj["name"])
+                for v in obj.values():
+                    _collect_names(v)
+            elif isinstance(obj, list):
+                for item in obj:
+                    _collect_names(item)
+
+        _collect_names(ctx_json["build_result"])
+        part_names = ", ".join(names[:3])
+        return AIMessage(
+            content=(
+                f"Bộ PC đã được xây dựng trong ngân sách 20 triệu VND với các linh kiện "
+                f"{part_names}, phù hợp nhu cầu chơi game Full HD ổn định."
+            )
+        )
+
+    provider = _ScriptedProvider(
+        [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "prop_1",
+                        "name": "propose_requirements",
+                        "args": {
+                            "items": [
+                                {
+                                    "operation": "SET",
+                                    "subject": "SETUP",
+                                    "predicate": "budget",
+                                    "target": "GOAL",
+                                    "operator": "LTE",
+                                    "value": 20_000_000,
+                                    "unit": "VND",
+                                    "strength": "HARD",
+                                    "quote": "20 triệu",
+                                },
+                                {
+                                    "operation": "SET",
+                                    "subject": "WORKLOAD",
+                                    "predicate": "use_case",
+                                    "target": "GOAL",
+                                    "operator": "EQ",
+                                    "value": "GAMING_1080P",
+                                    "strength": "HARD",
+                                    "quote": "chơi game Full HD",
+                                },
+                            ]
+                        },
+                    }
+                ],
+            ),
+            # Step 2 (post-build): plain text referencing built parts -> triggers promote_plain_text()!
+            _plain_text_referencing_build,
+        ]
+    )
+    trusted = context().model_copy(update={"catalog": catalog, "catalog_ready": True})
+    graph = build_flexible_graph(
+        NativeFlexibleModel(provider),
+        ToolDispatcher(store, PCBuildApplicationService()),
+        trusted,
+        [],
+        Budget(),
+        conversation_revision=0,
+        publication=_publication(msg),
+        task_catalog=store,
+        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+    )
+    result = await graph.ainvoke({"message": msg})
+    assert result["phase"] == "READY_TO_PUBLISH"
+    assert result["decision"]["action"]["kind"] == "FINAL_ANSWER"
+    accepted = AcceptedConversationSnapshot.model_validate(result["accepted_snapshot"])
+    assert accepted.public_build is not None
+    assert accepted.flexible is not None and accepted.flexible.answer is not None
+    assert accepted.flexible.answer.outcome == "BUILT"
+    assert accepted.flexible.answer.build_ref is not None
+
+
+@pytest.mark.asyncio
+async def test_plain_text_promotion_on_empty_lookup_persists_final_decision_for_prepare_publish() -> None:
+    """Covers the second promote_plain_text(missing_lookup=True) branch inside validate_action:
+    after an empty research lookup + MISSING_EVIDENCE repair, plain text promotion must
+    persist the promoted FinalAnswerAction so prepare_publish succeeds cleanly."""
+
+    class _EmptyWebSearch:
+        async def search(self, query: WebSearchQuery) -> WebSearchResult:
+            return WebSearchResult(
+                query=query.query, category=query.category, items=[], total_results=0
+            )
+
+    class _EmptyWebReader:
+        async def read(self, url: str) -> WebPageReadResult:
+            return WebPageReadResult(
+                url=url,
+                final_url=url,
+                status=WebPageReadStatus.UNREADABLE,
+                extraction_status=WebExtractionStatus.FAILED,
+            )
+
+    store = _MonitorCatalog()
+    msg = "Tra cứu giúp mình review mới nhất của GPU RTX 9990 Ti."
+    provider = _ScriptedProvider(
+        [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "empty_res1",
+                        "name": "research_hardware",
+                        "args": {"model": "RTX 9990 Ti", "question": "specs and review"},
+                    }
+                ],
+            ),
+            # Step 2: plain text -> triggers MISSING_EVIDENCE (submit_result.calls) repair
+            AIMessage(content="Không tìm thấy nguồn dữ liệu đáng tin cậy cho RTX 9990 Ti."),
+            # Step 3: plain text again under MISSING_EVIDENCE -> triggers promote_plain_text(missing_lookup=True)
+            AIMessage(content="Hiện chưa có đủ nguồn xác minh về RTX 9990 Ti."),
+        ]
+    )
+    trusted = context()
+    graph = build_flexible_graph(
+        NativeFlexibleModel(provider),
+        ToolDispatcher(store, PCBuildApplicationService(), _EmptyWebSearch(), _EmptyWebReader()),
+        trusted,
+        [CompletionRequirement(kind="ANSWER")],
+        Budget(),
+        conversation_revision=0,
+        publication=_publication(msg),
+        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+    )
+    result = await graph.ainvoke({"message": msg})
+    assert result["phase"] == "READY_TO_PUBLISH"
+    assert result["decision"]["action"]["kind"] == "FINAL_ANSWER"
+    accepted = AcceptedConversationSnapshot.model_validate(result["accepted_snapshot"])
+    assert accepted.flexible is not None and accepted.flexible.answer is not None
+    assert accepted.flexible.answer.outcome == "INSUFFICIENT_EVIDENCE"

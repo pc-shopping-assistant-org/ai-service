@@ -992,7 +992,12 @@ def build_loop_nodes(
                             state, action.text, transcript, ctx, offer
                         )
                     ) is not None:
-                        return await validate(state | promoted)
+                        outcome = await validate(state | promoted)
+                        return (
+                            promoted | outcome
+                            if outcome.get("phase") == ReActPhase.READY_TO_PUBLISH.code
+                            else outcome
+                        )
                     return repair_or_fallback(
                         state,
                         "TASK_INCOMPLETE",
@@ -1025,7 +1030,12 @@ def build_loop_nodes(
                         )
                         is not None
                     ):
-                        return await validate(state | promoted)
+                        outcome = await validate(state | promoted)
+                        return (
+                            promoted | outcome
+                            if outcome.get("phase") == ReActPhase.READY_TO_PUBLISH.code
+                            else outcome
+                        )
                     return repair_or_fallback(
                         state,
                         "MISSING_EVIDENCE",
