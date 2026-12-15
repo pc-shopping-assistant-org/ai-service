@@ -135,7 +135,14 @@ class RequirementInput(Contract):
             if value is not None
             else None
         )
-        if self.subject == "SETUP" and self.predicate not in SUBJECT_PREDICATE_REGISTRY["SETUP"]:
+        if (
+            self.subject == "SETUP"
+            and self.predicate in (
+                *SUBJECT_PREDICATE_REGISTRY["WORKLOAD"],
+                *SUBJECT_PREDICATE_REGISTRY["COMPONENT"],
+            )
+            and self.predicate not in SUBJECT_PREDICATE_REGISTRY["SETUP"]
+        ):
             hint = (
                 ' Use subject="WORKLOAD" for predicate="use_case".'
                 if self.predicate == "use_case"
@@ -145,7 +152,14 @@ class RequirementInput(Contract):
                 f"Invalid subject/predicate pair SETUP.{self.predicate}; "
                 f"SETUP accepts [{', '.join(SUBJECT_PREDICATE_REGISTRY['SETUP'])}].{hint}"
             )
-        if self.subject == "WORKLOAD" and self.predicate not in SUBJECT_PREDICATE_REGISTRY["WORKLOAD"]:
+        if (
+            self.subject == "WORKLOAD"
+            and self.predicate in (
+                *SUBJECT_PREDICATE_REGISTRY["SETUP"],
+                *SUBJECT_PREDICATE_REGISTRY["COMPONENT"],
+            )
+            and self.predicate not in SUBJECT_PREDICATE_REGISTRY["WORKLOAD"]
+        ):
             hint = (
                 ' Use subject="SETUP" for budget/accessory_budget.'
                 if self.predicate in ("budget", "accessory_budget")

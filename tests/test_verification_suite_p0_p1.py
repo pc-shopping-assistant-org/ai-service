@@ -546,12 +546,11 @@ def test_constraint_preservation_rejects_invented_price_brand_and_compound_brand
         "Tìm card đồ họa tầm trung chơi game tốt",
         ctx,
     ) is None
-    # Invalid range (min_price > max_price) -> REJECTED
-    assert semantic_feedback(
-        SearchCatalogArgs(query="RAM DDR5 32GB", min_price=5_000_000, max_price=3_000_000),
-        msg_no_price,
-        ctx,
-    ) is not None
+    # Invalid range (min_price > max_price) -> REJECTED at contract level
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="min_price"):
+        SearchCatalogArgs(query="RAM DDR5 32GB", min_price=5_000_000, max_price=3_000_000)
     # Contradicts user's explicit upper bound ("dưới 10 triệu") -> REJECTED
     assert semantic_feedback(
         SearchCatalogArgs(query="GPU NVIDIA", min_price=12_000_000),

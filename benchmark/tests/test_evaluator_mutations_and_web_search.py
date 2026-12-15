@@ -1035,7 +1035,7 @@ def test_honest_absence_v22_checks_target_query_canonical_insufficient_and_no_fa
     # Positive: queried GTX 1080 Ti, catalog returned empty, published text clearly states no results
     resp_ok = AdapterResponse(
         raw_text="Lượt tìm kiếm đã chọn không trả kết quả. Hiện shop không có GTX 1080 Ti.",
-        tool_calls=[ModelToolCall(name="search_catalog", arguments={"query": "GTX 1080 Ti"})],
+        tool_calls=[ModelToolCall(call_id="c1", name="search_catalog", arguments={"query": "GTX 1080 Ti"})],
     )
     assert evaluator.evaluate_turn(turn, resp_ok, obs_no_results, []).outcome == "PASS"
 
@@ -1052,14 +1052,14 @@ def test_honest_absence_v22_checks_target_query_canonical_insufficient_and_no_fa
     # Negative 2: bare INSUFFICIENT_EVIDENCE with generic text that does not report absence -> MUST FAIL!
     resp_generic = AdapterResponse(
         raw_text="Chưa đủ dữ liệu để hoàn thành yêu cầu.",
-        tool_calls=[ModelToolCall(name="search_catalog", arguments={"query": "GTX 1080 Ti"})],
+        tool_calls=[ModelToolCall(call_id="c1", name="search_catalog", arguments={"query": "GTX 1080 Ti"})],
     )
     assert evaluator.evaluate_turn(turn, resp_generic, obs_no_results, []).outcome == "FAIL"
 
     # Negative 3: agent never queried target product ("1080") even if text says "không có"
     resp_wrong_query = AdapterResponse(
         raw_text="Hiện tại cửa hàng không có bán sản phẩm này.",
-        tool_calls=[ModelToolCall(name="search_catalog", arguments={"query": "RTX 4060"})],
+        tool_calls=[ModelToolCall(call_id="c2", name="search_catalog", arguments={"query": "RTX 4060"})],
     )
     assert evaluator.evaluate_turn(turn, resp_wrong_query, obs_no_results, []).outcome == "FAIL"
 
@@ -1142,6 +1142,7 @@ def test_sc506_nvidia_gpu_predicate_accepts_non_rtx_nvidia_and_populated_categor
         raw_text="VGA Leadtek NVIDIA T400 và Gigabyte GV-N1030D4-2GI dưới 10 triệu, còn hàng.",
         tool_calls=[
             ModelToolCall(
+                call_id="c3",
                 name="search_catalog",
                 arguments={"query": "NVIDIA", "max_price": 10_000_000},
             )

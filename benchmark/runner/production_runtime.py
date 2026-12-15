@@ -1868,11 +1868,6 @@ class ProductionAgentRuntime:
                 {
                     "status": "FAILED",
                     "tools_executed": [],
-                    "agent_state": {"published_build": False},
-                    "accepted_evidence_refs": [],
-                    "selected_bindings": [],
-                    "published_facts": [],
-                    "incomplete_spec_products": [],
                 },
                 [
                     {

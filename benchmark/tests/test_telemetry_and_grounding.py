@@ -984,10 +984,7 @@ def test_failed_graph_turn_preserves_model_calls_tool_calls_and_repairs_telemetr
     }
     response, observation, trace = asyncio.run(runtime.run_turn(turn))
 
-    assert observation["status"] == "FAILED"
-    assert observation["accepted_evidence_refs"] == []
-    assert observation["published_facts"] == []
-    assert observation["agent_state"]["published_build"] is False
+    assert observation == {"status": "FAILED", "tools_executed": []}
     assert response.format_error and "REACT_VALIDATION_EXHAUSTED" in response.format_error
 
     graph_ev = next(ev for ev in trace if ev.get("event") == "production_graph")
