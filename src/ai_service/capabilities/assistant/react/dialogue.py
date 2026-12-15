@@ -8,10 +8,12 @@ from ai_service.capabilities.assistant.requirements.diagnostics import Compilati
 from .actions import LookupField, RespondAction
 from .contracts import (
     AnswerCandidate,
+    CatalogResult,
     ComparisonResult,
     CompletionRequirement,
     ConsultationExplanation,
     ConversationResponse,
+    DetailsResult,
     PendingConversationContext,
     ReadWebPageResult,
     ResearchResult,
@@ -114,7 +116,13 @@ def validate_response(
         and row.result.evidence_refs
         and isinstance(
             row.result.result,
-            (ResearchResult, ReadWebPageResult, ComparisonResult),
+            (
+                CatalogResult,
+                DetailsResult,
+                ResearchResult,
+                ReadWebPageResult,
+                ComparisonResult,
+            ),
         )
         for row in current
     )
@@ -124,7 +132,15 @@ def validate_response(
             (
                 is_negative_lookup_result(row.result)
                 and (
-                    isinstance(row.result.result, (ResearchResult, ReadWebPageResult, SearchWebResult))
+                    isinstance(
+                        row.result.result,
+                        (
+                            CatalogResult,
+                            ResearchResult,
+                            ReadWebPageResult,
+                            SearchWebResult,
+                        ),
+                    )
                     or row.result.result is None
                 )
             )
@@ -158,9 +174,13 @@ def validate_response(
         return ConversationResponse(
             text=rendered.text, evidence_refs=rendered.evidence_refs
         )
-    if (has_structured_lookup_evidence or has_negative_or_unavailable_lookup) and not continuing_pending:
+    if (
+        (has_structured_lookup_evidence or has_negative_or_unavailable_lookup)
+        and not continuing_pending
+        and not non_claim(action.text)
+    ):
         raise ValueError(
-            "Verified research or comparison evidence must be submitted via submit_result"
+            "Verified catalog, research, or comparison evidence must be submitted via submit_result"
         )
     return ConversationResponse(text=action.text)
 

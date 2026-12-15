@@ -48,6 +48,7 @@ from ai_service.capabilities.assistant.react.contracts import (
     BuildResult,
     CatalogResult,
     ComparisonResult,
+    DetailsResult,
     ReadWebPageResult,
     ResearchResult,
     SearchCatalogArgs,
@@ -997,7 +998,13 @@ def build_loop_nodes(
                         ctx.completion_requirements
                         or isinstance(
                             entry.result.result,
-                            (ResearchResult, ReadWebPageResult, ComparisonResult),
+                            (
+                                CatalogResult,
+                                DetailsResult,
+                                ResearchResult,
+                                ReadWebPageResult,
+                                ComparisonResult,
+                            ),
                         )
                     )
                     for entry in transcript
@@ -1162,6 +1169,7 @@ def build_loop_nodes(
             and not state.get("side_read")
             and not state.get("pending_proposal")
             and not state.get("pending_draft")
+            and not state.get("user_receipts")
             and action.outcome
             not in {"BUILT", "INFEASIBLE", "SEARCH_INCOMPLETE", "DEPENDENCY_UNAVAILABLE"}
             and not any(task.kind == "BUILD" for task in ctx.completion_requirements)

@@ -3,6 +3,7 @@
 import logging
 import re
 from collections.abc import Sequence
+from decimal import Decimal, InvalidOperation
 from typing import TypedDict
 from uuid import UUID, uuid5
 
@@ -584,6 +585,173 @@ def _verify_build_explanation_grounding(
             )
 
 
+_PRICE_VND_RE = re.compile(
+    r"(?<!\d)(\d{1,3}(?:[.,]\d{3})+|\d{6,})(?:\s*)(?:vnd|vnđ|đồng|đ)\b",
+    re.IGNORECASE,
+)
+_PRICE_BUDGET_PREFIX_RE = re.compile(
+    r"(?:dưới|duoi|trên|tren|tầm|tam|khoảng|khoang|tối đa|toi da|ngân sách|ngan sach|"
+    r"under|below|above|over|around|budget|max|<=|>=|<|>)\s*$",
+    re.IGNORECASE,
+)
+_CATALOG_ATTR_SPEC_KEYS: dict[str, tuple[str, ...]] = {
+    "cores": ("cores", "core_count", "cpu_cores"),
+    "threads": ("threads", "thread_count", "cpu_threads"),
+    "tdp": ("tdp", "tdp_watts", "tdp_w"),
+    "vram": ("vram", "vram_gb", "memory_size_gb"),
+    "refresh_hz": ("refresh_hz", "refresh_rate", "refresh_rate_hz"),
+}
+_CATALOG_ATTR_PATTERNS: dict[str, tuple[re.Pattern[str], ...]] = {
+    "cores": (
+        re.compile(r"\b(\d+)\s*(?:nhân|nhan|cores?)(?!\s*(?:i[3579]|ultra))\b", re.IGNORECASE),
+        re.compile(r"(?<!xác )(?<!xac )\b(?:số nhân|so nhan|nhân|nhan|cores?)\s*[:=]\s*(\d+)\b", re.IGNORECASE),
+    ),
+    "threads": (
+        re.compile(r"\b(\d+)\s*(?:luồng|luong|threads?)\b", re.IGNORECASE),
+        re.compile(r"\b(?:số luồng|so luong|luồng|luong|threads?)\s*[:=]\s*(\d+)\b", re.IGNORECASE),
+    ),
+    "tdp": (
+        re.compile(r"\b(?:tdp|công suất nhiệt|cong suat nhiet)\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*w\b", re.IGNORECASE),
+        re.compile(r"\b(\d+(?:[.,]\d+)?)\s*w\s*\(?\s*tdp\b", re.IGNORECASE),
+    ),
+    "vram": (
+        re.compile(r"\b(?:vram|bộ nhớ đồ họa|bo nho do hoa)\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*gb\b", re.IGNORECASE),
+        re.compile(r"\b(\d+(?:[.,]\d+)?)\s*gb\s*vram\b", re.IGNORECASE),
+    ),
+    "refresh_hz": (
+        re.compile(r"\b(\d+(?:[.,]\d+)?)\s*hz\b", re.IGNORECASE),
+    ),
+}
+_MODEL_DIGIT_TOKEN_RE = re.compile(r"\b[a-z0-9]*\d[a-z0-9]*\b")
+_SPEC_UNIT_TOKEN_RE = re.compile(
+    r"^\d+(?:gb|tb|mb|kb|hz|mhz|ghz|w|mm|cm|ms|inch|in|v|a|x|rpm|db|dba|nm)$"
+)
+_LEADING_NUMBER_RE = re.compile(r"^\s*(\d+(?:[.,]\d+)?)")
+
+
+def _parse_decimal(raw: str) -> Decimal | None:
+    try:
+        return Decimal(raw.replace(",", ".").strip())
+    except InvalidOperation:
+        return None
+
+
+def _canonical_attr_values(product: ProductEvidence, attr: str) -> set[Decimal]:
+    values: set[Decimal] = set()
+    keys = _CATALOG_ATTR_SPEC_KEYS[attr]
+    for key, raw in product.specifications.items():
+        if key.casefold() not in keys:
+            continue
+        if isinstance(raw, bool):
+            continue
+        if isinstance(raw, (int, float)):
+            values.add(Decimal(str(raw)))
+        elif isinstance(raw, str):
+            match = _LEADING_NUMBER_RE.match(raw)
+            if match:
+                parsed = _parse_decimal(match.group(1))
+                if parsed is not None:
+                    values.add(parsed)
+    return values
+
+
+def _match_segment_products(
+    segment: str,
+    products: Sequence[ProductEvidence],
+    normalized_names: list[str],
+    unique_tokens: list[set[str]],
+) -> list[ProductEvidence]:
+    norm_seg = _normalize_hardware_text(segment)
+    # 1. Exact full product name match takes precedence
+    exact = [
+        product
+        for product, name in zip(products, normalized_names, strict=True)
+        if name and name in norm_seg
+    ]
+    if exact:
+        return exact
+    # 2. Unique distinguishing model tokens (tokens with digits unique to one product)
+    seg_tokens = set(_MODEL_DIGIT_TOKEN_RE.findall(norm_seg))
+    by_token = [
+        product
+        for product, tokens in zip(products, unique_tokens, strict=True)
+        if tokens and seg_tokens.intersection(tokens)
+    ]
+    return by_token
+
+
+def _verify_catalog_explanation_grounding(
+    explanation_text: str,
+    products: Sequence[ProductEvidence],
+) -> None:
+    """Reject unbound catalog explanations that state a contradictory price or swap
+    specifications across attributes (e.g. cores vs threads) or across products."""
+    if not explanation_text or not products:
+        return
+    normalized_names = [_normalize_hardware_text(p.name) for p in products]
+    token_sets = [set(_MODEL_DIGIT_TOKEN_RE.findall(name)) for name in normalized_names]
+    unique_tokens = [
+        {
+            tok
+            for tok in tokens
+            if len(tok) >= 3
+            and not _SPEC_UNIT_TOKEN_RE.fullmatch(tok)
+            and sum(1 for other in token_sets if tok in other) == 1
+        }
+        for tokens in token_sets
+    ]
+
+    # Split into lines and sentence clauses while tracking the active product heading.
+    segments: list[tuple[str, list[ProductEvidence]]] = []
+    active_targets: list[ProductEvidence] = list(products)
+    for raw_line in explanation_text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        clauses = [c.strip() for c in re.split(r"(?<=[.;!?])\s+(?!\d)", line) if c.strip()]
+        for clause in clauses:
+            matched = _match_segment_products(clause, products, normalized_names, unique_tokens)
+            if matched:
+                active_targets = matched
+                segments.append((clause, matched))
+            else:
+                segments.append((clause, active_targets))
+
+    for clause, targets in segments:
+        # 1. Price check (only explicit VND amounts, excluding budget thresholds)
+        if all(p.price_vnd is not None for p in targets):
+            allowed_prices = {p.price_vnd for p in targets if p.price_vnd is not None}
+            for match in _PRICE_VND_RE.finditer(clause):
+                prefix = clause[max(0, match.start() - 24) : match.start()]
+                if _PRICE_BUDGET_PREFIX_RE.search(prefix):
+                    continue
+                digits = re.sub(r"[.,]", "", match.group(1))
+                if not digits.isdecimal():
+                    continue
+                stated_price = int(digits)
+                if stated_price >= 100_000 and stated_price not in allowed_prices:
+                    raise AnswerValidationError(
+                        "Catalog explanation states a price that does not match the cited product",
+                        repair_code="MISSING_EVIDENCE",
+                        missing_fields=["submit_result.specs"],
+                    )
+        # 2. Labeled attribute checks (cores, threads, tdp, vram, refresh_hz)
+        for attr, patterns in _CATALOG_ATTR_PATTERNS.items():
+            per_target = [_canonical_attr_values(p, attr) for p in targets]
+            if not all(per_target):
+                continue
+            allowed_vals = set().union(*per_target)
+            for pattern in patterns:
+                for match in pattern.finditer(clause):
+                    stated = _parse_decimal(match.group(1))
+                    if stated is not None and stated not in allowed_vals:
+                        raise AnswerValidationError(
+                            f"Catalog explanation states {attr}={stated} contradicting verified product specifications",
+                            repair_code="MISSING_EVIDENCE",
+                            missing_fields=["submit_result.specs"],
+                        )
+
+
 def matches_source_content(quote: str, content: str) -> bool:
     """Verify a web excerpt is verbatim in source content, allowing ordered ellipsis splits."""
     stripped = quote.strip()
@@ -1100,6 +1268,14 @@ def validate_answer(
     ):
         _verify_build_explanation_grounding(
             explanation_text, build, selected_results, saved
+        )
+    if (
+        explanation_text
+        and fallback_catalog_products
+        and not (rendered_specs and catalog_only)
+    ):
+        _verify_catalog_explanation_grounding(
+            explanation_text, fallback_catalog_products
         )
     sections: list[str] = []
     if explanation_text and not (rendered_specs and catalog_only):
