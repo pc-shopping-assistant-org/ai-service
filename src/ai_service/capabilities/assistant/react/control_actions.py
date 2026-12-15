@@ -107,7 +107,8 @@ CONTROL_DESCRIPTIONS = {
         "Capacity/hard constraints are HARD; preferences SOFT. Exact identity text resolves through catalog. "
         "Owned uses RESOURCE; paid pins use identity requirements. "
         "If subject/predicate already exists, SET/CLEAR must copy its target_id from context; do not add a second budget. "
-        "source_text is only your own suggestion (requires consent)."
+        "source_text is only your own suggestion (requires consent). "
+        "Always call propose_requirements alone in its own step; never combine it with search or research tools in the same batch."
     ),
     ControlName.ASK_CLARIFICATION: (
         "Ask for missing OS and version if needed for driver lookup. Never guess the OS."

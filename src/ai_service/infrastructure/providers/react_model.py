@@ -701,6 +701,29 @@ def _response_text(response: AIMessage) -> str:
     return response.content
 
 
+def _record_rejection(rejection_out: list[str] | None, reason: str) -> None:
+    if rejection_out is not None:
+        rejection_out.append(reason[:240])
+
+
+def _requires_single_tool_call(
+    allowed: tuple[ToolName, ...],
+    repair: RepairFeedback | None,
+) -> bool:
+    """Disable parallel_tool_calls when only a control action or single-step retry is valid."""
+    if not allowed:
+        return True
+    if repair is None:
+        return False
+    tool_actions = {ActionKind.CALL_TOOL, ActionKind.CALL_TOOLS}
+    if not tool_actions.intersection(repair.allowed_next_actions):
+        return True
+    return repair.code == "INVALID_ACTION" and any(
+        "cannot be combined with" in item or "Only one control action" in item
+        for item in repair.missing_fields
+    )
+
+
 def parse_flexible_response(
     response: AIMessage,
     allowed: tuple[ToolName, ...],
@@ -713,22 +736,77 @@ def parse_flexible_response(
     rejection_out: list[str] | None = None,
 ) -> FlexibleDecision | None:
     """Reject malformed native protocol; plain text never asserts task completion."""
-    if response.invalid_tool_calls or len(response.tool_calls) > MAX_NATIVE_TOOL_CALLS:
+    if response.invalid_tool_calls:
+        bad = [
+            str(item.get("name") or "tool")
+            for item in response.invalid_tool_calls
+            if isinstance(item, dict)
+        ]
+        reason = (
+            f"Malformed tool call arguments for {', '.join(bad) or 'tool'}. "
+            "Emit valid JSON arguments matching the tool schema."
+        )
+        _record_rejection(rejection_out, reason)
+        logger.warning("model.response_rejected calls=%s reason=%s", bad, reason)
+        return None
+    if len(response.tool_calls) > MAX_NATIVE_TOOL_CALLS:
+        reason = (
+            f"Too many tool calls in one step ({len(response.tool_calls)} > {MAX_NATIVE_TOOL_CALLS}). "
+            f"Call at most {MAX_NATIVE_TOOL_CALLS} business tools per step."
+        )
+        _record_rejection(rejection_out, reason)
+        logger.warning("model.response_rejected count=%s reason=%s", len(response.tool_calls), reason)
         return None
     records = transcript or []
     try:
         text = _response_text(response).strip()
         if text.startswith(("{", "[")):
+            reason = "Return native tool calls or plain text; do not wrap actions in raw JSON."
+            _record_rejection(rejection_out, reason)
+            logger.warning("model.response_rejected calls=[] reason=%s", reason)
             return None  # No legacy JSON-envelope fallback in the live protocol.
         calls = _response_calls(response, provider_name)
         if calls:
-            if len(calls) == 1 and calls[0].name in allowed_controls(
-                records, context, repair, message
-            ):
+            elig_controls = allowed_controls(records, context, repair, message)
+            if len(calls) == 1 and calls[0].name in elig_controls:
                 decision = normalize_control(calls[0], records, message, context)
             elif not any(call.name in CONTROL_SCHEMAS for call in calls):
                 decision = FlexibleDecision(action=CallToolsAction(calls=calls))
             else:
+                control_names = list(
+                    dict.fromkeys(
+                        call.name for call in calls if call.name in CONTROL_SCHEMAS
+                    )
+                )
+                business_names = list(
+                    dict.fromkeys(
+                        call.name for call in calls if call.name not in CONTROL_SCHEMAS
+                    )
+                )
+                if len(calls) > 1 and business_names:
+                    reason = (
+                        f"Control action ({', '.join(control_names)}) cannot be combined with "
+                        f"business tools ({', '.join(business_names)}) in the same step because "
+                        f"control actions mutate state/revision. Call {control_names[0]} alone "
+                        "in its own step first, or call only read/business tools together."
+                    )
+                elif len(calls) > 1:
+                    reason = (
+                        f"Only one control action may be called per step "
+                        f"(got: {', '.join(control_names)}). Call one control action alone."
+                    )
+                else:
+                    avail = ", ".join(c.value for c in elig_controls) or "none"
+                    reason = (
+                        f"Control action {calls[0].name} is not eligible in the current state "
+                        f"(eligible controls: {avail})."
+                    )
+                _record_rejection(rejection_out, reason)
+                logger.warning(
+                    "model.response_rejected calls=%s reason=%s",
+                    [call.name for call in calls],
+                    reason,
+                )
                 return None
         else:
             decision = FlexibleDecision(action=RespondAction(text=text))
@@ -865,7 +943,7 @@ class NativeFlexibleModel:
         if self._model is None:
             self._model = cast(ToolCallingModel, self.provider.create_model())
         options: dict[str, Any] = (
-            {"parallel_tool_calls": True}
+            {"parallel_tool_calls": not _requires_single_tool_call(allowed, repair)}
             if self.provider.name in {"openai", "qwen"}
             else {}
         )
