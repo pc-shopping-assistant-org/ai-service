@@ -1018,13 +1018,11 @@ def validate_answer(
         ):
             readable_passage_ref = next(
                 (
-                    (
-                        page.passages[0].evidence_ref
-                        if page.passages
-                        else f"{page.evidence_ref}#p1"
-                    )
+                    page.passages[0].evidence_ref
                     for page in result_web_pages(payload)
-                    if page.status == WebPageReadStatus.READABLE and page.evidence_ref
+                    if page.status == WebPageReadStatus.READABLE
+                    and page.evidence_ref
+                    and page.passages
                 ),
                 None,
             )

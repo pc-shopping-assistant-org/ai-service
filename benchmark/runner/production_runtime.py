@@ -44,7 +44,9 @@ from ai_service.capabilities.assistant.react.contracts import (
     ReactLimits,
     SavedBuildEvidence,
     ToolContext,
+    ToolRecord,
 )
+from ai_service.capabilities.assistant.react.public_views import public_tool_products
 from ai_service.capabilities.assistant.react.snapshot_publication import (
     FlexiblePublicationInput,
 )
@@ -90,6 +92,45 @@ from .structured_assertions import extract_published_facts
 from .adapters.openai_compatible import OpenAICompatibleAdapter
 from .mock_engine import MockToolEngine
 from .production_contract import canonical_tool_name
+
+def extract_published_product_cards(
+    ledger: list[dict[str, Any]],
+    accepted: AcceptedConversationSnapshot,
+    *,
+    answer_text: str,
+    run_id: UUID | None,
+) -> list[dict[str, Any]]:
+    """Derive published ProductCards via the exact production TurnResultV2 publication path.
+
+    Mirrors ``lifecycle_events.emit_terminal``: calls ``public_tool_products()``
+    with validated ``ToolRecord`` rows and the accepted flexible evidence refs
+    instead of inferring cards from raw tool observations.
+    """
+    flexible = accepted.flexible
+    if flexible is None:
+        return []
+    selected = flexible.response or flexible.answer
+    evidence_refs: list[str] | None = (
+        None
+        if flexible.response is not None and not flexible.response.evidence_refs
+        else list(selected.evidence_refs)
+        if selected is not None
+        else []
+    )
+    records = [ToolRecord.model_validate(row) for row in ledger]
+    cards = public_tool_products(
+        records,
+        evidence_refs,
+        answer_text=answer_text,
+        run_id=run_id,
+    )
+    published: list[dict[str, Any]] = []
+    for card in cards:
+        dumped = card.model_dump(mode="json")
+        dumped["product_id"] = str(card.id)
+        published.append(dumped)
+    return published
+
 
 _FIXED_RETRIEVED_AT = datetime(2025, 1, 1, tzinfo=UTC)
 _STANDARD_TOOL_CHOICES = {"auto", "none", "required", "validated"}
@@ -1808,17 +1849,12 @@ class ProductionAgentRuntime:
                 if isinstance(prod, dict)
                 and str(prod.get("evidence_ref") or "") in set(accepted_refs)
             ]
-            published_cards = [
-                {
-                    "product_id": str(prod.get("product_id") or ""),
-                    "evidence_ref": str(prod.get("evidence_ref") or ""),
-                    "name": prod.get("name"),
-                    "list_price": prod.get("price"),
-                    "in_stock": prod.get("in_stock"),
-                }
-                for prod in accepted_products
-                if prod.get("product_id")
-            ]
+            published_cards = extract_published_product_cards(
+                ledger,
+                accepted,
+                answer_text=text,
+                run_id=run_id,
+            )
             published_facts, incomplete_spec_products = extract_published_facts(
                 text, accepted_products, published_cards=published_cards
             )

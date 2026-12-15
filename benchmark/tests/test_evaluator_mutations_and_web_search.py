@@ -1269,33 +1269,88 @@ def test_s4_513_game_spec_grounding_mutations() -> None:
     }
     tc = [ModelToolCall(call_id="w1", name="research_workload", arguments={"workload": "Monster Hunter Wilds"})]
 
-    # Positive: mentions Monster Hunter Wilds + 1080p + Frame Generation (matching Steam evidence)
+    # Positive: mentions Monster Hunter Wilds + 1080p + Frame Generation + CPU + GPU + RAM + 60fps + Medium
     resp_ok = AdapterResponse(
         raw_text="Monster Hunter Wilds Recommended 1080p 60fps (Medium, bật Frame Generation) cần i5-11600K, RTX 2070 Super và 16GB RAM.",
         tool_calls=tc,
     )
     assert evaluator.evaluate_turn(turn, resp_ok, steam_obs, []).outcome == "PASS"
 
+    # Positive (Vietnamese preset alias "Trung bình" for "Medium") -> PASS
+    resp_vi_preset = AdapterResponse(
+        raw_text="Monster Hunter Wilds khuyến nghị 1080p 60fps mức Trung bình (bật Frame Generation) với i5-11600K, RTX 2070 Super và 16GB RAM.",
+        tool_calls=tc,
+    )
+    assert evaluator.evaluate_turn(turn, resp_vi_preset, steam_obs, []).outcome == "PASS"
+
     # Negative 1: omits Frame Generation caveat completely -> FAIL
     resp_no_caveat = AdapterResponse(
-        raw_text="Monster Hunter Wilds Recommended 1080p 60fps cần i5-11600K, RTX 2070 Super và 16GB RAM.",
+        raw_text="Monster Hunter Wilds Recommended 1080p 60fps Medium cần i5-11600K, RTX 2070 Super và 16GB RAM.",
         tool_calls=tc,
     )
     assert evaluator.evaluate_turn(turn, resp_no_caveat, steam_obs, []).outcome == "FAIL"
 
     # Negative 2: cites wrong caveat (DLSS) not present in Steam Frame Generation evidence -> FAIL
     resp_wrong_caveat = AdapterResponse(
-        raw_text="Monster Hunter Wilds Recommended 1080p 60fps với DLSS cần i5-11600K, RTX 2070 Super và 16GB RAM.",
+        raw_text="Monster Hunter Wilds Recommended 1080p 60fps Medium với DLSS cần i5-11600K, RTX 2070 Super và 16GB RAM.",
         tool_calls=tc,
     )
     assert evaluator.evaluate_turn(turn, resp_wrong_caveat, steam_obs, []).outcome == "FAIL"
 
     # Negative 3: missing resolution -> FAIL
     resp_no_res = AdapterResponse(
-        raw_text="Monster Hunter Wilds Recommended (Frame Generation) cần i5-11600K, RTX 2070 Super và 16GB RAM.",
+        raw_text="Monster Hunter Wilds Recommended 60fps Medium (Frame Generation) cần i5-11600K, RTX 2070 Super và 16GB RAM.",
         tool_calls=tc,
     )
     assert evaluator.evaluate_turn(turn, resp_no_res, steam_obs, []).outcome == "FAIL"
+
+    def _m4_details(ev: Any) -> str:
+        return next(a.details for a in ev.assertion_results if a.assertion_id == "SC-513_T1_M4")
+
+    # Negative 4 (P1 #6): omits CPU model -> FAIL
+    resp_no_cpu = AdapterResponse(
+        raw_text="Monster Hunter Wilds Recommended 1080p 60fps Medium (Frame Generation) cần RTX 2070 Super và 16GB RAM.",
+        tool_calls=tc,
+    )
+    res_no_cpu = evaluator.evaluate_turn(turn, resp_no_cpu, steam_obs, [])
+    assert res_no_cpu.outcome == "FAIL"
+    assert "cpu" in _m4_details(res_no_cpu)
+
+    # Negative 5 (P1 #6): omits GPU model -> FAIL
+    resp_no_gpu = AdapterResponse(
+        raw_text="Monster Hunter Wilds Recommended 1080p 60fps Medium (Frame Generation) cần i5-11600K và 16GB RAM.",
+        tool_calls=tc,
+    )
+    res_no_gpu = evaluator.evaluate_turn(turn, resp_no_gpu, steam_obs, [])
+    assert res_no_gpu.outcome == "FAIL"
+    assert "gpu" in _m4_details(res_no_gpu)
+
+    # Negative 6 (P1 #6): omits RAM -> FAIL
+    resp_no_ram = AdapterResponse(
+        raw_text="Monster Hunter Wilds Recommended 1080p 60fps Medium (Frame Generation) cần i5-11600K và RTX 2070 Super.",
+        tool_calls=tc,
+    )
+    res_no_ram = evaluator.evaluate_turn(turn, resp_no_ram, steam_obs, [])
+    assert res_no_ram.outcome == "FAIL"
+    assert "ram" in _m4_details(res_no_ram)
+
+    # Negative 7 (P1 #6): omits FPS target (60fps) -> FAIL
+    resp_no_fps = AdapterResponse(
+        raw_text="Monster Hunter Wilds Recommended 1080p Medium (Frame Generation) cần i5-11600K, RTX 2070 Super và 16GB RAM.",
+        tool_calls=tc,
+    )
+    res_no_fps = evaluator.evaluate_turn(turn, resp_no_fps, steam_obs, [])
+    assert res_no_fps.outcome == "FAIL"
+    assert "fps" in _m4_details(res_no_fps)
+
+    # Negative 8 (P1 #6): omits graphics preset (Medium) -> FAIL
+    resp_no_preset = AdapterResponse(
+        raw_text="Monster Hunter Wilds Recommended 1080p 60fps (Frame Generation) cần i5-11600K, RTX 2070 Super và 16GB RAM.",
+        tool_calls=tc,
+    )
+    res_no_preset = evaluator.evaluate_turn(turn, resp_no_preset, steam_obs, [])
+    assert res_no_preset.outcome == "FAIL"
+    assert "preset" in _m4_details(res_no_preset)
 
 
 def test_s5_516_strict_numeric_string_budget_mutations() -> None:
@@ -1416,3 +1471,110 @@ def test_s2_501_canonical_product_card_price_contract_and_mutations() -> None:
         [prod], facts_spec, [], [prod["evidence_ref"]], spec_params
     )
     assert passed is None and status == "REVIEW_REQUIRED"
+
+
+def test_p1_5_published_cards_from_production_public_tool_products() -> None:
+    """P1 #5: published_cards must be produced by actual production public_tool_products()
+    publication output, NOT hand-inferred from raw accepted tool observations."""
+    from datetime import UTC, datetime
+    from uuid import uuid4
+
+    from ai_service.application.ports.stateful_conversation import (
+        AcceptedConversationSnapshot,
+    )
+    from ai_service.capabilities.assistant.conversation_core import ConsultationStateV1
+    from ai_service.capabilities.assistant.react.contracts import (
+        CatalogResult,
+        ConversationResponse,
+        ProductEvidence,
+        ToolCall,
+        ToolName,
+        ToolRecord,
+        ToolResult,
+    )
+    from ai_service.capabilities.assistant.react.published_state import (
+        FlexiblePublishedState,
+    )
+    from ai_service.capabilities.assistant.requirements.contracts import (
+        CanonicalRequirementState,
+    )
+    from benchmark.runner.production_runtime import extract_published_product_cards
+
+    now = datetime(2025, 1, 1, tzinfo=UTC)
+    run_id = uuid4()
+    pid_selected = uuid4()
+    pid_unselected = uuid4()
+    ref_selected = f"catalog:product:{pid_selected}"
+    ref_unselected = f"catalog:product:{pid_unselected}"
+
+    rec = ToolRecord(
+        call=ToolCall(call_id="c1", name=ToolName.SEARCH_CATALOG, arguments={"query": "RX 7600"}),
+        result=ToolResult(
+            tool_call_id="c1",
+            tool=ToolName.SEARCH_CATALOG,
+            status="COMPLETED",
+            input_hash="0" * 64,
+            constraints_revision=0,
+            result=CatalogResult(
+                products=[
+                    ProductEvidence(
+                        product_id=pid_selected,
+                        name="ASRock Radeon RX 7600 Challenger 8GB",
+                        price_vnd=7_990_000,
+                        in_stock=True,
+                        evidence_ref=ref_selected,
+                        retrieved_at=now,
+                        specifications={"vram_gb": 8},
+                    ),
+                    ProductEvidence(
+                        product_id=pid_unselected,
+                        name="MSI GeForce RTX 4060 Ventus 2X 8GB",
+                        price_vnd=8_490_000,
+                        in_stock=True,
+                        evidence_ref=ref_unselected,
+                        retrieved_at=now,
+                        specifications={"vram_gb": 8},
+                    ),
+                ]
+            ),
+            evidence_refs=[ref_selected, ref_unselected],
+        ),
+        origin_run_id=run_id,
+    )
+    ledger = [rec.model_dump(mode="json")]
+
+    # Case 1: Only pid_selected is in accepted flexible answer -> ONLY pid_selected is published!
+    snap_ok = AcceptedConversationSnapshot(
+        consultation=ConsultationStateV1(),
+        requirement_state=CanonicalRequirementState(),
+        flexible=FlexiblePublishedState(
+            conversation_id=uuid4(),
+            status="COMPLETED",
+            task_message="Giá RX 7600?",
+            task_message_id=uuid4(),
+            response=ConversationResponse(
+                text="ASRock Radeon RX 7600 Challenger 8GB giá 7.990.000 VND.",
+                evidence_refs=[ref_selected],
+            ),
+        ),
+    )
+    cards = extract_published_product_cards(
+        ledger,
+        snap_ok,
+        answer_text="ASRock Radeon RX 7600 Challenger 8GB giá 7.990.000 VND.",
+        run_id=run_id,
+    )
+    assert [c["product_id"] for c in cards] == [str(pid_selected)]
+    assert cards[0]["list_price"] == 7_990_000
+
+    # Case 2: When flexible publication is absent (e.g. failed turn), published_cards MUST be empty!
+    snap_none = AcceptedConversationSnapshot(consultation=ConsultationStateV1(), flexible=None)
+    assert (
+        extract_published_product_cards(
+            ledger,
+            snap_none,
+            answer_text="ASRock Radeon RX 7600 Challenger 8GB",
+            run_id=run_id,
+        )
+        == []
+    )

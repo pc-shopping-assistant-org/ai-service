@@ -7,6 +7,10 @@ import httpx
 import pytest
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
+from ai_service.application.ports.web_search import (
+    WebSearchItem,
+    WebSearchResult,
+)
 from ai_service.capabilities.assistant.react.actions import FlexibleDecision
 from ai_service.capabilities.assistant.react.contracts import (
     CompletionRequirement,
@@ -33,6 +37,22 @@ class NoCatalog:
         raise AssertionError("Web research must not use catalog fixture")
 
 
+class Search:
+    async def search(self, query):
+        return WebSearchResult(
+            query=query.query,
+            category=query.category,
+            items=[
+                WebSearchItem(
+                    title="ASUS TUF Gaming GeForce RTX 5070 Ti Tech Specs",
+                    url=URL,
+                    snippet="Official ASUS RTX 5070 Ti dimensions and specifications",
+                )
+            ],
+            total_results=1,
+        )
+
+
 class Budget:
     async def invoke(self, kind, key, input_hash, dispatch):
         return await dispatch()
@@ -49,14 +69,18 @@ class Model:
                     "kind": "CALL_TOOL",
                     "call": {
                         "call_id": "page",
-                        "name": "read_web_page",
-                        "arguments": {"url": URL},
+                        "name": "research_hardware",
+                        "arguments": {
+                            "subjects": ["ASUS TUF RTX 5070 Ti"],
+                            "focus": "OFFICIAL_SPECS",
+                            "max_sources": 1,
+                        },
                     },
                 }
             )
         if self.fail_after_read:
             raise RuntimeError("explanation failed after committed tool")
-        fact = transcript[0].result.result.facts[0]
+        fact = transcript[0].result.result.sections[0].pages[0].facts[0]
         assert fact.fact.value == (329.0, 140.0, 62.5)
         return FlexibleDecision(
             action={
@@ -105,6 +129,7 @@ async def test_curated_facts_survive_postgres_reopen_without_refetch(
     dispatcher = ToolDispatcher(
         NoCatalog(),
         PCBuildApplicationService(),
+        search_client=Search(),
         reader=TrafilaturaReader(validate_public_urls=False),
     )
     required = [CompletionRequirement(kind="ANSWER")]
@@ -129,7 +154,9 @@ async def test_curated_facts_survive_postgres_reopen_without_refetch(
             pending = await graph.aget_state(config)
             assert pending.next == ("agent",)
             assert (
-                pending.values["ledger"][0]["result"]["result"]["extraction_status"]
+                pending.values["ledger"][0]["result"]["result"]["sections"][0]["pages"][
+                    0
+                ]["extraction_status"]
                 == "STRUCTURED"
             )
         async with AsyncPostgresSaver.from_conn_string(postgres_dsn) as saver:

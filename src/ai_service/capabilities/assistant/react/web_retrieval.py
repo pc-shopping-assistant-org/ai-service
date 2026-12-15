@@ -21,10 +21,12 @@ from dataclasses import dataclass
 
 from ai_service.application.ports.web_search import WebSearchItem
 
+from .contracts import MAX_WEB_PASSAGE_CHARS
+
 MAX_EXTRACTED_DOCUMENT_CHARS = 250_000
-MAX_PASSAGE_TEXT_CHARS = 3_600
+MAX_PASSAGE_TEXT_CHARS = MAX_WEB_PASSAGE_CHARS
 DEFAULT_PASSAGE_TARGET_CHARS = 750
-DEFAULT_PASSAGE_MAX_CHARS = 1_800
+DEFAULT_PASSAGE_MAX_CHARS = 1_600
 DEFAULT_TOP_PASSAGES = 4
 MAX_LEDGER_PASSAGES_PER_PAGE = 6
 MAX_LEDGER_PASSAGE_TOTAL_CHARS = 9_000
@@ -203,6 +205,24 @@ def _subject_matches_header(subject: str, header_text: str, full_tokens: set[str
     return len(stoks & full_tokens) / len(stoks) >= 0.65
 
 
+def matched_subjects(
+    subjects: list[str],
+    title: str | None,
+    url: str,
+    content: str | None,
+) -> set[str]:
+    """Return the exact subset of requested `subjects` genuinely covered by this page."""
+    if not subjects:
+        return set()
+    header_text = f"{title or ''} {url}"
+    full_tokens = set(_tokens(f"{header_text} {content or ''}"))
+    return {
+        subj
+        for subj in subjects
+        if _subject_matches_header(subj, header_text, full_tokens)
+    }
+
+
 def page_matches_subjects(
     subjects: list[str],
     title: str | None,
@@ -214,10 +234,7 @@ def page_matches_subjects(
     valid multi-SKU comparison articles)."""
     if not subjects:
         return True
-    header_text = f"{title or ''} {url}"
-    # Check title + URL + content (already selected passages or extracted lead/body).
-    full_tokens = set(_tokens(f"{header_text} {content or ''}"))
-    return any(_subject_matches_header(subj, header_text, full_tokens) for subj in subjects)
+    return bool(matched_subjects(subjects, title, url, content))
 
 
 def is_near_duplicate_text(text_a: str, text_b: str, *, threshold: float = 0.72) -> bool:
@@ -448,8 +465,9 @@ def segment_web_passages(
         assert cur_end is not None
         combined_len = b_end - cur_start
         cur_text = bounded[cur_start:cur_end]
-        # Keep heading + short condition block + table grouped in the SAME verbatim span!
-        if is_table and combined_len <= int(max_chars * 1.5):
+        # Keep heading + short condition block + table grouped in the SAME verbatim span,
+        # capped at MAX_PASSAGE_TEXT_CHARS so every passage fits inside WebExcerpt.quote!
+        if is_table and combined_len <= min(int(max_chars * 1.25), MAX_PASSAGE_TEXT_CHARS):
             cur_end = b_end
             continue
         if (

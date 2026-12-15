@@ -65,8 +65,8 @@ from .contracts import (
 from .web_retrieval import (
     MAX_LEDGER_PASSAGE_TOTAL_CHARS,
     MAX_LEDGER_PASSAGES_PER_PAGE,
+    matched_subjects,
     page_has_query_relevance,
-    page_matches_subjects,
     rank_search_candidates,
     segment_web_passages,
     select_relevant_passages,
@@ -170,11 +170,11 @@ def build_research_page_evidence(
     *,
     query: str,
     subjects: list[str],
-) -> tuple[ReadWebPageResult, bool, bool]:
+) -> tuple[ReadWebPageResult, set[str], bool]:
     """Run full-document segmentation & BM25 ranking BEFORE truncating to Ledger size,
     storing ONLY immutable selected canonical passages to keep checkpoint footprint small.
 
-    Returns `(ReadWebPageResult, subject_aligned, query_relevant)`.
+    Returns `(ReadWebPageResult, covered_subjects, query_relevant)`.
     """
     full_content = page.content
     total_chars = len(full_content) if full_content is not None else None
@@ -183,7 +183,7 @@ def build_research_page_evidence(
     passage_records: list[WebPassageRecord] = []
     total_passages: int | None = None
     segmentation_version: str | None = None
-    subject_aligned = False
+    covered: set[str] = set()
     query_relevant = False
 
     if page.status == WebPageReadStatus.READABLE and full_content:
@@ -219,7 +219,7 @@ def build_research_page_evidence(
                         relevance_score=round(p.score, 4),
                     )
                 )
-        subject_aligned = page_matches_subjects(
+        covered = matched_subjects(
             subjects, page.title, page.final_url, canonical_content or full_content
         )
         query_relevant = page_has_query_relevance(
@@ -247,7 +247,7 @@ def build_research_page_evidence(
             for fact in page.facts
         ],
     )
-    return result, subject_aligned, query_relevant
+    return result, covered, query_relevant
 
 
 async def read_page_evidence(
@@ -258,6 +258,9 @@ async def read_page_evidence(
     next_offset = None
     total_chars = len(content) if content is not None else None
     evidence_ref = None
+    passage_records: list[WebPassageRecord] = []
+    segmentation_version: str | None = None
+    total_passages: int | None = None
     if page.status == WebPageReadStatus.READABLE and content:
         if args.offset >= len(content):
             raise PageOffsetError("WEB_PAGE_OFFSET_OUT_OF_RANGE")
@@ -272,6 +275,23 @@ async def read_page_evidence(
                     "content": content,
                 }
             )
+        segmented = segment_web_passages(content)
+        total_passages = len(segmented)
+        segmentation_version = WEB_PASSAGE_SEGMENTATION_VERSION
+        for p in segmented[:12]:
+            pid = f"p{p.index}"
+            passage_records.append(
+                WebPassageRecord(
+                    passage_id=pid,
+                    evidence_ref=f"{evidence_ref}#{pid}" if evidence_ref else pid,
+                    source_url=page.final_url,
+                    document_hash=page.document_hash,
+                    segmentation_version=segmentation_version,
+                    heading=p.heading[:300],
+                    text=p.text,
+                    relevance_score=0.0,
+                )
+            )
     return ReadWebPageResult(
         url=args.url,
         final_url=page.final_url,
@@ -285,6 +305,9 @@ async def read_page_evidence(
         total_chars=total_chars,
         extraction_status=page.extraction_status,
         document_hash=page.document_hash,
+        segmentation_version=segmentation_version,
+        total_passages=total_passages,
+        passages=passage_records,
         facts=[
             WebFactEvidence(evidence_ref="fact:" + canonical_hash(fact), fact=fact)
             for fact in page.facts
@@ -519,6 +542,14 @@ def source_plan(
     return status, stages
 
 
+def _subjects_covered(
+    required: set[str], covered: set[str], extra: set[str] | None = None
+) -> bool:
+    if not required:
+        return True
+    return required.issubset(covered | (extra or set()))
+
+
 async def research_sources(
     name: ToolName,
     args: ResearchArgs,
@@ -573,16 +604,17 @@ async def research_sources(
         results = []
         seen_urls: set[str] = set()
         sufficient_pages: list[ReadWebPageResult] = []
+        subject_aligned_urls: set[str] = set()
+        covered_subjects: set[str] = set()
         fallback_readable_pages: list[ReadWebPageResult] = []
         unreadable_seen: list[ReadWebPageResult] = []
         all_stage_pages: list[ReadWebPageResult] = []
         steps = []
+        required_subjects = set(request.subjects)
+
         for tier, query in stages:
             # Never skip GENERAL_WEB fallback merely because an earlier tier had a READABLE
-            # page (which may be a wrong SKU like RM750e for RM850e or a shallow blurb).
-            # Only skip GENERAL_WEB when earlier tiers already produced sufficient
-            # subject-aligned evidence (1 authoritative page for OFFICIAL_SPECS/REQUIREMENTS,
-            # or `max_sources` relevant pages for review/benchmark tiers).
+            # page (wrong SKU, shallow blurb, or missing one product in multi-product research).
             single_authority_focus = (
                 name == ToolName.RESEARCH_DRIVER
                 or request.focus
@@ -591,9 +623,13 @@ async def research_sources(
                     ResearchMode.REQUIREMENTS.value,
                 }
             )
-            if tier == SourceTier.GENERAL_WEB and (
-                len(sufficient_pages) >= request.max_sources
-                or (single_authority_focus and len(sufficient_pages) >= 1)
+            if (
+                tier == SourceTier.GENERAL_WEB
+                and _subjects_covered(required_subjects, covered_subjects)
+                and (
+                    len(sufficient_pages) >= request.max_sources
+                    or (single_authority_focus and len(sufficient_pages) >= 1)
+                )
             ):
                 continue
             found = await search.search(query)
@@ -618,6 +654,7 @@ async def research_sources(
             stage_results = []
             stage_pages: list[ReadWebPageResult] = []
             stage_sufficient: list[ReadWebPageResult] = []
+            stage_covered: set[str] = set()
             stage_fallback: list[ReadWebPageResult] = []
             stage_unreadable: list[ReadWebPageResult] = []
             for item in candidates:
@@ -634,18 +671,24 @@ async def research_sources(
                     break
             if found.note != ToolError.WEB_SEARCH_UNAVAILABLE and stage_results:
                 cursor = 0
-                while (
-                    cursor < len(stage_results)
-                    and len(sufficient_pages) + len(stage_sufficient) < request.max_sources
+                # P0 #2 & P1 #4: max_sources is a PER-TIER quota (OFFICIAL never consumes
+                # INDEPENDENT_REVIEW's quota), and multi-product research keeps reading
+                # within execution budget until all requested subjects are covered.
+                while cursor < len(stage_results) and (
+                    len(stage_sufficient) < request.max_sources
+                    or (
+                        len(required_subjects) > 1
+                        and not _subjects_covered(
+                            required_subjects, covered_subjects, stage_covered
+                        )
+                    )
                 ):
                     remaining_budget = MAX_PAGES_PER_RESEARCH_CALL - pages_fetched_count
                     if remaining_budget <= 0:
                         break
-                    needed = request.max_sources - (
-                        len(sufficient_pages) + len(stage_sufficient)
-                    )
+                    needed = max(request.max_sources - len(stage_sufficient), 1)
                     batch_size = min(
-                        max(needed, 1),
+                        needed,
                         MAX_CONCURRENT_WEB_READS,
                         remaining_budget,
                         len(stage_results) - cursor,
@@ -677,28 +720,34 @@ async def research_sources(
                         ):
                             # A redirect outside the tier is not that tier's evidence.
                             continue
-                        page, subject_aligned, query_relevant = build_research_page_evidence(
+                        page, page_covered, query_relevant = build_research_page_evidence(
                             source_item.url,
                             raw_page,
                             query=query.query,
                             subjects=request.subjects,
                         )
+                        subject_aligned = (not required_subjects) or bool(page_covered)
+                        if subject_aligned:
+                            subject_aligned_urls.add(page.url)
                         if page.status == WebPageReadStatus.READABLE:
-                            # Domain-scoped manufacturer/store pages are authoritative for
-                            # OFFICIAL_SPECS / REQUIREMENTS (pre-existing stop semantics).
+                            # Never bypass subject validation solely because a domain is authoritative.
                             authoritative_spec_hit = (
-                                tier in {SourceTier.OFFICIAL, SourceTier.STORE_LISTING}
+                                subject_aligned
+                                and tier in {SourceTier.OFFICIAL, SourceTier.STORE_LISTING}
                                 and single_authority_focus
                             )
                             if (subject_aligned and query_relevant) or authoritative_spec_hit:
                                 stage_sufficient.append(page)
+                                stage_covered.update(page_covered)
                             else:
                                 stage_fallback.append(page)
                         else:
                             stage_unreadable.append(page)
                     if budget_hit:
                         break
-                readable_stage = (stage_sufficient + stage_fallback)[: request.max_sources]
+                # Keep all sufficient pages needed for subject coverage (at least max_sources)
+                keep_cap = max(request.max_sources, len(stage_sufficient))
+                readable_stage = (stage_sufficient + stage_fallback)[:keep_cap]
                 stage_pages = (
                     readable_stage
                     if readable_stage
@@ -733,6 +782,7 @@ async def research_sources(
             )
             results.extend(stage_results)
             sufficient_pages.extend(stage_sufficient)
+            covered_subjects.update(stage_covered)
             fallback_readable_pages.extend(stage_fallback)
             unreadable_seen.extend(stage_unreadable)
             all_stage_pages.extend(
@@ -741,19 +791,20 @@ async def research_sources(
             if (
                 tier == SourceTier.OFFICIAL
                 and stage_sufficient
-                and request.focus
-                in {
-                    HardwareResearchFocus.OFFICIAL_SPECS.value,
-                    ResearchMode.REQUIREMENTS.value,
-                }
+                and _subjects_covered(required_subjects, covered_subjects)
+                and single_authority_focus
             ):
                 break
         # Keep every tier's selected pages (e.g. OFFICIAL + INDEPENDENT_REVIEW); within each
         # tier, subject-aligned & query-relevant pages were already ranked first.
         sufficient_urls = {page.url for page in sufficient_pages}
         ranked_pages = sorted(
-            all_stage_pages, key=lambda page: page.url not in sufficient_urls
-        )  # stable: subject-aligned & query-relevant pages first
+            all_stage_pages,
+            key=lambda page: (
+                page.url not in sufficient_urls,
+                page.url not in subject_aligned_urls,
+            ),
+        )  # stable: sufficient first, then subject-aligned ahead of wrong-SKU pages
         selected_pages = ranked_pages or unreadable_seen[: request.max_sources]
         status = source_status(
             results,

@@ -12,10 +12,12 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import httpx
 import pytest
+from pydantic import ValidationError
 from test_native_tool_batches import Catalog, context
 
 from ai_service.application.call_attempts import AttemptRejected
@@ -31,6 +33,7 @@ from ai_service.application.ports.web_search import (
     WebSearchResult,
 )
 from ai_service.capabilities.assistant.react.contracts import (
+    AnswerCandidate,
     ResearchResult,
     ResearchSection,
     SearchWebItem,
@@ -69,6 +72,7 @@ from ai_service.capabilities.web_search.research_contracts import (
 from ai_service.capabilities.web_search.source_policy import (
     OfficialSourceStatus,
     ResearchSourcePolicy,
+    SourceTier,
 )
 from ai_service.infrastructure.providers.tool_projection import observation_json
 from ai_service.infrastructure.search.duckduckgo_adapter import DuckDuckGoSearchAdapter
@@ -720,7 +724,6 @@ def test_immutable_passages_never_rechunked_and_version_mismatch_rejected(
 ) -> None:
     """Fix 2: Submission resolution uses stored immutable WebPassageRecord entries directly
     without re-chunking, and rejects incompatible segmentation versions explicitly."""
-    from ai_service.capabilities.assistant.react import submissions as sub_mod
     from ai_service.capabilities.assistant.react.contracts import (
         WEB_PASSAGE_SEGMENTATION_VERSION,
         ReadWebPageResult,
@@ -789,10 +792,12 @@ def test_immutable_passages_never_rechunked_and_version_mismatch_rejected(
     )
 
     # Prove chunker is NEVER invoked for stored immutable passages!
-    def _boom(_content: str | None) -> list[str]:
+    from ai_service.capabilities.assistant.react import web_retrieval as retrieval_mod
+
+    def _boom(*_args: Any, **_kwargs: Any) -> list[Any]:
         raise AssertionError("Chunker must NOT be called when immutable passages are stored!")
 
-    monkeypatch.setattr(sub_mod, "web_page_passages", _boom)
+    monkeypatch.setattr(retrieval_mod, "segment_web_passages", _boom)
 
     submission = SubmitResults(
         results=[
@@ -1257,3 +1262,461 @@ async def test_duckduckgo_bounded_retry_recovers_from_transient_throttle() -> No
         )
     assert fail_attempts == 3
     assert res2.note == "WEB_SEARCH_UNAVAILABLE"
+
+
+# ---------------------------------------------------------------------------
+# Post-e3eef08 P0/P1 regression tests (P0 #1, P0 #2, P0 #3, P1 #4)
+# ---------------------------------------------------------------------------
+
+
+def test_p0_1_long_passage_matches_web_excerpt_limit_without_validation_error() -> None:
+    """P0 #1: WebPassageRecord.text and WebExcerpt.quote share MAX_WEB_PASSAGE_CHARS (2000),
+    so selecting any stored #pN passage ref never raises ValidationError on quote length."""
+    from ai_service.capabilities.assistant.react.contracts import (
+        MAX_WEB_PASSAGE_CHARS,
+        WEB_PASSAGE_SEGMENTATION_VERSION,
+        WebPassageRecord,
+    )
+    from ai_service.capabilities.assistant.react.web_research import (
+        build_research_page_evidence,
+    )
+
+    # Create a large Markdown table (>2,500 chars) that previously produced a >2,000-char passage.
+    rows = [
+        f"| Game {i:02d} 1440p Ultra Benchmark Test | RTX 5070: {80 + i} FPS | RTX 4070 Super: {72 + i} FPS | Delta +{i}% |"
+        for i in range(40)
+    ]
+    long_doc = "# RTX 5070 1440p Gaming Benchmarks\n\n" + "\n".join(rows)
+    assert len(long_doc) > 3_500
+
+    raw = WebPageReadResult(
+        url="https://www.techpowerup.com/review/rtx-5070-long-table",
+        final_url="https://www.techpowerup.com/review/rtx-5070-long-table",
+        title="RTX 5070 1440p Gaming Benchmarks",
+        status=WebPageReadStatus.READABLE,
+        content_hash="f" * 64,
+        content=long_doc,
+        evidence_ref="web:longtable1",
+        document_hash="f" * 64,
+    )
+    page, covered, relevant = build_research_page_evidence(
+        raw.url,
+        raw,
+        query="RTX 5070 1440p gaming benchmarks FPS",
+        subjects=["RTX 5070"],
+    )
+    assert covered == {"RTX 5070"}
+    assert relevant is True
+    assert page.passages
+    assert all(len(p.text) <= MAX_WEB_PASSAGE_CHARS for p in page.passages)
+    assert page.segmentation_version == WEB_PASSAGE_SEGMENTATION_VERSION
+
+    # Also verify WebPassageRecord itself enforces the unified 2,000-char limit.
+    with pytest.raises(ValidationError):
+        WebPassageRecord(
+            passage_id="p1",
+            evidence_ref="web:longtable1#p1",
+            source_url=raw.url,
+            document_hash="f" * 64,
+            segmentation_version=WEB_PASSAGE_SEGMENTATION_VERSION,
+            text="x" * (MAX_WEB_PASSAGE_CHARS + 1),
+        )
+
+    # Selecting every stored passage via derive_final_action must succeed cleanly.
+    record = ToolRecord(
+        call=ToolCall(call_id="r1", name=ToolName.RESEARCH_HARDWARE, arguments={"subjects": ["RTX 5070"]}),
+        result=ToolResult(
+            tool_call_id="r1",
+            tool=ToolName.RESEARCH_HARDWARE,
+            status="COMPLETED",
+            input_hash="0" * 64,
+            constraints_revision=0,
+            result=ResearchResult(
+                tool=ToolName.RESEARCH_HARDWARE,
+                source_policy_version="test-v1",
+                source_policy_hash="0" * 64,
+                sections=[
+                    ResearchSection(
+                        subjects=["RTX 5070"],
+                        focus="PERFORMANCE",
+                        query="RTX 5070 1440p gaming benchmarks",
+                        status=ResearchSourceStatus.READABLE,
+                        official_source_status=OfficialSourceStatus.UNKNOWN,
+                        results=[
+                            SearchWebItem(
+                                title="RTX 5070 1440p Gaming Benchmarks",
+                                url=raw.url,
+                                snippet="1440p benchmarks",
+                            )
+                        ],
+                        pages=[page],
+                    )
+                ],
+            ),
+            evidence_refs=[page.evidence_ref],
+        ),
+        origin_run_id=uuid4(),
+    )
+    submission = SubmitResults(
+        results=[
+            ResultSelection(
+                task_index=0,
+                text="RTX 5070 đạt hiệu năng 1440p tốt hơn RTX 4070 Super.",
+                evidence_refs=[p.evidence_ref for p in page.passages[:3]],
+                supporting_tool_call_ids=["r1"],
+            )
+        ]
+    )
+    action = derive_final_action(submission, [record])
+    assert action.answer.web_excerpts
+    assert all(len(e.quote) <= MAX_WEB_PASSAGE_CHARS for e in action.answer.web_excerpts)
+
+
+@pytest.mark.asyncio
+async def test_p0_2_official_tier_does_not_exhaust_independent_review_quota() -> None:
+    """P0 #2: max_sources is enforced per-tier, so 1 sufficient OFFICIAL page must NEVER
+    prevent INDEPENDENT_REVIEW from fetching its own max_sources=1 review page."""
+
+    class _DualTierSearch(WebSearchClient):
+        async def search(self, query: WebSearchQuery) -> WebSearchResult:
+            domains = query.target_domains or []
+            if "corsair.com" in domains:
+                return WebSearchResult(
+                    query=query.query,
+                    category=query.category,
+                    items=[
+                        WebSearchItem(
+                            title="Corsair RM850x Official Specifications",
+                            url="https://www.corsair.com/rm850x-specs",
+                            snippet="Corsair RM850x official ATX 3.1 PSU specifications and wattage.",
+                        )
+                    ],
+                )
+            if any("hwbusters.com" in d or "techpowerup.com" in d for d in domains):
+                return WebSearchResult(
+                    query=query.query,
+                    category=query.category,
+                    items=[
+                        WebSearchItem(
+                            title="Corsair RM850x PSU Quality Review - HWBusters",
+                            url="https://hwbusters.com/psus/corsair-rm850x-review/",
+                            snippet="Corsair RM850x ripple, transient response, noise, efficiency review.",
+                        )
+                    ],
+                )
+            return WebSearchResult(query=query.query, category=query.category, items=[])
+
+    class _DualTierReader(WebPageReader):
+        def __init__(self) -> None:
+            self.urls: list[str] = []
+
+        async def read(self, url: str) -> WebPageReadResult:
+            self.urls.append(url)
+            if "corsair.com" in url:
+                body = "Corsair RM850x official specifications: 850W ATX 3.1, 80 Plus Gold, zero RPM fan mode."
+                title = "Corsair RM850x Official Specifications"
+            else:
+                body = (
+                    "Corsair RM850x independent PSU quality review: ripple stays under 20mV on 12V rail, "
+                    "transient response passes ATX 3.1, Cybenetics A- noise rating, OCP/OTP protection verified."
+                )
+                title = "Corsair RM850x PSU Quality Review"
+            h = "a" * 64 if "corsair.com" in url else "b" * 64
+            return WebPageReadResult(
+                url=url,
+                final_url=url,
+                title=title,
+                status=WebPageReadStatus.READABLE,
+                content_hash=h,
+                content=body,
+                evidence_ref=f"web:{h[:16]}",
+                document_hash=h,
+            )
+
+    reader = _DualTierReader()
+    res = await research_sources(
+        ToolName.RESEARCH_HARDWARE,
+        ResearchHardwareArgs(
+            subjects=["Corsair RM850x"],
+            focus=HardwareResearchFocus.PSU_QUALITY,
+            max_sources=1,
+        ),
+        _DualTierSearch(),
+        reader,
+        policy=ResearchSourcePolicy(allow_general_fallback=False),
+    )
+    section = res.sections[0]
+    assert "https://www.corsair.com/rm850x-specs" in reader.urls
+    assert "https://hwbusters.com/psus/corsair-rm850x-review/" in reader.urls
+    step_map = {step.tier: step.status for step in section.search_steps}
+    assert step_map[SourceTier.OFFICIAL] == ResearchSourceStatus.READABLE
+    assert step_map[SourceTier.INDEPENDENT_REVIEW] == ResearchSourceStatus.READABLE
+    kept_urls = {p.url for p in section.pages}
+    assert "https://www.corsair.com/rm850x-specs" in kept_urls
+    assert "https://hwbusters.com/psus/corsair-rm850x-review/" in kept_urls
+
+
+def test_p0_3_legacy_page_without_passages_rejects_passage_ref_and_omits_projection_refs() -> None:
+    """P0 #3: Legacy ReadWebPageResult without stored WebPassageRecord must NOT be re-chunked;
+    #pN refs are explicitly rejected, projection omits passage_refs, and verbatim quotes still work."""
+    from ai_service.capabilities.assistant.react.contracts import (
+        CompletionRequirement,
+        ReadWebPageResult,
+        WebExcerpt,
+    )
+    from ai_service.capabilities.assistant.react.tools import (
+        AnswerValidationError,
+        validate_answer,
+    )
+    from ai_service.infrastructure.providers.tool_projection import observation_json
+
+    base_ref = "web:legacy001"
+    legacy_content = "Legacy cached article: Corsair RM850x has 15mV 12V ripple under full load."
+    legacy_page = ReadWebPageResult(
+        url="https://hwbusters.com/psus/rm850x-legacy",
+        final_url="https://hwbusters.com/psus/rm850x-legacy",
+        title="Legacy RM850x Review",
+        status=WebPageReadStatus.READABLE,
+        content_hash="e" * 64,
+        content=legacy_content,
+        evidence_ref=base_ref,
+        # Intentionally NO passages & NO segmentation_version (legacy checkpoint).
+    )
+    record = ToolRecord(
+        call=ToolCall(call_id="r_leg", name=ToolName.RESEARCH_HARDWARE, arguments={"subjects": ["Corsair RM850x"]}),
+        result=ToolResult(
+            tool_call_id="r_leg",
+            tool=ToolName.RESEARCH_HARDWARE,
+            status="COMPLETED",
+            input_hash="0" * 64,
+            constraints_revision=0,
+            result=ResearchResult(
+                tool=ToolName.RESEARCH_HARDWARE,
+                source_policy_version="legacy-v0",
+                source_policy_hash="0" * 64,
+                sections=[
+                    ResearchSection(
+                        subjects=["Corsair RM850x"],
+                        focus="PSU_QUALITY",
+                        query="Corsair RM850x ripple",
+                        status=ResearchSourceStatus.READABLE,
+                        official_source_status=OfficialSourceStatus.UNKNOWN,
+                        results=[
+                            SearchWebItem(
+                                title="Legacy RM850x Review",
+                                url=legacy_page.url,
+                                snippet="Legacy snippet",
+                            )
+                        ],
+                        pages=[legacy_page],
+                    )
+                ],
+            ),
+            evidence_refs=[base_ref],
+        ),
+        origin_run_id=uuid4(),
+    )
+
+    # 1. Tool projection must NOT fabricate passage_refs for legacy pages.
+    projected = json.loads(observation_json(record.result, 12_000))
+    source_proj = projected["result"]["sections"][0]["sources"][0]
+    assert "passage_refs" not in source_proj
+    assert source_proj["content"] == legacy_content
+
+    # 2. Selecting #p1 on a legacy page MUST raise an explicit error (no re-chunking!).
+    bad_sub = SubmitResults(
+        results=[
+            ResultSelection(
+                task_index=0,
+                text="RM850x has 15mV ripple.",
+                evidence_refs=[f"{base_ref}#p1"],
+                supporting_tool_call_ids=["r_leg"],
+            )
+        ]
+    )
+    with pytest.raises(ValueError, match="Legacy web page lacks immutable passage records"):
+        derive_final_action(bad_sub, [record])
+
+    # 3. Missing-evidence hint from validate_answer must NOT suggest #p1 for legacy pages.
+    with pytest.raises(AnswerValidationError) as exc_info:
+        validate_answer(
+            AnswerCandidate(
+                text="RM850x has 15mV ripple.",
+                evidence_refs=[base_ref],
+            ),
+            [record.result],
+            context(),
+            [CompletionRequirement(kind="ANSWER")],
+        )
+    assert "#p1" not in " ".join(exc_info.value.missing_fields or [])
+    assert "submit_result.quotes" in (exc_info.value.missing_fields or [])
+
+    # 4. Verbatim quote citation still passes cleanly for legacy pages.
+    good_sub = SubmitResults(
+        results=[
+            ResultSelection(
+                task_index=0,
+                text="Corsair RM850x has 15mV 12V ripple under full load.",
+                evidence_refs=[base_ref],
+                supporting_tool_call_ids=["r_leg"],
+                web_excerpts=[
+                    WebExcerpt(
+                        evidence_ref=base_ref,
+                        quote="Corsair RM850x has 15mV 12V ripple under full load.",
+                    )
+                ],
+            )
+        ]
+    )
+    action = derive_final_action(good_sub, [record])
+    assert action.answer.evidence_refs == [base_ref]
+    assert len(action.answer.web_excerpts) == 1
+
+
+@pytest.mark.asyncio
+async def test_p1_4_multiproduct_coverage_and_no_domain_only_bypass() -> None:
+    """P1 #4: (a) Multi-product research must NOT stop early when only 1 of 2 subjects is covered;
+    (b) OFFICIAL domain pages for a wrong SKU must NOT bypass subject_aligned."""
+
+    # --- (a) Multi-product coverage: INDEPENDENT_REVIEW only covers RTX 5070 -> must run GENERAL_WEB for RTX 4070 Super ---
+    class _PartialCompareSearch(WebSearchClient):
+        def __init__(self) -> None:
+            self.tiers_seen: list[list[str]] = []
+
+        async def search(self, query: WebSearchQuery) -> WebSearchResult:
+            domains = list(query.target_domains or [])
+            self.tiers_seen.append(domains)
+            if domains:
+                # Review tier only has an RTX 5070 article (missing RTX 4070 Super!)
+                return WebSearchResult(
+                    query=query.query,
+                    category=query.category,
+                    items=[
+                        WebSearchItem(
+                            title="RTX 5070 1440p Gaming Benchmark Review",
+                            url="https://www.techpowerup.com/review/rtx-5070-only",
+                            snippet="RTX 5070 1440p gaming performance review.",
+                        )
+                    ],
+                )
+            # GENERAL_WEB provides the missing RTX 4070 Super benchmark!
+            return WebSearchResult(
+                query=query.query,
+                category=query.category,
+                items=[
+                    WebSearchItem(
+                        title="RTX 5070 vs RTX 4070 Super 1440p Benchmark Comparison",
+                        url="https://www.pcgamer.com/rtx-5070-vs-rtx-4070-super-1440p",
+                        snippet="Direct 1440p gaming performance comparison between RTX 5070 and RTX 4070 Super.",
+                    )
+                ],
+            )
+
+    class _PartialCompareReader(WebPageReader):
+        async def read(self, url: str) -> WebPageReadResult:
+            if "rtx-5070-only" in url:
+                body = "RTX 5070 1440p gaming performance averages 95 FPS across 20 games."
+                title = "RTX 5070 1440p Gaming Benchmark Review"
+                h = "1" * 64
+            else:
+                body = (
+                    "RTX 5070 vs RTX 4070 Super 1440p gaming comparison: RTX 5070 averages 95 FPS "
+                    "while RTX 4070 Super averages 87 FPS at 1440p Ultra."
+                )
+                title = "RTX 5070 vs RTX 4070 Super 1440p Comparison"
+                h = "2" * 64
+            return WebPageReadResult(
+                url=url,
+                final_url=url,
+                title=title,
+                status=WebPageReadStatus.READABLE,
+                content_hash=h,
+                content=body,
+                evidence_ref=f"web:{h[:16]}",
+                document_hash=h,
+            )
+
+    cmp_search = _PartialCompareSearch()
+    res = await research_sources(
+        ToolName.RESEARCH_HARDWARE,
+        ResearchHardwareArgs(
+            subjects=["RTX 5070", "RTX 4070 Super"],
+            query="1440p gaming performance comparison",
+            focus=HardwareResearchFocus.PERFORMANCE,
+            source_preference="REVIEWS",
+            max_sources=1,
+        ),
+        cmp_search,
+        _PartialCompareReader(),
+        policy=ResearchSourcePolicy(allow_general_fallback=True),
+    )
+    section = res.sections[0]
+    tiers = [step.tier for step in section.search_steps]
+    assert SourceTier.GENERAL_WEB in tiers, "Must fall back to GENERAL_WEB when second subject is uncovered"
+    assert any("rtx-4070-super" in p.url for p in section.pages)
+
+    # --- (b) Wrong SKU on OFFICIAL domain must NOT bypass subject_aligned ---
+    class _WrongSkuOfficialSearch(WebSearchClient):
+        async def search(self, query: WebSearchQuery) -> WebSearchResult:
+            domains = list(query.target_domains or [])
+            if "corsair.com" in domains:
+                return WebSearchResult(
+                    query=query.query,
+                    category=query.category,
+                    items=[
+                        WebSearchItem(
+                            title="Corsair RM750e Official Specifications",
+                            url="https://www.corsair.com/p/rm750e",
+                            snippet="Corsair RM750e 750W ATX 3.1 power supply specifications.",
+                        )
+                    ],
+                )
+            return WebSearchResult(
+                query=query.query,
+                category=query.category,
+                items=[
+                    WebSearchItem(
+                        title="Corsair RM850e Official Spec Breakdown",
+                        url="https://www.tomshardware.com/corsair-rm850e-specs",
+                        snippet="Corsair RM850e 850W PSU full specifications.",
+                    )
+                ],
+            )
+
+    class _WrongSkuOfficialReader(WebPageReader):
+        async def read(self, url: str) -> WebPageReadResult:
+            if "rm750e" in url:
+                body = "Corsair RM750e is a 750W fully modular ATX 3.1 PSU."
+                title = "Corsair RM750e Official Specifications"
+                h = "3" * 64
+            else:
+                body = "Corsair RM850e official specifications: 850W ATX 3.1 PSU, 140mm dimensions, 12V-2x6 cable."
+                title = "Corsair RM850e Official Spec Breakdown"
+                h = "4" * 64
+            return WebPageReadResult(
+                url=url,
+                final_url=url,
+                title=title,
+                status=WebPageReadStatus.READABLE,
+                content_hash=h,
+                content=body,
+                evidence_ref=f"web:{h[:16]}",
+                document_hash=h,
+            )
+
+    res_sku = await research_sources(
+        ToolName.RESEARCH_HARDWARE,
+        ResearchHardwareArgs(
+            subjects=["Corsair RM850e"],
+            focus=HardwareResearchFocus.OFFICIAL_SPECS,
+            max_sources=1,
+        ),
+        _WrongSkuOfficialSearch(),
+        _WrongSkuOfficialReader(),
+        policy=ResearchSourcePolicy(allow_general_fallback=True),
+    )
+    sku_section = res_sku.sections[0]
+    # Wrong-SKU OFFICIAL page (RM750e) must NOT short-circuit; research continues to INDEPENDENT_REVIEW.
+    assert SourceTier.INDEPENDENT_REVIEW in [step.tier for step in sku_section.search_steps]
+    # The subject-aligned RM850e page must rank ahead of the wrong-SKU RM750e official page!
+    assert sku_section.pages[0].url == "https://www.tomshardware.com/corsair-rm850e-specs"

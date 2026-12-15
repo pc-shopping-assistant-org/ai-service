@@ -13,7 +13,6 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from ai_service.capabilities.assistant.source_quotes import (
     QuotedRequirementDraft,
-    QuotedTaskBatch,
 )
 from ai_service.config.settings import Settings
 from ai_service.infrastructure.persistence.schema import conversations
@@ -78,13 +77,13 @@ async def test_native_runtime_claims_http_run_and_closes_provider_after_drain(
     )
     from ai_service.infrastructure.search.trafilatura_reader import TrafilaturaReader
 
-    def search_adapter(settings):
+    def search_adapter(settings, **kwargs):
         web_settings.append(settings)
-        return DuckDuckGoSearchAdapter(settings)
+        return DuckDuckGoSearchAdapter(settings, **kwargs)
 
-    def reader_adapter(settings):
+    def reader_adapter(settings, **kwargs):
         web_settings.append(settings)
-        return TrafilaturaReader(settings)
+        return TrafilaturaReader(settings, **kwargs)
 
     monkeypatch.setattr(
         "ai_service.infrastructure.execution.build_runtime.DuckDuckGoSearchAdapter",
@@ -221,15 +220,6 @@ async def test_native_runtime_claims_http_run_and_closes_provider_after_drain(
                     )
                 )
             source = json.loads(messages[-1][1])["user_message"]
-            if react_enabled and self.schema is QuotedTaskBatch:
-                return {
-                    "tasks": [
-                        {
-                            "kind": "ANSWER" if source == "Find GPU" else "BUILD",
-                            "quote": source,
-                        }
-                    ],
-                }
             if self.schema is QuotedRequirementDraft:
                 if source == "Find GPU":
                     return {"items": []}

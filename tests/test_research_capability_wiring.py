@@ -38,7 +38,10 @@ async def test_requirements_use_steam_not_review_sites_for_an_unknown_publisher(
 @pytest.mark.asyncio
 async def test_requirements_resolve_application_publisher_without_brand_in_the_name():
     search = ScopedSearch()
-    result = await runner(search).execute(
+    reader = MockWebPageReader(
+        "Premiere Pro 2026 official Windows 11 system requirements: 16 GB RAM, 8 GB GPU VRAM."
+    )
+    result = await runner(search, reader).execute(
         ToolCall(
             call_id="premiere",
             name="research_workload",
@@ -80,7 +83,10 @@ async def test_requirements_try_store_after_empty_publisher_result():
 
 @pytest.mark.asyncio
 async def test_driver_uses_only_manufacturer_even_if_general_fallback_is_enabled():
-    search, reader = ScopedSearch(), MockWebPageReader()
+    search = ScopedSearch()
+    reader = MockWebPageReader(
+        "MSI B650M BIOS 7D77v1J for Windows 11 official release notes and CPU support updates."
+    )
     dispatcher = runner(search, reader)
     dispatcher.source_policy = ResearchSourcePolicy(allow_general_fallback=True)
     result = await dispatcher.execute(

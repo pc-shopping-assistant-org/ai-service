@@ -42,7 +42,6 @@ from .contracts import (
     WebExcerpt,
     result_web_pages,
 )
-from .web_research import web_page_passages
 
 MAX_TASK_RESULTS = 8
 MAX_SUPPORTING_CALL_IDS = 20
@@ -492,11 +491,10 @@ def resolve_result_selection(
                         f"catalog:variant:{part_id}", canonical_ref
                     )
 
-    # Map each readable page's evidence_ref to (page_content, segmentation_version, passages_by_id).
-    # Immutable stored `page.passages` are NEVER re-chunked with the current chunker;
-    # legacy checkpoints (passages=[] and segmentation_version=None) remain compatible,
-    # whereas mismatched segmentation versions are rejected explicitly.
-    web_passages_by_ref: dict[str, tuple[str, str | None, dict[str, str]]] = {}
+    # Map each readable page's evidence_ref to (page_content, segmentation_version, passages_by_id, has_passages).
+    # NEVER re-chunk legacy pages with the current chunker when original segmentation is unknown:
+    # pages without immutable stored `passages` reject `#pN` explicitly (model must cite verbatim `quotes`).
+    web_passages_by_ref: dict[str, tuple[str, str | None, dict[str, str], bool]] = {}
     passage_records = (
         project_current_tools(records, context) if context is not None else records
     )
@@ -526,21 +524,12 @@ def resolve_result_selection(
                     }
                     web_passages_by_ref.setdefault(
                         page.evidence_ref,
-                        (page.content, page.segmentation_version, by_pid),
-                    )
-                elif page.segmentation_version is None:
-                    legacy_passages = {
-                        f"p{idx}": text
-                        for idx, text in enumerate(web_page_passages(page.content), 1)
-                    }
-                    web_passages_by_ref.setdefault(
-                        page.evidence_ref,
-                        (page.content, None, legacy_passages),
+                        (page.content, page.segmentation_version, by_pid, True),
                     )
                 else:
                     web_passages_by_ref.setdefault(
                         page.evidence_ref,
-                        (page.content, page.segmentation_version, {}),
+                        (page.content, page.segmentation_version, {}, False),
                     )
 
     resolved_excerpts: list[WebExcerpt] = []
@@ -559,12 +548,16 @@ def resolve_result_selection(
         entry = web_passages_by_ref.get(base)
         if not entry:
             raise ValueError("Unknown web passage reference")
-        page_content, seg_version, passages_by_id = entry
+        page_content, seg_version, passages_by_id, has_passages = entry
         if (
             seg_version is not None
             and seg_version != WEB_PASSAGE_SEGMENTATION_VERSION
         ):
             raise ValueError("Incompatible web passage segmentation version")
+        if not has_passages:
+            raise ValueError(
+                "Legacy web page lacks immutable passage records; cite verbatim quote instead"
+            )
         pid = f"p{int(suffix)}"
         quote = passages_by_id.get(pid)
         if quote is None:

@@ -1249,26 +1249,130 @@ class BenchmarkEvaluator:
                     "xess",
                     "upscal",
                 )
-                evidence_corpus = _fold(
-                    " ".join(
-                        str(item.get("content") or "")
-                        for obs in observations
-                        for item in _walk_dicts(obs)
-                        if item.get("evidence_ref")
-                        and isinstance(item.get("content"), str)
-                    )
+                preset_aliases: dict[str, tuple[str, ...]] = {
+                    "lowest": ("lowest", "thap nhat"),
+                    "low": ("low", "thap"),
+                    "medium": ("medium", "trung binh"),
+                    "high": ("high", "cao"),
+                    "very high": ("very high", "rat cao"),
+                    "ultra": ("ultra", "toi da", "cuc cao"),
+                }
+                accepted_refs = self._accepted_evidence_refs(observations)
+                accepted_base_refs = (
+                    {ref.split("#", 1)[0] for ref in accepted_refs}
+                    if accepted_refs
+                    else set()
                 )
+                evidence_chunks: list[str] = []
+                for obs in observations:
+                    for item in _walk_dicts(obs):
+                        ref = item.get("evidence_ref")
+                        if not isinstance(ref, str) or not ref:
+                            continue
+                        if accepted_base_refs and ref.split("#", 1)[0] not in accepted_base_refs:
+                            continue
+                        content = item.get("content")
+                        if isinstance(content, str) and content.strip():
+                            evidence_chunks.append(content)
+                        passages = item.get("passages")
+                        if isinstance(passages, list):
+                            for passage in passages:
+                                if isinstance(passage, dict) and isinstance(passage.get("text"), str):
+                                    evidence_chunks.append(passage["text"])
+                evidence_corpus = _fold(" ".join(evidence_chunks))
+                norm_corpus = re.sub(r"\s+", " ", evidence_corpus)
+                norm_answer = re.sub(r"\s+", " ", folded_text)
+
                 evidence_caveats = [
-                    token for token in caveat_tokens if token in evidence_corpus
+                    token for token in caveat_tokens if token in norm_corpus
                 ]
                 expected_caveats = (
                     evidence_caveats if evidence_caveats else list(caveat_tokens)
                 )
-                semantic_ok = (
-                    _fold(params.get("target_game", "")) in folded_text
-                    and _fold(params.get("resolution", "")) in folded_text
-                    and any(token in folded_text for token in expected_caveats)
+                evidence_cpus = sorted(
+                    {
+                        re.sub(r"\s+", " ", match.group(0)).strip()
+                        for match in re.finditer(
+                            r"\b(?:i[3579]-\d{4,5}[a-z0-9]*|ryzen\s*[3579]\s*\d{4}[a-z0-9]*)\b",
+                            norm_corpus,
+                        )
+                    }
                 )
+                evidence_gpus = sorted(
+                    {
+                        re.sub(r"\s+", " ", match.group(0)).strip()
+                        for match in re.finditer(
+                            r"\b(?:(?:rtx|gtx)\s*\d{3,4}(?:\s*(?:super|ti))?|rx\s*\d{3,4}(?:\s*(?:xt|xtx|gre))?|arc\s*a\d{3})\b",
+                            norm_corpus,
+                        )
+                    }
+                )
+                evidence_rams = sorted(
+                    {
+                        match.group(1) or match.group(2)
+                        for match in re.finditer(
+                            r"\b(\d{1,3})\s*gb\s*(?:system\s*)?ram\b|\bram\s*(\d{1,3})\s*gb\b",
+                            norm_corpus,
+                        )
+                        if (match.group(1) or match.group(2))
+                    }
+                )
+                evidence_fps = sorted(
+                    {
+                        match.group(1)
+                        for match in re.finditer(r"\b(\d{2,3})\s*fps\b", norm_corpus)
+                    }
+                )
+                evidence_presets = [
+                    preset
+                    for preset in preset_aliases
+                    if re.search(rf"\b{re.escape(preset)}\b", norm_corpus)
+                ]
+
+                checks: dict[str, bool] = {
+                    "target_game": _fold(params.get("target_game", "")) in norm_answer,
+                    "resolution": _fold(params.get("resolution", "")) in norm_answer,
+                    "caveat": any(token in norm_answer for token in expected_caveats),
+                    "cpu": (
+                        not evidence_cpus
+                        or any(cpu in norm_answer for cpu in evidence_cpus)
+                    ),
+                    "gpu": (
+                        not evidence_gpus
+                        or any(gpu in norm_answer for gpu in evidence_gpus)
+                    ),
+                    "ram": (
+                        not evidence_rams
+                        or (
+                            "ram" in norm_answer
+                            and any(
+                                re.search(rf"\b{gb}\s*gb\b", norm_answer)
+                                for gb in evidence_rams
+                            )
+                        )
+                    ),
+                    "fps": (
+                        not evidence_fps
+                        or any(
+                            re.search(rf"\b{fps}\s*fps\b", norm_answer)
+                            for fps in evidence_fps
+                        )
+                    ),
+                    "preset": (
+                        not evidence_presets
+                        or any(
+                            any(
+                                re.search(rf"\b{re.escape(alias)}\b", norm_answer)
+                                for alias in preset_aliases[preset]
+                            )
+                            for preset in evidence_presets
+                        )
+                    ),
+                }
+                missing_checks = [name for name, passed in checks.items() if not passed]
+                semantic_ok = not missing_checks
+                if missing_checks:
+                    detail = f"{detail}; missing_game_spec_checks={missing_checks}"
             elif assertion_type == "honest_driver_status":
                 semantic_ok = "driver" in folded_text and not bool(
                     re.search(r"\b(?:all|every)\b.{0,30}\bcrash", folded_text)

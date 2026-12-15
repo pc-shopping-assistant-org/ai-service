@@ -380,6 +380,7 @@ class WebFactEvidence(Contract):
 
 
 WEB_PASSAGE_SEGMENTATION_VERSION = "web-passage-v2"
+MAX_WEB_PASSAGE_CHARS = 2_000
 
 
 class WebPassageRecord(Contract):
@@ -393,7 +394,7 @@ class WebPassageRecord(Contract):
         default=WEB_PASSAGE_SEGMENTATION_VERSION, max_length=64
     )
     heading: str = Field(default="", max_length=300)
-    text: Annotated[str, Field(strict=True, min_length=1, max_length=4_000)]
+    text: Annotated[str, Field(strict=True, min_length=1, max_length=MAX_WEB_PASSAGE_CHARS)]
     relevance_score: float = 0.0
 
 
@@ -772,7 +773,7 @@ class ToolContext(Contract):
 
 class WebExcerpt(Contract):
     evidence_ref: Text
-    quote: Annotated[str, Field(strict=True, min_length=1, max_length=2000)]
+    quote: Annotated[str, Field(strict=True, min_length=1, max_length=MAX_WEB_PASSAGE_CHARS)]
 
 
 class ProductReview(Contract):

@@ -14,9 +14,6 @@ from ai_service.capabilities.assistant.react.contracts import (
     ToolCall,
     ToolResult,
 )
-from ai_service.capabilities.assistant.react.web_retrieval import (
-    select_relevant_passages,
-)
 
 
 def _clip(text: str, limit: int) -> str:
@@ -75,30 +72,9 @@ def _source(
             if passage_scores is not None:
                 passage_scores[id(source)] = [p.relevance_score for p in page.passages]
     elif page.content:
-        if page.evidence_ref:
-            selected, total_passages = select_relevant_passages(page.content, query)
-            if len(selected) == 1 and total_passages == 1:
-                source["content"] = selected[0].text
-                source["passage_refs"] = [f"{page.evidence_ref}#p{selected[0].index}"]
-                if passage_scores is not None:
-                    passage_scores[id(source)] = [selected[0].score]
-            elif selected:
-                # Project ONLY selected top-K passages with immutable #pN indices;
-                # never duplicate full `content` alongside `passages`.
-                source["total_passages"] = total_passages
-                source["projected_passages"] = len(selected)
-                source["passages"] = [
-                    {
-                        "ref": f"{page.evidence_ref}#p{passage.index}",
-                        **({"heading": passage.heading} if passage.heading else {}),
-                        "text": passage.text,
-                    }
-                    for passage in selected
-                ]
-                if passage_scores is not None:
-                    passage_scores[id(source)] = [passage.score for passage in selected]
-        else:
-            source["content"] = page.content
+        # Legacy page without stored immutable passages: NEVER fabricate #pN refs
+        # with the current chunker (unknown original segmentation). Model cites verbatim quotes.
+        source["content"] = page.content
     if page.facts:
         source["facts"] = [item.model_dump(mode="json") for item in page.facts]
     return source
