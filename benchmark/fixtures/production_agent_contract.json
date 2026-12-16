@@ -11,11 +11,11 @@
           "description": "Find shop products. Filters narrow results. Independent alternatives can use separate calls. Verify requirements against results or details.",
           "properties": {
             "query": {
-              "description": "Relevant product keywords. Extra terms can narrow matches. '*' lists products.",
+              "description": "Concise product or category keywords in the user's/catalog language (avoid long descriptive phrases; extra terms narrow matches; '*' lists products).",
               "type": "string"
             },
             "semantic_query": {
-              "description": "Natural-language needs for discovery. Relevance does not guarantee a spec match.",
+              "description": "Natural-language needs for discovery; pair with concise keywords or category when browsing available stock. Relevance does not guarantee a spec match.",
               "type": "string"
             },
             "brand": {
@@ -524,5 +524,5 @@
       }
     }
   ],
-  "sha256": "492f556849b12ea88c94cd0a1090e58b5c9e02ae0d7c1c2b7a5dde990c8a5beb"
+  "sha256": "b5b821fc003486b7f9581a6e6be07499a0b7e82db72f577925906662d37edc6e"
 }

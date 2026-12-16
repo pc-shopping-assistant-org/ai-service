@@ -89,6 +89,9 @@ from ai_service.infrastructure.providers.react_model import (
     _field_menu,
     _resolve_catalog_selection,
 )
+from ai_service.infrastructure.providers.tool_projection import (
+    observation_json,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 _SNAPSHOT = json.loads(
@@ -1451,5 +1454,40 @@ def test_prompt_and_submit_contract_enforce_answer_quality_guidelines() -> None:
     ctrl_desc = CONTROL_DESCRIPTIONS[ControlName.SUBMIT_RESULT].casefold()
     assert "compatible units" in ctrl_desc
     assert "html" in ctrl_desc
+
+
+def test_empty_search_projection_guides_concise_broadening_and_prunes_cleanly() -> None:
+    """When search_catalog returns 0 products, observation guidance directs the model to
+    broaden with shorter user/catalog-language keywords or query='*' + category, and still
+    prunes gracefully under tight byte limits without slicing JSON."""
+    ctx, _ = _make_turn("cho tôi mẫu tai nghe gaming", [])
+    call = ToolCall(
+        call_id="empty_1",
+        name=ToolName.SEARCH_CATALOG,
+        arguments={"query": "best gaming headphones for comfort and sound quality"},
+    )
+    res = ToolResult(
+        tool_call_id="empty_1",
+        tool=ToolName.SEARCH_CATALOG,
+        status="COMPLETED",
+        input_hash=call_hash(call, ctx),
+        constraints_revision=0,
+        result=CatalogResult(products=[]),
+        evidence_refs=[],
+    )
+    projected = json.loads(observation_json(res, 4096, call=call))
+    assert projected["result"]["outcome"] == "NO_RESULTS"
+    assert projected["result"]["returned_count"] == 0
+    guidance = projected["result"]["guidance"].casefold()
+    assert "shorter keywords" in guidance
+    assert "query='*'" in guidance
+    assert "submit_result.calls" in guidance
+    assert projected["result"]["submitted_arguments"] == call.arguments
+
+    # Under a tight byte limit, guidance/submitted_arguments drop cleanly with valid JSON
+    tight = json.loads(observation_json(res, 260, call=call))
+    assert tight["result"]["outcome"] == "NO_RESULTS"
+    assert tight["result"]["returned_count"] == 0
+
 
 

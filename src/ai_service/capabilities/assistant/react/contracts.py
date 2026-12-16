@@ -111,12 +111,18 @@ class SearchCatalogArgs(Contract):
     query: Text | None = Field(
         default=None,
         max_length=MAX_CATALOG_KEYWORD_CHARS,
-        description="Relevant product keywords. Extra terms can narrow matches. '*' lists products.",
+        description=(
+            "Concise product or category keywords in the user's/catalog language "
+            "(avoid long descriptive phrases; extra terms narrow matches; '*' lists products)."
+        ),
     )
     semantic_query: Text | None = Field(
         default=None,
         max_length=1000,
-        description="Natural-language needs for discovery. Relevance does not guarantee a spec match.",
+        description=(
+            "Natural-language needs for discovery; pair with concise keywords or category "
+            "when browsing available stock. Relevance does not guarantee a spec match."
+        ),
     )
     brand: Text | None = Field(
         default=None,

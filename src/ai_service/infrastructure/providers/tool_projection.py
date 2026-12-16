@@ -421,7 +421,12 @@ def observation_json(result: ToolResult, byte_limit: int, *, call: ToolCall | No
         payload["result"].update(
             outcome="NO_RESULTS",
             returned_count=0,
-            guidance="No matches for this lookup only. Reconsider the search while preserving user requirements.",
+            guidance=(
+                "No matches for this lookup only. Broaden using shorter keywords in the "
+                "user's/catalog language, fewer modifiers, or query='*' with a category "
+                "while preserving user requirements; if still unavailable, cite this call ID "
+                "in submit_result.calls."
+            ),
         )
         if call and call.call_id == result.tool_call_id and call.name == result.tool:
             payload["result"]["submitted_arguments"] = call.arguments
