@@ -126,14 +126,15 @@ async def test_prepare_node_recovery_does_not_repeat_agent_or_tool(
         if waiting
         else [CompletionRequirement(kind="ANSWER")]
     )
+    task_text = "Build PC" if waiting else "Original task"
     binding = FlexiblePublicationInput(
         accepted=AcceptedConversationSnapshot(
             consultation=ConsultationStateV1(),
             requirement_state=ctx.requirements,
         ),
         task_message_id=uuid4(),
-        task_message="Original task",
-        request_message="Original task",
+        task_message=task_text,
+        request_message=task_text,
     )
     catalog = Catalog()
 
@@ -174,7 +175,7 @@ async def test_prepare_node_recovery_does_not_repeat_agent_or_tool(
             graph = compile_graph(saver)
             with pytest.raises(TimeoutError):
                 await graph.ainvoke(
-                    {"message": "Original task"}, config, durability="sync"
+                    {"message": task_text}, config, durability="sync"
                 )
             saved = await graph.aget_state(config)
             assert saved.next == ("prepare_publish",)

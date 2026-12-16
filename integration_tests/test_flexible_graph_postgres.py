@@ -135,7 +135,7 @@ async def test_v2_reopen_preserves_tool_or_confirmation_boundary(
             flow = compile_flow(Model(fail_after_tool=True, propose=proposal), saver)
             if proposal:
                 first = await flow.ainvoke(
-                    {"message": "RAM"}, config, durability="sync"
+                    {"message": "Build PC RAM 32GB"}, config, durability="sync"
                 )
                 assert first["phase"] == "WAITING_INPUT"
             else:
@@ -236,7 +236,7 @@ async def test_confirm_then_clarify_preparation_survives_reopen(postgres_dsn):
                 accepted_checkpoint_ref=root,
             )
             first = await flow.new_turn(
-                head, ctx.run_id, {"message": "Tư vấn"}, FLEXIBLE_GRAPH_VERSION
+                head, ctx.run_id, {"message": "Build PC"}, FLEXIBLE_GRAPH_VERSION
             )
             root_record = await saver.aget_tuple(DurableConversationGraph.config(root))
             base = AcceptedConversationSnapshot.model_validate(
@@ -248,7 +248,7 @@ async def test_confirm_then_clarify_preparation_survives_reopen(postgres_dsn):
                 base,
                 ctx,
                 tasks,
-                source_message="Tư vấn",
+                source_message="Build PC",
                 conversation_revision=0,
             )
             pending = waiting.pending_proposal
@@ -362,7 +362,7 @@ async def test_new_waiting_preparation_revalidates_artifact_after_reopen(
         execution_allowed=True,
     )
     tasks = [CompletionRequirement(kind="BUILD", constraints_revision=0)]
-    message = "Tư vấn RAM"
+    message = "Build PC RAM"
     try:
         async with AsyncPostgresSaver.from_conn_string(postgres_dsn) as saver:
             await saver.setup()
