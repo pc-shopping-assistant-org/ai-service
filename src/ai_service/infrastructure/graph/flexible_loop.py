@@ -835,8 +835,19 @@ def build_loop_nodes(
                     else:
                         try:
                             args = TOOL_SCHEMAS[name].model_validate(call.arguments)
-                        except ValidationError:
+                        except ValidationError as exc:
                             error = ToolError.BAD_ARGUMENTS
+                            bad_fields = [
+                                ".".join(str(part) for part in (e.get("loc") or ()))
+                                or str(e.get("type") or "schema")
+                                for e in exc.errors(include_url=False, include_input=False)[:6]
+                            ]
+                            logger.warning(
+                                "[%s] tool.bad_arguments tool=%s fields=%s",
+                                str(ctx.run_id)[:8],
+                                name.value,
+                                bad_fields,
+                            )
                         else:
                             if offer and name not in offer.tools:
                                 error = ToolError.PREREQUISITE_MISSING

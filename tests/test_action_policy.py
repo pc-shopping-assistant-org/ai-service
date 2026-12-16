@@ -534,3 +534,185 @@ async def test_repair_distinguishes_wrong_exposed_action_from_filtered_required_
         not recovery
     )
     assert catalog.calls == int(parallel)
+
+
+def test_bad_arguments_projection_reports_exact_violated_fields_without_leaking_values():
+    """P1 fix (E2E-03): REJECTED BAD_ARGUMENTS observations include field-level schema guidance
+    (e.g. extra parameter 'currency') while keeping ToolResult immutable and byte-bounded."""
+    import json
+
+    from ai_service.capabilities.assistant.react.contracts import (
+        ToolCall,
+        ToolError,
+        ToolResult,
+    )
+    from ai_service.infrastructure.providers.tool_projection import (
+        format_bad_arguments_detail,
+        observation_json,
+    )
+
+    # 1. Exact E2E-03 extra_forbidden case: currency='VND' on search_catalog
+    bad_call = ToolCall(
+        call_id="c1",
+        name="search_catalog",
+        arguments={"query": "Corsair RM850e", "currency": "SECRET_VND_VALUE", "limit": 1},
+    )
+    rejected = ToolResult(
+        tool="search_catalog",
+        tool_call_id="c1",
+        input_hash="a" * 64,
+        constraints_revision=0,
+        status="REJECTED",
+        error=ToolError.BAD_ARGUMENTS,
+    )
+    original = rejected.model_dump()
+    proj = json.loads(observation_json(rejected, 4096, call=bad_call))
+    assert proj["status"] == "REJECTED"
+    assert proj["error"] == "BAD_ARGUMENTS"
+    assert "currency" in proj["error_detail"]
+    assert "Allowed parameters:" in proj["error_detail"]
+    assert "query" in proj["error_detail"]
+    assert "SECRET_VND_VALUE" not in proj["error_detail"]
+    assert rejected.model_dump() == original
+
+    # 2. Without call= (legacy callers), projection omits error_detail cleanly
+    proj_no_call = json.loads(observation_json(rejected, 4096))
+    assert "error_detail" not in proj_no_call
+
+    # 3. Tight byte_limit drops error_detail cleanly instead of raising REACT_TOOL_CONTEXT_TOO_LARGE
+    proj_small = json.loads(observation_json(rejected, 140, call=bad_call))
+    assert proj_small["error"] == "BAD_ARGUMENTS"
+    assert "error_detail" not in proj_small
+
+    # 4. Missing required parameter
+    missing_detail = format_bad_arguments_detail("get_product_details", {})
+    assert missing_detail is not None and "product_id" in missing_detail
+
+    # 5. Range/type constraint violation
+    range_detail = format_bad_arguments_detail(
+        "search_catalog", {"query": "RM850e", "limit": 0}
+    )
+    assert range_detail is not None and "limit" in range_detail
+
+    # 6. Model-level validator error (research_hardware missing both model and subjects)
+    model_detail = format_bad_arguments_detail("research_hardware", {"query": "noise"})
+    assert model_detail is not None
+
+    # 7. Valid schema arguments (e.g. semantic rejection downstream) -> returns None
+    assert (
+        format_bad_arguments_detail("search_catalog", {"query": "Corsair RM850e"})
+        is None
+    )
+
+
+@pytest.mark.asyncio
+async def test_bad_arguments_graph_flow_delivers_field_detail_in_tool_message():
+    """End-to-end graph check: rejected BAD_ARGUMENTS tool call projects error_detail into the
+    model's ToolMessage on the next step without burning repair budget, enabling self-correction."""
+    import json
+
+    from langchain_core.messages import ToolMessage
+
+    from ai_service.capabilities.assistant.react.action_policy import (
+        ActionPolicyConfig,
+    )
+    from ai_service.capabilities.assistant.react.actions import (
+        CallToolAction,
+        FinalAnswerAction,
+        FlexibleDecision,
+    )
+    from ai_service.capabilities.assistant.react.contracts import (
+        AnswerCandidate,
+        ToolCall,
+    )
+    from ai_service.capabilities.assistant.react.control_actions import ControlName
+    from ai_service.infrastructure.providers.react_model import build_react_request
+
+    seen_tool_messages: list[dict] = []
+
+    class SelfCorrectingModel:
+        def __init__(self) -> None:
+            self.step = 0
+
+        async def decide(self, message, transcript, allowed, repair, context):
+            self.step += 1
+            if self.step == 1:
+                return FlexibleDecision(
+                    action=CallToolAction(
+                        call=ToolCall(
+                            call_id="bad_1",
+                            name="search_catalog",
+                            arguments={"query": "Corsair RM850e", "currency": "VND"},
+                        )
+                    )
+                )
+            messages, _ = build_react_request(
+                message, transcript, allowed, repair, context
+            )
+            for msg in messages:
+                if isinstance(msg, ToolMessage):
+                    seen_tool_messages.append(json.loads(str(msg.content)))
+            if self.step == 2:
+                # Repair budget must NOT be consumed by BAD_ARGUMENTS observation
+                assert repair is None
+                assert any(
+                    "currency" in str(item.get("error_detail") or "")
+                    for item in seen_tool_messages
+                )
+                return FlexibleDecision(
+                    action=CallToolAction(
+                        call=ToolCall(
+                            call_id="good_2",
+                            name="search_catalog",
+                            arguments={"query": "Corsair RM850e"},
+                        )
+                    )
+                )
+            refs = [
+                ref
+                for row in transcript
+                if row.result and row.result.status == "COMPLETED"
+                for ref in row.result.evidence_refs
+            ]
+            return FlexibleDecision(
+                action=FinalAnswerAction(
+                    outcome="ANSWERED" if refs else "INSUFFICIENT_EVIDENCE",
+                    answer=AnswerCandidate(
+                        text="Đã tìm thấy sản phẩm trong danh mục.",
+                        evidence_refs=refs[:1],
+                    ),
+                    supporting_tool_call_ids=["good_2"],
+                ),
+                control_call=ToolCall(
+                    call_id="sub_3",
+                    name=ControlName.SUBMIT_RESULT.value,
+                    arguments={},
+                ),
+            )
+
+    ctx = context()
+    catalog = Catalog()
+    graph = build_flexible_graph(
+        SelfCorrectingModel(),
+        ToolDispatcher(catalog, PCBuildApplicationService()),
+        ctx,
+        [],
+        Budget(),
+        conversation_revision=0,
+        publication=FlexiblePublicationInput(
+            accepted=base_snapshot(ctx),
+            task_message_id=uuid4(),
+            task_message="Xem nguồn Corsair RM850e",
+            request_message="Xem nguồn Corsair RM850e",
+        ),
+        task_catalog=catalog,
+        action_policy=ActionPolicyConfig(),
+    )
+    terminal = await graph.ainvoke({"message": "Xem nguồn Corsair RM850e"})
+    assert terminal["repairs"] == 0
+    assert catalog.calls == 1
+    assert any(
+        item.get("error") == "BAD_ARGUMENTS"
+        and "currency" in str(item.get("error_detail") or "")
+        for item in seen_tool_messages
+    )

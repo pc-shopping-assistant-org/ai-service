@@ -3,7 +3,10 @@
 import json
 from typing import Any
 
+from pydantic import ValidationError
+
 from ai_service.capabilities.assistant.react.contracts import (
+    TOOL_SCHEMAS,
     BuildResult,
     CatalogResult,
     ComparisonResult,
@@ -12,6 +15,8 @@ from ai_service.capabilities.assistant.react.contracts import (
     ResearchResult,
     ResearchSection,
     ToolCall,
+    ToolError,
+    ToolName,
     ToolResult,
 )
 
@@ -296,6 +301,56 @@ def project_build_result(build: BuildResult) -> dict[str, Any]:
     return projected
 
 
+def format_bad_arguments_detail(
+    tool_name: str, arguments: dict[str, Any]
+) -> str | None:
+    """Return concise, field-level schema error guidance without leaking raw input values."""
+    try:
+        name = ToolName(tool_name)
+    except ValueError:
+        return None
+    schema = TOOL_SCHEMAS.get(name)
+    if schema is None:
+        return None
+    try:
+        schema.model_validate(arguments)
+    except ValidationError as exc:
+        errors = exc.errors(include_url=False, include_input=False)
+    else:
+        return None
+
+    extra_fields: list[str] = []
+    other_notes: list[str] = []
+    for err in errors:
+        err_type = str(err.get("type") or "")
+        loc = ".".join(str(part) for part in (err.get("loc") or ()))
+        if err_type == "extra_forbidden" and loc:
+            if loc not in extra_fields:
+                extra_fields.append(loc)
+            continue
+        if err_type == "missing" and loc:
+            note = f"Missing required parameter '{loc}'."
+        elif loc:
+            note = f"Invalid parameter '{loc}': {err.get('msg', 'invalid value')}."
+        else:
+            note = f"{err.get('msg', 'Invalid arguments')}."
+        if note not in other_notes:
+            other_notes.append(note)
+
+    parts: list[str] = []
+    if extra_fields:
+        joined = ", ".join(extra_fields[:6])
+        allowed = ", ".join(sorted(schema.model_fields))
+        parts.append(
+            f"Unexpected parameter(s): {joined} (remove them). Allowed parameters: {allowed}."
+        )
+    parts.extend(other_notes[:3])
+    if not parts:
+        return None
+    detail = " ".join(parts)
+    return detail[:400]
+
+
 def observation_json(result: ToolResult, byte_limit: int, *, call: ToolCall | None = None) -> str:
     if isinstance(result.result, ResearchResult):
         return _research_payload(result, result.result, byte_limit)
@@ -332,6 +387,16 @@ def observation_json(result: ToolResult, byte_limit: int, *, call: ToolCall | No
         payload = _base_payload(result)
         if result.result is not None:
             payload["result"] = result.model_dump(mode="json")["result"]
+        if (
+            result.status == "REJECTED"
+            and result.error == ToolError.BAD_ARGUMENTS
+            and call is not None
+            and call.call_id == result.tool_call_id
+            and call.name == result.tool
+        ):
+            detail = format_bad_arguments_detail(call.name, call.arguments)
+            if detail:
+                payload["error_detail"] = detail
 
     empty_search = isinstance(result.result, CatalogResult) and not result.result.products
     if empty_search:
@@ -348,6 +413,10 @@ def observation_json(result: ToolResult, byte_limit: int, *, call: ToolCall | No
 
     if len(encoded().encode()) <= byte_limit:
         return encoded()
+    if "error_detail" in payload:
+        payload.pop("error_detail", None)
+        if len(encoded().encode()) <= byte_limit:
+            return encoded()
     if empty_search:
         # Never truncate the query into a different search. The original tool
         # call remains available alongside the observation.
