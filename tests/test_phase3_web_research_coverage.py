@@ -670,9 +670,11 @@ def test_legacy_research_section_without_coverage_fields_deserializes_as_unknown
 
 def test_system_prompt_enforces_persona_honesty_and_forbids_internal_refs():
     """System prompt must clearly state: no personal hands-on experience, distinguish
-    official claims vs independent reviews vs interpretation, and forbid internal web refs."""
+    official claims vs independent reviews vs interpretation, keep user's language
+    even for foreign-language sources, and forbid internal web refs."""
     low = REACT_SYSTEM_PROMPT.casefold()
     assert "hands-on" in low or "personal" in low
     assert "manufacturer" in low or "official" in low
     assert "independent" in low
     assert "web:" in low or "#p" in low or "internal" in low
+    assert "another language" in low or "conversation language" in low
