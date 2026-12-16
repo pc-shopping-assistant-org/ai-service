@@ -917,7 +917,7 @@ async def test_multi_intent_projects_obligations_and_rejects_omitted_obligation(
         ),
         supporting_tool_call_ids=["b1"],
     )
-    with pytest.raises(ValueError, match="Multi-task"):
+    with pytest.raises(ValueError, match="BuildResult"):
         validate_final_answer(omitted_single, [build_res, search_res], ctx_with_obligations, tasks, service)
 
     # Omitting index 1 in MULTI_TASK MUST raise InvalidTaskAnswer([1]).

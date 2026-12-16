@@ -864,9 +864,10 @@ def validate_answer(
             repair_code="MISSING_EVIDENCE",
             missing_fields=["submit_result.refs"],
         )
-    selected_results = [
-        item.result for item in results if selected.intersection(item.evidence_refs)
+    selected_entries = [
+        item for item in results if selected.intersection(item.evidence_refs)
     ]
+    selected_results = [item.result for item in selected_entries]
     builds = [p for p in selected_results if isinstance(p, BuildResult)]
     build = next((p for p in builds if p.build_ref == candidate.build_ref), None)
     if candidate.build_ref is not None and build is None:
@@ -938,16 +939,37 @@ def validate_answer(
                     repair_code="TASK_INCOMPLETE",
                     missing_fields=["submit_result.refs"],
                 )
-        elif (
-            task.kind == "ANSWER"
-            and any(other.kind == "BUILD" for other in required)
-            and not any(not isinstance(p, BuildResult) for p in selected_results)
-        ):
-            raise AnswerValidationError(
-                "Multi-task request requires evidence for the non-build ANSWER task",
-                repair_code="TASK_INCOMPLETE",
-                missing_fields=["submit_result.refs"],
+        elif task.kind == "ANSWER":
+            has_non_build = any(
+                not isinstance(p, BuildResult) for p in selected_results
             )
+            has_build_research = any(
+                entry.tool == ToolName.RESEARCH_PC_BUILD for entry in selected_entries
+            )
+            has_build_task = any(other.kind == "BUILD" for other in required)
+            if not selected_results and saved is None:
+                raise AnswerValidationError(
+                    "Answer completion requires typed evidence",
+                    repair_code="MISSING_EVIDENCE",
+                    missing_fields=["submit_result.refs"],
+                )
+            if builds and saved is None and not has_non_build:
+                raise AnswerValidationError(
+                    "ANSWER task cannot be completed using only BuildResult evidence",
+                    repair_code="TASK_INCOMPLETE",
+                    missing_fields=["submit_result.refs"],
+                )
+            if (
+                not has_build_task
+                and (builds or candidate.build_ref is not None)
+                and saved is None
+                and not has_build_research
+            ):
+                raise AnswerValidationError(
+                    "Standalone ANSWER task cannot cite unrelated BuildResult evidence",
+                    repair_code="TASK_INCOMPLETE",
+                    missing_fields=["submit_result.refs"],
+                )
         elif not selected_results and saved is None:
             raise AnswerValidationError(
                 "Answer completion requires typed evidence",

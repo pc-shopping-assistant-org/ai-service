@@ -192,7 +192,9 @@ def completed_answer(
     return FlexibleAnswer(
         text=answer.text,
         status="COMPLETED",
-        outcome="BUILT" if answer.build_ref else "ANSWERED",
+        outcome="BUILT"
+        if (answer.build_ref and any(task.kind == "BUILD" for task in required))
+        else "ANSWERED",
         evidence_refs=answer.evidence_refs,
         build_ref=answer.build_ref,
         task_outcomes=[TaskOutcome(task=task, status="COMPLETED") for task in required],

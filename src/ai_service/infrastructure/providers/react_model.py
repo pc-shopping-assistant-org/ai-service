@@ -116,8 +116,14 @@ REACT_SYSTEM_PROMPT = (
     "natural exact catalog names; never a bare product/price dump or raw URLs). "
     "If build_result is already in context, "
     "submit it with submit_result. Do not substitute generic advice "
-    "for a requested build. If new requirements are present, call propose_requirements first; "
-    "otherwise reply in plain text to ask for missing required input. "
+    "for a requested build. Use propose_requirements ONLY for whole-system PC builds, "
+    "valid PC-build modifications, or answering a pending PC build "
+    "(set continuation_task_id to pending.task_message_id). "
+    "Do not treat standalone product preferences (budget, specs, features) as PC-build requirements—"
+    "use catalog or research tools directly for standalone products. "
+    "A pending PC build in context is a waiting task, not the default goal if the user asks about "
+    "a separate product. After a control action or repair, continue fulfilling all remaining obligations. "
+    "If required input is missing, reply in plain text to ask for it. "
     "A core build requires budget and workload. Brand, appearance and paid accessories "
     "are optional; do not delay a requested build to ask about them. "
     "Do not end with a promise to search or build later: work stops when you reply. "
@@ -557,11 +563,30 @@ def _build_react_request_internal(
             for key, value in raw_requirements.items()
             if key == "revision" or (key != "schema_version" and value not in ({}, [], None))
         }
+        active_build_turn = (
+            context.build_mutation_allowed
+            or latest_build is not None
+            or (
+                context.pending is None
+                and any(task.kind == "BUILD" for task in context.completion_requirements)
+            )
+        )
+        projected_requirements = (
+            compact_requirements
+            if active_build_turn
+            else {"revision": context.requirements.revision}
+        )
         context_payload: dict[str, Any] = {
-            "requirements": compact_requirements,
+            "requirements": projected_requirements,
         }
         req_state_sections["requirements"] = context_payload["requirements"]
-        if context.completion_requirements:
+        waiting_build_only = (
+            context.pending is not None
+            and not active_build_turn
+            and bool(context.completion_requirements)
+            and all(task.kind == "BUILD" for task in context.completion_requirements)
+        )
+        if context.completion_requirements and not waiting_build_only:
             obligations = [
                 {
                     "index": index,
@@ -577,19 +602,32 @@ def _build_react_request_internal(
             context_payload["obligations"] = obligations
             req_state_sections["obligations"] = obligations
         if context.pending is not None:
-            context_payload["pending"] = context.pending.model_dump(mode="json")
+            pending_payload = context.pending.model_dump(mode="json")
+            if not active_build_turn and len(compact_requirements) > 1:
+                pending_payload["waiting_requirements"] = compact_requirements
+            context_payload["pending"] = pending_payload
             req_state_sections["pending"] = context_payload["pending"]
             if (
                 context.pending.missing_fields
-                and context.build_mutation_allowed
+                and (
+                    context.build_mutation_allowed
+                    or context.pending_build_continuation_available
+                )
                 and not context.read_only_turn
             ):
+                cont_id_hint = (
+                    f" (set continuation_task_id='{context.pending.task_message_id}')"
+                    if context.pending.task_message_id is not None
+                    else ""
+                )
                 pending_instr = (
-                    " If the latest user message supplies or changes a requirement for the pending build, "
-                    "call propose_requirements before replying. A short budget or workload answer "
-                    "to the pending question counts as user input. Copy a short reply verbatim into quote. "
-                    "Side questions or standalone product shopping can be answered "
-                    "without calling propose_requirements while preserving the pending build."
+                    " Pending context represents a waiting PC build task, NOT the default goal for a new topic. "
+                    "If the latest user message supplies or changes a requirement for the pending build, "
+                    f"call propose_requirements before replying{cont_id_hint}. "
+                    "A short budget or workload answer to the pending question counts as user input; "
+                    "copy it verbatim into quote. "
+                    "Side questions or standalone product shopping can be answered with catalog/research tools "
+                    "or plain text without calling propose_requirements while preserving the pending build."
                 )
                 instruction += pending_instr
                 system_prompt_only += pending_instr
