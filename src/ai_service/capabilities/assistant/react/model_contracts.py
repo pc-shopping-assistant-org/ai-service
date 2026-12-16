@@ -228,7 +228,7 @@ class EvidenceResultInput(Contract):
     )
     specs: CatalogFields = Field(
         default_factory=list,
-        description="Select exact specification keys for all refs, or use N:key per product (N is 1-based in refs; N: for missing data). Server renders values instead of prose.",
+        description="Optional technical specification keys for cited products (use N:key where N is 1-based in refs; N: for missing specs). Leave [] for general consultations or when only price/stock are needed.",
     )
     refs: list[Text] = Field(
         default_factory=list,

@@ -312,7 +312,10 @@ async def test_phase2_comparison_handles_minimal_schema_and_respond_bindings():
         ToolResult,
     )
     from ai_service.capabilities.assistant.react.dialogue import validate_response
-    from ai_service.capabilities.assistant.react.outcomes import validate_final_answer
+    from ai_service.capabilities.assistant.react.outcomes import (
+        AnswerValidationError,
+        validate_final_answer,
+    )
     from ai_service.capabilities.assistant.react.submissions import catalog_choices
     from ai_service.capabilities.assistant.react.tools import call_hash
     from ai_service.infrastructure.providers.react_model import _field_menu
@@ -366,9 +369,28 @@ async def test_phase2_comparison_handles_minimal_schema_and_respond_bindings():
     item_schema = schema["properties"]["results"]["items"]
     assert set(item_schema["properties"]) == {"explanation", "evidence", "specs", "missing_specs_for"}
     assert set(item_schema["required"]) == {"explanation", "evidence", "specs"}
-    answer = validate_final_answer(decision.action, [comp_res], ctx, ctx.completion_requirements, service)
+    # Unsupported FPS claim on catalog-only comparison must be rejected, never published.
+    with pytest.raises(AnswerValidationError, match="FPS"):
+        validate_final_answer(decision.action, [comp_res], ctx, ctx.completion_requirements, service)
+
+    # Grounded comparison explanation is preserved alongside canonical specs.
+    provider.model.response = AIMessage(content=json.dumps({
+        "results": [{
+            "explanation": "GPU Beta 12GB có 12GB VRAM và TDP 170W cao hơn GPU Alpha 8GB (8GB VRAM, 165W).",
+            "evidence": [1, 2],
+            "specs": ["1:tdp_watts", "1:vram_gb", "2:tdp_watts", "2:vram_gb"],
+        }]
+    }))
+    good_decision = await model.decide(
+        ctx.task_message, [comp_row], (),
+        RepairFeedback(code="TASK_INCOMPLETE", allowed_next_actions=[ActionKind.FINAL_ANSWER]),
+        ctx,
+    )
+    assert good_decision is not None
+    answer = validate_final_answer(good_decision.action, [comp_res], ctx, ctx.completion_requirements, service)
     assert answer.status == "COMPLETED"
     assert "165" in answer.text and "170" in answer.text and "200 FPS" not in answer.text
+    assert "GPU Beta 12GB có 12GB VRAM" in answer.text
 
     # B4: Reject empty specs=[] without missing_specs_for (no bypass)
     provider.model.response = AIMessage(content=json.dumps({
@@ -391,7 +413,7 @@ async def test_phase2_comparison_handles_minimal_schema_and_respond_bindings():
     large_menu = _field_menu(many_choices, model.limits)
     assert len(large_menu) == 8 * 14  # 112 handles
 
-    # B3 + B4: top-level price_vnd/in_stock binding suppresses unverified prose and works on RespondAction
+    # B3 + B4: top-level price_vnd/in_stock preserves grounded consultation, rejects unsupported FPS claims
     chat_ctx = context()
     chat_ctx.task_message = "GPU Alpha giá bao nhiêu và còn hàng không?"
     chat_ctx.completion_requirements = [CompletionRequirement(kind="ANSWER")]
@@ -404,7 +426,19 @@ async def test_phase2_comparison_handles_minimal_schema_and_respond_bindings():
     )
     search_row = ToolRecord(call=search_call, result=search_res, origin_run_id=chat_ctx.run_id)
     provider.model.response = AIMessage(content=json.dumps({
-        "results": [{"explanation": "Bịa FPS +15%", "evidence": [1], "specs": ["1:price_vnd", "1:in_stock"]}]
+        "results": [{"explanation": "Bịa 120 FPS cực mượt", "evidence": [1], "specs": ["1:price_vnd", "1:in_stock"]}]
+    }))
+    bad_chat_decision = await model.decide(
+        chat_ctx.task_message, [search_row], (),
+        RepairFeedback(code="TASK_INCOMPLETE", allowed_next_actions=[ActionKind.FINAL_ANSWER]),
+        chat_ctx,
+    )
+    assert bad_chat_decision is not None
+    with pytest.raises(AnswerValidationError, match="FPS"):
+        validate_final_answer(bad_chat_decision.action, [search_res], chat_ctx, chat_ctx.completion_requirements, service)
+
+    provider.model.response = AIMessage(content=json.dumps({
+        "results": [{"explanation": "GPU Alpha 8GB hiện có giá 7,990,000 VND và đang còn hàng.", "evidence": [1], "specs": ["1:price_vnd", "1:in_stock"]}]
     }))
     chat_decision = await model.decide(
         chat_ctx.task_message, [search_row], (),
@@ -419,7 +453,7 @@ async def test_phase2_comparison_handles_minimal_schema_and_respond_bindings():
     assert "7,990,000 VND" in chat_ans.text and "Còn hàng" in chat_ans.text
     assert "FPS" not in chat_ans.text and "price vnd" not in chat_ans.text
     respond_action = RespondAction(
-        text="Bịa FPS +15%",
+        text="GPU Alpha 8GB hiện có giá 7,990,000 VND và đang còn hàng.",
         evidence_refs=[p1.evidence_ref],
         catalog_bindings=chat_decision.action.answer.catalog_bindings,
     )

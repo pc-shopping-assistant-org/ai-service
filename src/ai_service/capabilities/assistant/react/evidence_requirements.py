@@ -578,12 +578,9 @@ def _supports(
 def requests_catalog_specs(
     message: str, context: ToolContext | None = None
 ) -> bool:
-    """Return True only when the task explicitly asks for technical specs or comparison,
-    not general product listing / price / availability queries."""
-    if context is not None and any(
-        task.kind == "COMPARE" for task in context.completion_requirements
-    ):
-        return True
+    """Return True only when the user explicitly asks for technical specs/attributes,
+    not general product listing, price/availability, or open-ended comparisons."""
+    del context
     folded = _fold(message)
     if _attributes(folded) - {"nvme"}:
         return True

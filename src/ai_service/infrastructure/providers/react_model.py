@@ -32,6 +32,7 @@ from ai_service.capabilities.assistant.react.contracts import (
     MAX_CATALOG_FIELDS,
     MAX_NATIVE_TOOL_CALLS,
     TOOL_SCHEMAS,
+    TOP_LEVEL_CATALOG_KEYS,
     AnswerCandidate,
     BuildResult,
     CatalogBinding,
@@ -509,6 +510,9 @@ def _build_react_request_internal(
                 spec_required = requests_catalog_specs(
                     (context.task_message if context else None) or message, context
                 )
+                has_technical_specs = any(
+                    key not in TOP_LEVEL_CATALOG_KEYS for _, key in field_menu.values()
+                )
                 product_indices = [i for i, c in enumerate(choices, 1) if c.ref is not None]
                 item["properties"]["specs"] = {
                     "type": "array",
@@ -521,7 +525,7 @@ def _build_react_request_internal(
                     "items": {"type": "integer", "enum": product_indices},
                     "description": "Product numbers from evidence missing a requested catalog spec. Leave [] if all requested specs are present.",
                 }
-                if all_products and spec_required:
+                if all_products and spec_required and has_technical_specs:
                     item["required"] = ["explanation", "evidence", "specs"]
                 instruction += (
                     " In specs, select ONLY the specific requested 'N:key' handles for products in evidence"
@@ -1176,6 +1180,9 @@ class NativeFlexibleModel:
                         transcript, context, context.task_message or message
                     ):
                         raise ValueError("Catalog evidence scope changed")
+                    has_technical_specs = any(
+                        key not in TOP_LEVEL_CATALOG_KEYS for _, key in field_menu.values()
+                    )
                     bindings = _resolve_catalog_selection(
                         results[0],
                         choices,
@@ -1183,7 +1190,8 @@ class NativeFlexibleModel:
                         require_specs=requests_catalog_specs(
                             (context.task_message if context else None) or message,
                             context,
-                        ),
+                        )
+                        and has_technical_specs,
                     )
                 submission = submission_decision(raw, transcript, context)
                 if bindings:

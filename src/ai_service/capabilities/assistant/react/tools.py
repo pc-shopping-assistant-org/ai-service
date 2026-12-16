@@ -345,6 +345,12 @@ class ToolDispatcher:
                     )
                     if chosen is None:
                         return rejected(ToolError.PRODUCT_NOT_FOUND)
+                    if not chosen.specifications:
+                        detail = await self.catalog.get(chosen.product_id)
+                        if detail is not None:
+                            detail = ProductEvidence.model_validate(detail.model_dump())
+                            if detail.product_id == chosen.product_id:
+                                chosen = detail
                     products.append(chosen)
                     seen_ids.add(chosen.product_id)
                 payload = ComparisonResult(products=products)
@@ -726,11 +732,26 @@ def _match_segment_products(
 def _verify_catalog_explanation_grounding(
     explanation_text: str,
     products: Sequence[ProductEvidence],
+    *,
+    catalog_only: bool = False,
 ) -> None:
-    """Reject unbound catalog explanations that state a contradictory price or swap
-    specifications across attributes (e.g. cores vs threads) or across products."""
+    """Reject catalog explanations that contradict verified prices/specs or state
+    unsupported numeric technical/FPS claims on catalog-only data."""
+    from ai_service.capabilities.assistant.requirements.units import (
+        MEASUREMENT,
+        UNIT_ALIASES,
+    )
+
     if not explanation_text or not products:
         return
+    if catalog_only:
+        for match in MEASUREMENT.finditer(explanation_text.casefold()):
+            if UNIT_ALIASES.get(match.group(2).casefold(), (None, 0))[0] == "FPS":
+                raise AnswerValidationError(
+                    "Catalog-only explanation cannot assert unsupported FPS measurements",
+                    repair_code="MISSING_EVIDENCE",
+                    missing_fields=["submit_result.explanation"],
+                )
     normalized_names = [_normalize_hardware_text(p.name) for p in products]
     token_sets = [set(_MODEL_DIGIT_TOKEN_RE.findall(name)) for name in normalized_names]
     unique_tokens = [
@@ -781,15 +802,22 @@ def _verify_catalog_explanation_grounding(
         # 2. Labeled attribute checks (cores, threads, tdp, vram, refresh_hz)
         for attr, patterns in _CATALOG_ATTR_PATTERNS.items():
             per_target = [_canonical_attr_values(p, attr) for p in targets]
-            if not all(per_target):
-                continue
-            allowed_vals = set().union(*per_target)
-            for pattern in patterns:
-                for match in pattern.finditer(clause):
-                    stated = _parse_decimal(match.group(1))
-                    if stated is not None and stated not in allowed_vals:
+            if all(per_target):
+                allowed_vals = set().union(*per_target)
+                for pattern in patterns:
+                    for match in pattern.finditer(clause):
+                        stated = _parse_decimal(match.group(1))
+                        if stated is not None and stated not in allowed_vals:
+                            raise AnswerValidationError(
+                                f"Catalog explanation states {attr}={stated} contradicting verified product specifications",
+                                repair_code="MISSING_EVIDENCE",
+                                missing_fields=["submit_result.specs"],
+                            )
+            elif catalog_only and not any(per_target):
+                for pattern in patterns:
+                    if pattern.search(clause):
                         raise AnswerValidationError(
-                            f"Catalog explanation states {attr}={stated} contradicting verified product specifications",
+                            f"Catalog explanation states unsupported {attr} not present in product specifications",
                             repair_code="MISSING_EVIDENCE",
                             missing_fields=["submit_result.specs"],
                         )
@@ -1195,6 +1223,12 @@ def validate_answer(
             missing_fields=["submit_result.refs"],
         )
     rendered_specs = False
+    rendered_technical_specs = False
+    rendered_product_refs: set[str] = set()
+    is_compare_task = any(task.kind == "COMPARE" for task in required)
+    is_compare = is_compare_task or any(
+        isinstance(item, ComparisonResult) for item in selected_results
+    )
     if catalog_only or bindings or candidate.specs:
         targets = {pid for task in required for pid in task.product_ids}
         for product in fallback_catalog_products:
@@ -1223,6 +1257,7 @@ def validate_answer(
             if not fields and not incomplete:
                 continue
             rendered_specs = True
+            rendered_product_refs.add(product.evidence_ref)
             if targets and product.product_id not in targets:
                 raise AnswerValidationError(
                     "Specification evidence outside the selected products",
@@ -1238,17 +1273,45 @@ def validate_answer(
                     incomplete = True
                     continue
                 if field not in TOP_LEVEL_CATALOG_KEYS:
+                    rendered_technical_specs = True
                     lines.append(f"  - {field.replace('_', ' ')}: {value}")
             if incomplete:
                 missing_specs = True
+                rendered_technical_specs = True
                 lines.append(
                     "  - Catalog chưa đủ dữ liệu để xác nhận toàn bộ thông số yêu cầu."
                 )
             canonical_blocks.append("\n".join(lines))
-    if fallback_catalog_products and not explanation_text and not rendered_specs:
-        canonical_blocks.append(
-            _format_product_fallback_lines(fallback_catalog_products)
-        )
+    if fallback_catalog_products:
+        unrendered_products = [
+            product
+            for product in fallback_catalog_products
+            if product.evidence_ref not in rendered_product_refs
+        ]
+        if (
+            unrendered_products
+            and (is_compare or not rendered_specs)
+            and (is_compare or not explanation_text)
+        ):
+            canonical_blocks.append(
+                _format_product_fallback_lines(unrendered_products)
+            )
+        if is_compare:
+            products_without_specs = [
+                product.name
+                for product in fallback_catalog_products
+                if not product.specifications
+            ]
+            if len(products_without_specs) == len(fallback_catalog_products):
+                canonical_blocks.append(
+                    "*Lưu ý: Catalog hiện chưa có thông số kỹ thuật chi tiết cho các sản phẩm trên; so sánh dựa trên giá bán và tình trạng tồn kho hiện có.*"
+                )
+            elif products_without_specs:
+                canonical_blocks.append(
+                    "*Lưu ý: Catalog hiện chưa có thông số kỹ thuật chi tiết cho: "
+                    + ", ".join(products_without_specs)
+                    + ".*"
+                )
 
     if web_pages:
         citations: list[str] = []
@@ -1350,6 +1413,17 @@ def validate_answer(
 
     if not has_verified_evidence and not canonical_blocks:
         raise ValueError("Answer completion has no renderable evidence")
+    suppress_catalog_explanation = (
+        rendered_technical_specs and catalog_only and not is_compare
+    )
+    if is_compare_task and not suppress_catalog_explanation:
+        bare_listing = _format_product_fallback_lines(fallback_catalog_products).strip()
+        if not explanation_text or explanation_text.strip() == bare_listing:
+            raise AnswerValidationError(
+                "Comparison completion requires a grounded consultation comparing the selected products, not only a bare product listing",
+                repair_code="TASK_INCOMPLETE",
+                missing_fields=["submit_result.explanation"],
+            )
     if (
         explanation_text
         and build is not None
@@ -1362,18 +1436,17 @@ def validate_answer(
     if (
         explanation_text
         and fallback_catalog_products
-        and not (rendered_specs and catalog_only)
+        and not suppress_catalog_explanation
     ):
         _verify_catalog_explanation_grounding(
-            explanation_text, fallback_catalog_products
+            explanation_text, fallback_catalog_products, catalog_only=catalog_only
         )
     sections: list[str] = []
-    if explanation_text and not (rendered_specs and catalog_only):
+    if explanation_text and not suppress_catalog_explanation:
         # Facts/financial output remain canonical in typed UI payloads and
-        # verified blocks below. This is explicitly an LLM interpretation.
-        # Catalog-only spec answers keep explanation suppressed so unverified
-        # catalog claims never leak; mixed web/build answers preserve their
-        # grounded explanation alongside canonical bound catalog specs.
+        # verified blocks below. Grounded consultation prose is preserved for
+        # comparisons, price/stock queries, and mixed answers; pure technical
+        # spec-only lookups render canonical DTO fields directly.
         sections.append(explanation_text)
     sections.extend(block for block in canonical_blocks if block.strip())
     if not sections:
