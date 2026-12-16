@@ -28,6 +28,8 @@ from ai_service.capabilities.web_search.research_contracts import (
     MAX_PAGES_PER_RESEARCH_CALL,
     MAX_PER_HOST_WEB_READS,
     MAX_RESEARCH_SEARCH_RESULTS,
+    MAX_RESEARCH_SOURCE_TIERS,
+    MAX_RESEARCH_SOURCES,
     BenchmarkCondition,
     HardwareResearchFocus,
     ResearchCompatibilityArgs,
@@ -550,6 +552,47 @@ def _subjects_covered(
     return required.issubset(covered | (extra or set()))
 
 
+def _per_subject_query(subject: str, request: ResearchRequest) -> str:
+    """Build a focused query for one uncovered subject without sibling subject tokens."""
+    other_tokens: set[str] = set()
+    subj_tokens = set(normalized(subject).split())
+    for sibling in request.subjects:
+        if sibling != subject:
+            other_tokens.update(normalized(sibling).split())
+    other_only = other_tokens - subj_tokens
+    kept_words = [
+        word
+        for word in request.query.query.split()
+        if normalized(word) not in other_only and normalized(word) != "vs"
+    ]
+    remainder = " ".join(kept_words).strip()
+    if normalized(subject) in normalized(remainder):
+        return remainder
+    return f"{subject} {remainder}".strip() if remainder else f"{subject} review"
+
+
+def _record_page_coverage(
+    page: ReadWebPageResult,
+    tier: SourceTier,
+    page_covered: set[str],
+    ordered_subjects: list[str],
+    page_subjects: dict[str, list[str]],
+    page_tiers: dict[str, str],
+    subject_tiers: dict[str, list[str]],
+) -> None:
+    if page.status != WebPageReadStatus.READABLE or not page.evidence_ref:
+        return
+    ordered = [s for s in ordered_subjects if s in page_covered]
+    page_tiers.setdefault(page.evidence_ref, tier.value)
+    existing = page_subjects.get(page.evidence_ref, [])
+    merged = list(dict.fromkeys([*existing, *ordered]))
+    page_subjects[page.evidence_ref] = merged
+    for subj in ordered:
+        tiers_for_subj = subject_tiers.setdefault(subj, [])
+        if tier.value not in tiers_for_subj:
+            tiers_for_subj.append(tier.value)
+
+
 async def research_sources(
     name: ToolName,
     args: ResearchArgs,
@@ -606,23 +649,26 @@ async def research_sources(
         sufficient_pages: list[ReadWebPageResult] = []
         subject_aligned_urls: set[str] = set()
         covered_subjects: set[str] = set()
+        subject_tiers: dict[str, list[str]] = {}
+        page_subjects: dict[str, list[str]] = {}
+        page_tiers: dict[str, str] = {}
         fallback_readable_pages: list[ReadWebPageResult] = []
         unreadable_seen: list[ReadWebPageResult] = []
         all_stage_pages: list[ReadWebPageResult] = []
         steps = []
         required_subjects = set(request.subjects)
+        single_authority_focus = (
+            name == ToolName.RESEARCH_DRIVER
+            or request.focus
+            in {
+                HardwareResearchFocus.OFFICIAL_SPECS.value,
+                ResearchMode.REQUIREMENTS.value,
+            }
+        )
 
         for tier, query in stages:
             # Never skip GENERAL_WEB fallback merely because an earlier tier had a READABLE
             # page (wrong SKU, shallow blurb, or missing one product in multi-product research).
-            single_authority_focus = (
-                name == ToolName.RESEARCH_DRIVER
-                or request.focus
-                in {
-                    HardwareResearchFocus.OFFICIAL_SPECS.value,
-                    ResearchMode.REQUIREMENTS.value,
-                }
-            )
             if (
                 tier == SourceTier.GENERAL_WEB
                 and _subjects_covered(required_subjects, covered_subjects)
@@ -731,16 +777,36 @@ async def research_sources(
                             subject_aligned_urls.add(page.url)
                         if page.status == WebPageReadStatus.READABLE:
                             # Never bypass subject validation solely because a domain is authoritative.
-                            authoritative_spec_hit = (
-                                subject_aligned
-                                and tier in {SourceTier.OFFICIAL, SourceTier.STORE_LISTING}
-                                and single_authority_focus
+                            authoritative_spec_hit = subject_aligned and (
+                                tier == SourceTier.OFFICIAL
+                                or (
+                                    tier == SourceTier.STORE_LISTING
+                                    and single_authority_focus
+                                )
                             )
                             if (subject_aligned and query_relevant) or authoritative_spec_hit:
                                 stage_sufficient.append(page)
                                 stage_covered.update(page_covered)
+                                _record_page_coverage(
+                                    page,
+                                    tier,
+                                    page_covered,
+                                    request.subjects,
+                                    page_subjects,
+                                    page_tiers,
+                                    subject_tiers,
+                                )
                             else:
                                 stage_fallback.append(page)
+                                _record_page_coverage(
+                                    page,
+                                    tier,
+                                    page_covered,
+                                    request.subjects,
+                                    page_subjects,
+                                    page_tiers,
+                                    subject_tiers,
+                                )
                         else:
                             stage_unreadable.append(page)
                     if budget_hit:
@@ -795,17 +861,203 @@ async def research_sources(
                 and single_authority_focus
             ):
                 break
+
+        # Phase 3: If a multi-subject combined query left uncovered subjects, run bounded
+        # per-subject fallback searches strictly within the remaining page-fetch budget.
+        if (
+            len(required_subjects) > 1
+            and not _subjects_covered(required_subjects, covered_subjects)
+            and pages_fetched_count < MAX_PAGES_PER_RESEARCH_CALL
+            and request.source_preference != "OFFICIAL"
+        ):
+            review_domains = policy.review_domains(request.review_focus or request.focus)
+            for subject in request.subjects:
+                if subject in covered_subjects:
+                    continue
+                if pages_fetched_count >= MAX_PAGES_PER_RESEARCH_CALL:
+                    break
+                sub_query_text = _per_subject_query(subject, request)
+                fallback_tiers: list[tuple[SourceTier, WebSearchQuery]] = []
+                if review_domains and not single_authority_focus:
+                    fallback_tiers.append(
+                        (
+                            SourceTier.INDEPENDENT_REVIEW,
+                            request.query.model_copy(
+                                update={
+                                    "query": sub_query_text,
+                                    "target_domains": review_domains,
+                                }
+                            ),
+                        )
+                    )
+                if policy.allow_general_fallback:
+                    fallback_tiers.append(
+                        (
+                            SourceTier.GENERAL_WEB,
+                            request.query.model_copy(
+                                update={
+                                    "query": sub_query_text,
+                                    "target_domains": [],
+                                }
+                            ),
+                        )
+                    )
+                sub_official_domains = (
+                    policy.official_domains(subject, request.brand)
+                    if request.official_subjects is None
+                    else []
+                )
+                if sub_official_domains and request.source_preference != "REVIEWS":
+                    fallback_tiers.append(
+                        (
+                            SourceTier.OFFICIAL,
+                            request.query.model_copy(
+                                update={
+                                    "query": f"{subject} official product specifications support",
+                                    "category": WebSearchCategory.VENDOR_SPECS,
+                                    "target_domains": sub_official_domains,
+                                }
+                            ),
+                        )
+                    )
+                for fb_tier, fb_query in fallback_tiers:
+                    if subject in covered_subjects:
+                        break
+                    if pages_fetched_count >= MAX_PAGES_PER_RESEARCH_CALL:
+                        break
+                    found = await search.search(fb_query)
+                    fb_candidates = [
+                        item
+                        for item in found.items
+                        if found.note != ToolError.WEB_SEARCH_UNAVAILABLE
+                        and (
+                            fb_tier == SourceTier.GENERAL_WEB
+                            or within_domains(item.url, fb_query.target_domains)
+                        )
+                    ]
+                    fb_candidates = rank_search_candidates(
+                        [subject],
+                        fb_query.query,
+                        fb_candidates,
+                        tier=fb_tier.value,
+                        deduplicate=True,
+                    )
+                    fb_results: list[SearchWebItem] = []
+                    for item in fb_candidates:
+                        if item.url not in seen_urls:
+                            fb_results.append(
+                                SearchWebItem(
+                                    title=item.title[:500],
+                                    url=item.url[:2000],
+                                    snippet=item.snippet[:2000],
+                                )
+                            )
+                            seen_urls.add(item.url)
+                        if len(fb_results) >= 3:
+                            break
+                    fb_pages: list[ReadWebPageResult] = []
+                    if found.note != ToolError.WEB_SEARCH_UNAVAILABLE and fb_results:
+                        for source_item in fb_results:
+                            if subject in covered_subjects:
+                                break
+                            if pages_fetched_count >= MAX_PAGES_PER_RESEARCH_CALL:
+                                break
+                            (outcome,) = await asyncio.gather(
+                                _read_bounded(source_item.url),
+                                return_exceptions=True,
+                            )
+                            if isinstance(outcome, asyncio.CancelledError):
+                                raise outcome
+                            if isinstance(outcome, AttemptRejected):
+                                break
+                            if isinstance(outcome, BaseException):
+                                logger.debug(
+                                    "research.fallback_read_failed url=%s error=%s",
+                                    source_item.url,
+                                    type(outcome).__name__,
+                                )
+                                continue
+                            raw_page = outcome
+                            if fb_tier != SourceTier.GENERAL_WEB and not within_domains(
+                                raw_page.final_url, fb_query.target_domains
+                            ):
+                                continue
+                            page, page_covered, query_relevant = (
+                                build_research_page_evidence(
+                                    source_item.url,
+                                    raw_page,
+                                    query=fb_query.query,
+                                    subjects=request.subjects,
+                                )
+                            )
+                            if page.status == WebPageReadStatus.READABLE:
+                                if page_covered:
+                                    subject_aligned_urls.add(page.url)
+                                _record_page_coverage(
+                                    page,
+                                    fb_tier,
+                                    page_covered,
+                                    request.subjects,
+                                    page_subjects,
+                                    page_tiers,
+                                    subject_tiers,
+                                )
+                                fb_pages.append(page)
+                                all_stage_pages.append(page)
+                                if subject in page_covered and (
+                                    query_relevant or fb_tier == SourceTier.OFFICIAL
+                                ):
+                                    sufficient_pages.append(page)
+                                    covered_subjects.update(page_covered)
+                                else:
+                                    fallback_readable_pages.append(page)
+                            else:
+                                unreadable_seen.append(page)
+                    fb_status = source_status(
+                        fb_results,
+                        fb_pages,
+                        unavailable=found.note == ToolError.WEB_SEARCH_UNAVAILABLE,
+                    )
+                    steps.append(
+                        ResearchSearchStep(
+                            tier=fb_tier,
+                            query=fb_query.query,
+                            target_domains=fb_query.target_domains,
+                            status=fb_status,
+                            result_urls=[item.url for item in fb_results],
+                        )
+                    )
+                    results.extend(fb_results)
+
         # Keep every tier's selected pages (e.g. OFFICIAL + INDEPENDENT_REVIEW); within each
         # tier, subject-aligned & query-relevant pages were already ranked first.
         sufficient_urls = {page.url for page in sufficient_pages}
+        dedup_pages: list[ReadWebPageResult] = []
+        seen_page_urls: set[str] = set()
+        for page in all_stage_pages:
+            if page.url not in seen_page_urls:
+                seen_page_urls.add(page.url)
+                dedup_pages.append(page)
         ranked_pages = sorted(
-            all_stage_pages,
+            dedup_pages,
             key=lambda page: (
                 page.url not in sufficient_urls,
                 page.url not in subject_aligned_urls,
             ),
         )  # stable: sufficient first, then subject-aligned ahead of wrong-SKU pages
-        selected_pages = ranked_pages or unreadable_seen[: request.max_sources]
+        max_pages = MAX_RESEARCH_SOURCES * MAX_RESEARCH_SOURCE_TIERS
+        selected_pages = (
+            ranked_pages[:max_pages]
+            if ranked_pages
+            else unreadable_seen[: request.max_sources]
+        )
+        # Bound results to contract capacity while guaranteeing every selected page URL is retained.
+        max_results = MAX_RESEARCH_SEARCH_RESULTS * MAX_RESEARCH_SOURCE_TIERS
+        if len(results) > max_results:
+            kept_page_urls = {page.url for page in selected_pages}
+            pinned = [item for item in results if item.url in kept_page_urls]
+            extras = [item for item in results if item.url not in kept_page_urls]
+            results = (pinned + extras)[:max_results]
         status = source_status(
             results,
             selected_pages,
@@ -814,6 +1066,21 @@ async def research_sources(
         )
         if not stages:
             status = ResearchSourceStatus.SOURCE_UNRESOLVED
+        selected_refs = {
+            page.evidence_ref for page in selected_pages if page.evidence_ref
+        }
+        ordered_covered = [s for s in request.subjects if s in covered_subjects]
+        ordered_missing = [s for s in request.subjects if s not in covered_subjects]
+        section_page_subjects = {
+            ref: subs
+            for ref, subs in page_subjects.items()
+            if ref in selected_refs
+        }
+        section_page_tiers = {
+            ref: tier_name
+            for ref, tier_name in page_tiers.items()
+            if ref in selected_refs
+        }
         sections.append(
             ResearchSection(
                 subjects=request.subjects,
@@ -824,6 +1091,13 @@ async def research_sources(
                 search_steps=steps,
                 results=results,
                 pages=selected_pages,
+                covered_subjects=ordered_covered,
+                missing_subjects=ordered_missing,
+                covered_tiers={
+                    s: subject_tiers[s] for s in ordered_covered if s in subject_tiers
+                },
+                page_subjects=section_page_subjects,
+                page_tiers=section_page_tiers,
             )
         )
     missing = []

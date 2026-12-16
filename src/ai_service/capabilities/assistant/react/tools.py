@@ -43,9 +43,13 @@ from ai_service.capabilities.web_search.research_contracts import (
     ResearchDriverArgs,
     ResearchHardwareArgs,
     ResearchPCBuildArgs,
+    ResearchSourceStatus,
     ResearchWorkloadArgs,
 )
-from ai_service.capabilities.web_search.source_policy import ResearchSourcePolicy
+from ai_service.capabilities.web_search.source_policy import (
+    ResearchSourcePolicy,
+    SourceTier,
+)
 
 from .contracts import (
     MAX_SELECTED_PRODUCTS,
@@ -1386,6 +1390,42 @@ def validate_answer(
             canonical_blocks.append(candidate_body)
             has_verified_evidence = True
 
+    # Prevent internal web evidence/passage references from leaking into user-facing prose
+    # using exact canonical ledger refs (no regex heuristics).
+    internal_web_refs: set[str] = set()
+    for item in ledger:
+        for page in result_web_pages(item.result):
+            if page.evidence_ref:
+                internal_web_refs.add(page.evidence_ref)
+            for passage in page.passages:
+                internal_web_refs.add(passage.evidence_ref)
+            for page_fact in page.facts:
+                internal_web_refs.add(page_fact.evidence_ref)
+    if internal_web_refs:
+        prose_to_check: list[str] = []
+        if explanation_text:
+            prose_to_check.append(explanation_text)
+        if candidate.review is not None:
+            prose_to_check.extend(
+                [
+                    candidate.review.summary,
+                    candidate.review.verdict,
+                    *candidate.review.pros,
+                    *candidate.review.cons,
+                ]
+            )
+        if any(
+            ref in text for text in prose_to_check for ref in internal_web_refs
+        ):
+            raise AnswerValidationError(
+                "User-facing prose must not expose internal web evidence or passage references",
+                repair_code="INVALID_ACTION",
+                missing_fields=["remove_internal_refs_from_text"],
+            )
+
+    partial_research = False
+    is_built_answer = build is not None and build.receipt.outcome == "BUILT"
+    selected_web_refs = selected | {ex.evidence_ref for ex in candidate.web_excerpts}
     for payload in selected_results:
         if isinstance(payload, ResearchResult):
             research_lines = [
@@ -1400,6 +1440,68 @@ def validate_answer(
                     for section in payload.sections
                 ),
             ]
+            for section in payload.sections:
+                if section.page_subjects is None:
+                    continue
+                cited_page_refs = {
+                    page.evidence_ref
+                    for page in section.pages
+                    if page.evidence_ref
+                    and (
+                        page.evidence_ref in selected_web_refs
+                        or any(fact.evidence_ref in selected for fact in page.facts)
+                    )
+                }
+                if not cited_page_refs:
+                    continue
+                missing_from_retrieval = list(section.missing_subjects or [])
+                missing_set = set(missing_from_retrieval)
+                cited_subjects = {
+                    subj
+                    for ref in cited_page_refs
+                    for subj in section.page_subjects.get(ref, [])
+                }
+                omitted_from_selection = [
+                    subj
+                    for subj in section.subjects
+                    if subj not in cited_subjects and subj not in missing_set
+                ]
+                if omitted_from_selection:
+                    raise AnswerValidationError(
+                        "Selected web evidence does not cover all researched subjects: "
+                        + ", ".join(omitted_from_selection),
+                        repair_code="MISSING_EVIDENCE",
+                        missing_fields=["submit_result.refs"],
+                    )
+                if missing_from_retrieval:
+                    if not is_built_answer:
+                        partial_research = True
+                    research_lines.append(
+                        "Chưa có đủ nguồn bằng chứng đọc được cho: "
+                        + ", ".join(missing_from_retrieval)
+                        + "."
+                    )
+                review_unavailable = any(
+                    step.tier == SourceTier.INDEPENDENT_REVIEW
+                    for step in section.search_steps
+                ) and not any(
+                    step.tier
+                    in {SourceTier.INDEPENDENT_REVIEW, SourceTier.GENERAL_WEB}
+                    and step.status == ResearchSourceStatus.READABLE
+                    for step in section.search_steps
+                )
+                cited_tiers = {
+                    section.page_tiers[ref]
+                    for ref in cited_page_refs
+                    if section.page_tiers and ref in section.page_tiers
+                }
+                if review_unavailable and cited_tiers == {SourceTier.OFFICIAL.value}:
+                    if not is_built_answer:
+                        partial_research = True
+                    research_lines.append(
+                        "Lưu ý: Chỉ truy xuất được nguồn chính hãng/thông số nhà sản xuất, "
+                        "chưa có bài đánh giá độc lập thực tế cho yêu cầu này."
+                    )
             if payload.missing_conditions:
                 research_lines.append(
                     "Điều kiện benchmark chưa được cung cấp: "
@@ -1454,6 +1556,7 @@ def validate_answer(
     return ValidatedAnswer(
         text="\n\n".join(sections),
         missing_specs=missing_specs,
+        partial_research=partial_research,
         status="COMPLETED",
         evidence_refs=candidate.evidence_refs,
         build_ref=candidate.build_ref,

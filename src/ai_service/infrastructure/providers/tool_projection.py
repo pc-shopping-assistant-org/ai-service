@@ -45,6 +45,7 @@ def _source(
     *,
     query: str | None = None,
     passage_scores: dict[int, list[float]] | None = None,
+    section: ResearchSection | None = None,
 ) -> dict[str, Any]:
     source: dict[str, Any] = {
         "url": page.final_url or page.url,
@@ -54,6 +55,11 @@ def _source(
         source["title"] = page.title
     if page.evidence_ref:
         source["evidence_ref"] = page.evidence_ref
+        if section is not None:
+            if section.page_tiers and page.evidence_ref in section.page_tiers:
+                source["tier"] = section.page_tiers[page.evidence_ref]
+            if section.page_subjects and page.evidence_ref in section.page_subjects:
+                source["covered_subjects"] = section.page_subjects[page.evidence_ref]
     if page.passages and page.evidence_ref:
         # Project directly from stored immutable canonical passages (NEVER re-chunking).
         total_passages = page.total_passages or len(page.passages)
@@ -90,7 +96,7 @@ def _section(
     *,
     passage_scores: dict[int, list[float]] | None = None,
 ) -> dict[str, Any]:
-    return {
+    projected: dict[str, Any] = {
         "subjects": section.subjects,
         "focus": section.focus,
         "status": section.status.value,
@@ -99,10 +105,22 @@ def _section(
         # to know which source tiers produced nothing to avoid overclaiming.
         "tiers": {step.tier.value: step.status.value for step in section.search_steps},
         "sources": [
-            _source(page, query=section.query, passage_scores=passage_scores)
+            _source(
+                page,
+                query=section.query,
+                passage_scores=passage_scores,
+                section=section,
+            )
             for page in section.pages
         ],
     }
+    if section.covered_subjects is not None:
+        projected["covered_subjects"] = section.covered_subjects
+    if section.missing_subjects is not None:
+        projected["missing_subjects"] = section.missing_subjects
+    if section.covered_tiers is not None:
+        projected["covered_tiers"] = section.covered_tiers
+    return projected
 
 
 def _research_payload(result: ToolResult, research: ResearchResult, limit: int) -> str:

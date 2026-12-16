@@ -477,7 +477,8 @@ class ResearchSection(Contract):
     status: ResearchSourceStatus
     official_source_status: OfficialSourceStatus = OfficialSourceStatus.UNKNOWN
     search_steps: list[ResearchSearchStep] = Field(
-        default_factory=list, max_length=MAX_RESEARCH_SOURCE_TIERS
+        default_factory=list,
+        max_length=MAX_RESEARCH_SOURCE_TIERS * (MAX_RESEARCH_SUBJECTS + 1),
     )
     results: list[SearchWebItem] = Field(
         default_factory=list,
@@ -486,6 +487,28 @@ class ResearchSection(Contract):
     pages: list[ReadWebPageResult] = Field(
         default_factory=list,
         max_length=MAX_RESEARCH_SOURCES * MAX_RESEARCH_SOURCE_TIERS,
+    )
+    covered_subjects: list[Text] | None = Field(
+        default=None,
+        max_length=MAX_RESEARCH_SUBJECTS,
+        exclude_if=lambda value: value is None,
+    )
+    missing_subjects: list[Text] | None = Field(
+        default=None,
+        max_length=MAX_RESEARCH_SUBJECTS,
+        exclude_if=lambda value: value is None,
+    )
+    covered_tiers: dict[Text, list[Text]] | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
+    page_subjects: dict[Text, list[Text]] | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
+    page_tiers: dict[Text, Text] | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
     )
 
     @model_validator(mode="after")
@@ -845,6 +868,7 @@ class ConversationResponse(Contract):
 
 class ValidatedAnswer(Contract):
     missing_specs: bool = False
+    partial_research: bool = False
     text: Text
     status: Literal["COMPLETED", "WAITING_INPUT"]
     evidence_refs: list[Text]

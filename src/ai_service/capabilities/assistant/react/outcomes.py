@@ -590,6 +590,15 @@ def _validate_outcome(
             evidence_refs=validated.evidence_refs,
             task_outcomes=[TaskOutcome(task=task, status="UNRESOLVED") for task in required],
         )
+    if validated.partial_research:
+        return FlexibleAnswer(
+            text=validated.text,
+            status="UNRESOLVED",
+            outcome="INSUFFICIENT_EVIDENCE",
+            reason="SOURCE_UNAVAILABLE",
+            evidence_refs=validated.evidence_refs,
+            task_outcomes=[TaskOutcome(task=task, status="UNRESOLVED") for task in required],
+        )
     return completed_answer(validated, required)
 
 
@@ -627,7 +636,10 @@ def validate_task_answers(
                 )
             single = FinalAnswerAction(**part.model_dump(exclude={"task_index"}))
             result = _validate_outcome(single, ledger, context, [task], service)
-            if result.outcome != part.outcome and result.reason != "PRODUCT_FOUND_BUT_SPEC_MISSING":
+            if result.outcome != part.outcome and result.reason not in {
+                "PRODUCT_FOUND_BUT_SPEC_MISSING",
+                "SOURCE_UNAVAILABLE",
+            }:
                 raise ValueError("Task outcome differs from the proven result")
         except ValueError as exc:
             raise InvalidTaskAnswer([index]) from exc

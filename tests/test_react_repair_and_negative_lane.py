@@ -158,7 +158,7 @@ async def test_research_submission_recovers_only_authorized_quote_refs(selection
         ScopedWebPageReader(content=content),
     )
     call = ToolCall(
-        call_id="research", name="research_hardware", arguments={"model": "RTX 5070"}
+        call_id="research", name="research_hardware", arguments={"model": "RTX 4070 Super"}
     )
     result = await dispatcher.execute(call, trusted)
     ref = result.evidence_refs[0]
