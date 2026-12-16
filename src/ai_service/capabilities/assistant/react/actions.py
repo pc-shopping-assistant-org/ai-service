@@ -2,6 +2,7 @@
 
 from enum import StrEnum
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import Field, JsonValue, StrictInt, ValidationError, model_validator
 
@@ -51,6 +52,10 @@ class ProposeRequirementsAction(Contract):
     draft: RequirementDraft
     # If supplied, this is agent-authored proposal text, never USER provenance.
     source_text: Text | None = Field(default=None, max_length=4000)
+    # Explicit binding to an accepted pending BUILD task when continuing clarification.
+    continuation_task_id: UUID | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def requirement_only(self) -> "ProposeRequirementsAction":

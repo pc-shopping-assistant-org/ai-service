@@ -6,6 +6,7 @@ import json
 import logging
 from collections.abc import Coroutine
 from typing import Any, Protocol, TypedDict, cast
+from uuid import UUID
 
 logger = logging.getLogger(__name__)
 
@@ -15,6 +16,7 @@ from ai_service.capabilities.assistant.react.action_policy import (
     ActionOffer,
     ActionPolicyConfig,
     derive_build_mutation_authority,
+    has_pending_build_continuation_authority,
     is_read_request,
     request_access,
     requests_build,
@@ -70,6 +72,9 @@ from ai_service.capabilities.assistant.requirements.quantity_clarification impor
 )
 from ai_service.capabilities.assistant.requirements.resolver import RequirementDraft
 from ai_service.capabilities.assistant.requirements.tasks import TaskDraftBatch
+from ai_service.capabilities.assistant.requirements.user_admission import (
+    decode_user_requirement_receipt,
+)
 from ai_service.capabilities.assistant.stateful_contracts import (
     ClarificationReplyV1,
     UnitClarificationReplyV1,
@@ -307,6 +312,9 @@ class FlexibleRuntime:
             else is_read_request(state.get("message", ""))
         )
         value.build_mutation_allowed = self.build_mutation_allowed(state, value)
+        value.pending_build_continuation_available = (
+            self.pending_build_continuation_task_id(state, value) is not None
+        )
         value.requirements = CanonicalRequirementState.model_validate(
             state.get("working_requirements", self.trusted.requirements.model_dump())
         )
@@ -351,6 +359,30 @@ class FlexibleRuntime:
             raise ValueError("ToolContext field bounds exceeded")
         return value
 
+    def pending_build_continuation_task_id(
+        self, state: FlexibleState, context: ToolContext
+    ) -> UUID | None:
+        if context.read_only_turn or state.get("side_read") or self.publication is None:
+            return None
+        return self.publication.pending_build_continuation_task_id(
+            side_read=bool(state.get("side_read"))
+        )
+
+    def has_admitted_build_continuation(
+        self, state: FlexibleState, context: ToolContext
+    ) -> bool:
+        expected = self.pending_build_continuation_task_id(state, context)
+        if expected is None or not state.get("user_receipts"):
+            return False
+        message = state.get("message", "")
+        for raw in state.get("user_receipts", []):
+            receipt = decode_user_requirement_receipt(raw, message=message)
+            if has_pending_build_continuation_authority(
+                receipt.proposed.continuation_task_id, expected
+            ):
+                return True
+        return False
+
     def build_mutation_allowed(self, state: FlexibleState, context: ToolContext) -> bool:
         if context.read_only_turn or state.get("side_read"):
             return False
@@ -378,17 +410,19 @@ class FlexibleRuntime:
         if self.publication.discard_pending:
             return False
         genuine_task_build = requests_build(self.publication.task_message)
-        continued = any(
-            (self.publication.confirmation, self.publication.reference_reply,
-             self.publication.unit_reply, self.publication.task_reply)
-        ) or bool(state.get("user_receipts") or state.get("free_resolution_reply"))
-        if self.publication.dialogue_continuation or continued:
-            return (
-                (continued or self.build_mutation_allowed(state, context))
-                and (
-                    (fixed_build and genuine_task_build)
-                    or (self.publication.confirmation is not None and genuine_task_build)
-                )
+        typed_continued = any(
+            (
+                self.publication.confirmation,
+                self.publication.reference_reply,
+                self.publication.unit_reply,
+                self.publication.task_reply,
+            )
+        ) or bool(state.get("free_resolution_reply"))
+        admitted_continuation = self.has_admitted_build_continuation(state, context)
+        if self.publication.dialogue_continuation or typed_continued:
+            return (typed_continued or admitted_continuation) and (
+                (fixed_build and genuine_task_build)
+                or (self.publication.confirmation is not None and genuine_task_build)
             )
         return False
 

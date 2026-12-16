@@ -698,6 +698,14 @@ class ControlRecord(Contract):
 class PendingConversationContext(Contract):
     """Model-facing pending data; never a confirmation or mutation command."""
 
+    task_message_id: UUID | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    task_message: Text | None = Field(
+        default=None,
+        max_length=MAX_TURN_MESSAGE_CHARS,
+        exclude_if=lambda value: value is None,
+    )
     question: Text
     missing_fields: list[CompilationReason] = Field(
         default_factory=list,
@@ -727,6 +735,9 @@ class ToolContext(Contract):
     execution_allowed: bool
     read_only_turn: bool = Field(default=False, exclude_if=lambda value: not value)
     build_mutation_allowed: bool = Field(
+        default=False, exclude_if=lambda value: not value
+    )
+    pending_build_continuation_available: bool = Field(
         default=False, exclude_if=lambda value: not value
     )
     catalog_ready: bool = True

@@ -18,6 +18,7 @@ from ai_service.capabilities.assistant.react.action_policy import (
     RequestIntent,
     TurnRoute,
     catalog_feedback,
+    has_pending_build_continuation_authority,
     relevant_offer,
     required_read,
     requires_catalog,
@@ -85,6 +86,7 @@ from ai_service.capabilities.assistant.react.submission_normalization import (
 )
 from ai_service.capabilities.assistant.react.submissions import (
     catalog_choices,
+    evidence_requirements,
     is_negative_lookup_result,
     is_unavailable_tool_result,
 )
@@ -110,6 +112,10 @@ from ai_service.capabilities.assistant.requirements.pending_resolution import (
     PendingResolution,
 )
 from ai_service.capabilities.assistant.requirements.resolver import DraftItem
+from ai_service.capabilities.assistant.requirements.tasks import (
+    TaskDraftBatch,
+    validate_requirement_build_spans,
+)
 from ai_service.capabilities.assistant.requirements.units import verify_quantity
 from ai_service.capabilities.assistant.requirements.user_admission import (
     UserRequirementReceipt,
@@ -692,10 +698,63 @@ def build_loop_nodes(
             },
         )
 
+    def _propose_authorized(
+        state: FlexibleState, ctx: ToolContext, action: ProposeRequirementsAction
+    ) -> bool:
+        if ctx.read_only_turn:
+            return False
+        if ctx.build_mutation_allowed:
+            return True
+        expected_id = runtime.pending_build_continuation_task_id(state, ctx)
+        return has_pending_build_continuation_authority(
+            action.continuation_task_id, expected_id
+        )
+
+    def _reject_unauthorized_propose(
+        state: FlexibleState, ctx: ToolContext
+    ) -> FlexibleState:
+        observe_action("action_rejected", reason="BUILD_MUTATION_NOT_AUTHORIZED")
+        expected_id = runtime.pending_build_continuation_task_id(state, ctx)
+        if expected_id is not None:
+            return repair_or_fallback(
+                state,
+                "INVALID_ACTION",
+                [
+                    (
+                        f"propose_requirements requires continuation_task_id='{expected_id}' "
+                        "ONLY when the user is answering the pending PC build clarification; "
+                        "for standalone product shopping or another topic, use catalog/research tools or respond directly."
+                    )
+                ],
+                next_actions=[
+                    a for a in ActionKind if a != ActionKind.ASK_CLARIFICATION
+                ],
+            )
+        return repair_or_fallback(
+            state,
+            "INVALID_ACTION",
+            [
+                (
+                    "propose_requirements is only allowed for PC build requests; "
+                    "use catalog/research tools or respond directly for standalone product shopping."
+                )
+            ],
+            next_actions=[
+                a
+                for a in ActionKind
+                if a not in {ActionKind.PROPOSE_REQUIREMENTS, ActionKind.ASK_CLARIFICATION}
+            ],
+        )
+
     async def validate(state: FlexibleState) -> FlexibleState:
         if state.get("decision") is None:
-            if state.get("unsupported_repair") and runtime.current(state).build_mutation_allowed:
-                return ask_unsupported(state)
+            if pending := state.get("unsupported_repair"):
+                ctx_check = runtime.current(state)
+                original_prop = ProposeRequirementsAction.model_validate(
+                    pending["receipt"]["proposed"]
+                )
+                if _propose_authorized(state, ctx_check, original_prop):
+                    return ask_unsupported(state)
             reason = state.get("last_rejection_reason")
             rejection_code = state.get("last_rejection_code") or "INVALID_ACTION"
             prev_feedback = (
@@ -730,25 +789,13 @@ def build_loop_nodes(
         action = decision.action
         ctx = runtime.current(state)
         if pending := state.get("unsupported_repair"):
-            if not ctx.build_mutation_allowed:
-                return repair_or_fallback(
-                    state,
-                    "INVALID_ACTION",
-                    [
-                        (
-                            "propose_requirements is only allowed for PC build requests; "
-                            "use catalog/research tools or respond directly for standalone product shopping."
-                        )
-                    ],
-                    next_actions=[
-                        a
-                        for a in ActionKind
-                        if a not in {ActionKind.PROPOSE_REQUIREMENTS, ActionKind.ASK_CLARIFICATION}
-                    ],
-                )
+            original = ProposeRequirementsAction.model_validate(pending["receipt"]["proposed"])
+            if not _propose_authorized(state, ctx, original):
+                return _reject_unauthorized_propose(state, ctx)
             if not isinstance(action, ProposeRequirementsAction) or action.source_text:
                 return ask_unsupported(state)
-            original = ProposeRequirementsAction.model_validate(pending["receipt"]["proposed"])
+            if not _propose_authorized(state, ctx, action):
+                return ask_unsupported(state)
             remaining = list(action.draft.items)
             for item in original.draft.items:
                 if item in remaining:
@@ -793,25 +840,10 @@ def build_loop_nodes(
             ):
                 observe_action("action_rejected", reason="CONTROL_NOT_ELIGIBLE")
                 return repair_or_fallback(state, "INVALID_ACTION")
-        if isinstance(action, ProposeRequirementsAction) and (
-            ctx.read_only_turn or not ctx.build_mutation_allowed
+        if isinstance(action, ProposeRequirementsAction) and not _propose_authorized(
+            state, ctx, action
         ):
-            observe_action("action_rejected", reason="BUILD_MUTATION_NOT_AUTHORIZED")
-            return repair_or_fallback(
-                state,
-                "INVALID_ACTION",
-                [
-                    (
-                        "propose_requirements is only allowed for PC build requests; "
-                        "use catalog/research tools or respond directly for standalone product shopping."
-                    )
-                ],
-                next_actions=[
-                    a
-                    for a in ActionKind
-                    if a not in {ActionKind.PROPOSE_REQUIREMENTS, ActionKind.ASK_CLARIFICATION}
-                ],
-            )
+            return _reject_unauthorized_propose(state, ctx)
         if decision.control_call and decision.control_call.call_id in {
             entry.call.call_id for entry in entries
         } | {entry.call.call_id for entry in ctx.control_history}:
@@ -1226,7 +1258,10 @@ def build_loop_nodes(
                     decision,
                 )
             if (
-                not ctx.build_mutation_allowed
+                not (
+                    ctx.build_mutation_allowed
+                    or runtime.has_admitted_build_continuation(state, ctx)
+                )
                 or not runtime.has_build_request(state, ctx)
                 or not any(task.kind == "BUILD" for task in ctx.completion_requirements)
             ):
@@ -1300,14 +1335,40 @@ def build_loop_nodes(
                 ],
             )
         transcript = project_current_tools(entries, ctx)
+        validation_ctx = ctx
+        validation_tasks = ctx.completion_requirements
+        validation_message = evidence_message(state)
+        if (
+            runtime.publication is not None
+            and runtime.publication.dialogue_continuation
+            and not state.get("side_read")
+            and not state.get("user_receipts")
+            and ctx.requirements == runtime.trusted.requirements
+            and action.outcome
+            in {"ANSWERED", "INSUFFICIENT_EVIDENCE", "DEPENDENCY_UNAVAILABLE"}
+            and action.answer.build_ref is None
+            and not any(
+                entry.call.name == ToolName.BUILD_PC
+                and entry.origin_run_id == ctx.run_id
+                for entry in entries
+            )
+        ):
+            side_ctx = ctx.model_copy(
+                update={"read_only_turn": True, "build_mutation_allowed": False}
+            )
+            side_tasks = evidence_requirements(state.get("decision"), entries, side_ctx)
+            if side_tasks and not any(task.kind == "BUILD" for task in side_tasks):
+                validation_ctx = side_ctx
+                validation_tasks = side_tasks
+                validation_message = state["message"]
         try:
             answer = validate_final_answer(
                 action,
                 [entry.result for entry in transcript if entry.result],
-                ctx,
-                ctx.completion_requirements,
+                validation_ctx,
+                validation_tasks,
                 dispatcher.service,
-                user_message=evidence_message(state),
+                user_message=validation_message,
             )
         except InvalidTaskAnswer as exc:
             return repair_or_fallback(
@@ -1430,27 +1491,35 @@ def build_loop_nodes(
         assert isinstance(action, ProposeRequirementsAction)
         ctx = runtime.current(state)
         if (
-            ctx.read_only_turn
-            or not ctx.build_mutation_allowed
+            not _propose_authorized(state, ctx, action)
             or not ctx.execution_allowed
             or not ctx.read_catalog_allowed
         ):
-            observe_action("action_rejected", reason="BUILD_MUTATION_NOT_AUTHORIZED")
-            return repair_or_fallback(
-                state,
-                "INVALID_ACTION",
-                [
-                    (
-                        "propose_requirements is only allowed for PC build requests; "
-                        "use catalog/research tools or respond directly for standalone product shopping."
-                    )
-                ],
-                next_actions=[
-                    a
-                    for a in ActionKind
-                    if a not in {ActionKind.PROPOSE_REQUIREMENTS, ActionKind.ASK_CLARIFICATION}
-                ],
-            )
+            return _reject_unauthorized_propose(state, ctx)
+        raw_task_draft = state.get("task_draft")
+        if (
+            action.source_text is None
+            and raw_task_draft is not None
+            and (raw_task_draft.get("tasks") or [])
+        ):
+            try:
+                validate_requirement_build_spans(
+                    TaskDraftBatch.model_validate(raw_task_draft),
+                    list(action.draft.items),
+                )
+            except ValueError as exc:
+                observe_action("action_rejected", reason="REQUIREMENT_OUTSIDE_BUILD_SPAN")
+                return repair_or_fallback(
+                    state,
+                    "INVALID_ACTION",
+                    [
+                        (
+                            f"propose_requirements: {exc}. "
+                            "Only quote requirements from the PC build part of the message, "
+                            "not from standalone product shopping clauses."
+                        )
+                    ],
+                )
         loaded: FlexibleState = {}
         if draft_needs_catalog(action.draft):
             loaded = await runtime.load_catalog(state)

@@ -1,6 +1,7 @@
 """Source-bound task proposals; canonical identities/completion remain application-owned."""
 
-from typing import Annotated, Literal
+from collections.abc import Sequence
+from typing import Annotated, Literal, Protocol
 
 from pydantic import Field, StrictInt, model_validator
 
@@ -51,3 +52,39 @@ class TaskDraftBatch(Contract):
     def validate_source(self, message: str) -> None:
         for task in self.tasks:
             task.validate_source(message)
+
+
+def validate_multi_task_spans(batch: TaskDraftBatch) -> None:
+    """In mixed BUILD + non-BUILD turns, BUILD spans must not swallow other task spans."""
+    build_tasks = [task for task in batch.tasks if task.kind == "BUILD"]
+    other_tasks = [task for task in batch.tasks if task.kind != "BUILD"]
+    if not build_tasks or not other_tasks:
+        return
+    for build_task in build_tasks:
+        for other in other_tasks:
+            if build_task.start <= other.start and other.end <= build_task.end:
+                raise ValueError(
+                    "BUILD task span cannot swallow a non-BUILD task span"
+                )
+
+
+class _HasSourceSpan(Protocol):
+    start: int
+    end: int
+
+
+def validate_requirement_build_spans(
+    batch: TaskDraftBatch, items: Sequence[_HasSourceSpan]
+) -> None:
+    """When both BUILD and non-BUILD tasks are registered, requirement items must lie
+    inside a registered BUILD task span (covers all operations: SET, CLEAR, etc.)."""
+    build_tasks = [task for task in batch.tasks if task.kind == "BUILD"]
+    other_tasks = [task for task in batch.tasks if task.kind != "BUILD"]
+    if not build_tasks or not other_tasks:
+        return
+    validate_multi_task_spans(batch)
+    for index, item in enumerate(items):
+        if not any(b.start <= item.start and item.end <= b.end for b in build_tasks):
+            raise ValueError(
+                f"Requirement item[{index}] quote span ({item.start}:{item.end}) is outside registered BUILD task spans"
+            )

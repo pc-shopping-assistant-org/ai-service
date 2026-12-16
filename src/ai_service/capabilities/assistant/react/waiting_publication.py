@@ -6,7 +6,7 @@ The coordinator supplies exact accepted state, stored request text and base revi
 
 from collections.abc import Mapping
 from typing import Any, Literal
-from uuid import uuid5
+from uuid import UUID, uuid5
 
 from pydantic import Field, StrictInt, model_validator
 
@@ -49,7 +49,10 @@ from ai_service.capabilities.assistant.stateful_contracts import (
     UnitClarificationReplyV1,
 )
 
-from .action_policy import derive_build_mutation_authority
+from .action_policy import (
+    derive_build_mutation_authority,
+    has_pending_build_continuation_authority,
+)
 from .actions import (
     AskClarificationAction,
     ProposeRequirementsAction,
@@ -248,6 +251,7 @@ def prepare_waiting_publication(
     confirmation: ProposalConfirmation | None = None,
     user_receipts: list[UserRequirementReceipt] | None = None,
     build_mutation_allowed: bool | None = None,
+    expected_continuation_task_id: UUID | None = None,
 ) -> PreparedWaitingPublication:
     accepted = AcceptedConversationSnapshot.model_validate(accepted.model_dump())
     context = ToolContext.model_validate(context.model_dump())
@@ -297,6 +301,7 @@ def prepare_waiting_publication(
         user_receipts=user_receipts,
         user_message=source_message,
         build_mutation_allowed=mutation_allowed,
+        expected_continuation_task_id=expected_continuation_task_id,
     )
     state = CanonicalRequirementState.model_validate(values.get("working_requirements"))
     if state != context.requirements:
@@ -408,8 +413,20 @@ def prepare_waiting_publication(
             unsupported = unsupported_requirements(state, context.catalog)
             if unsupported and checked == unsupported_limitation(unsupported):
                 canonical = checked
+        continuation_admitted = (
+            not context.read_only_turn
+            and expected_continuation_task_id is not None
+            and bool(user_receipts)
+            and all(
+                has_pending_build_continuation_authority(
+                    receipt.proposed.continuation_task_id,
+                    expected_continuation_task_id,
+                )
+                for receipt in (user_receipts or ())
+            )
+        )
         if (
-            not (mutation_allowed or confirmation is not None)
+            not (mutation_allowed or confirmation is not None or continuation_admitted)
             or checked != action
             or not any(task.kind == "BUILD" for task in tasks)
             or canonical is None
@@ -425,9 +442,16 @@ def prepare_waiting_publication(
         )
     if action.kind != "PROPOSE_REQUIREMENTS":
         raise ValueError("Waiting artifact requires a proposal or validated question")
-    if not (mutation_allowed or confirmation is not None):
-        raise ValueError("Requirement proposal is not authorized for this turn")
     action = ProposeRequirementsAction.model_validate(action.model_dump())
+    proposal_continuation_authorized = (
+        not context.read_only_turn
+        and has_pending_build_continuation_authority(
+            action.continuation_task_id,
+            expected_continuation_task_id,
+        )
+    )
+    if not (mutation_allowed or confirmation is not None or proposal_continuation_authorized):
+        raise ValueError("Requirement proposal is not authorized for this turn")
     text = action.source_text if action.source_text is not None else source_message
     source_id = uuid5(context.run_id, canonical_hash(action))
     resolution = resolve_draft(

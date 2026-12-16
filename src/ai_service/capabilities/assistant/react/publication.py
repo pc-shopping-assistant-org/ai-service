@@ -7,6 +7,7 @@ Waiting-input publication still needs its own proposal/clarification binding lan
 
 from collections.abc import Mapping
 from typing import Any
+from uuid import UUID
 
 from pydantic import Field, StrictInt
 
@@ -32,7 +33,10 @@ from ai_service.capabilities.pc_builder.application.service import (
     PCBuildApplicationService,
 )
 
-from .action_policy import derive_build_mutation_authority
+from .action_policy import (
+    derive_build_mutation_authority,
+    has_pending_build_continuation_authority,
+)
 from .actions import FinalAnswerAction, decode_flexible_decision
 from .contracts import BuildResult, CompletionRequirement, ToolContext, ToolRecord
 from .outcomes import FlexibleAnswer, validate_final_answer
@@ -57,6 +61,7 @@ def bind_publication_context(
     user_receipts: list[UserRequirementReceipt] | None = None,
     user_message: str | None = None,
     build_mutation_allowed: bool | None = None,
+    expected_continuation_task_id: UUID | None = None,
 ) -> tuple[ToolContext, list[CompletionRequirement]]:
     """Shared answer/waiting transition; inputs come from the accepted store/request."""
     context = ToolContext.model_validate(context.model_dump())
@@ -103,10 +108,22 @@ def bind_publication_context(
             conversation_revision=conversation_revision,
         ).requirements
     if user_receipts:
-        if not (mutation_allowed or confirmation is not None):
-            raise ValueError(
-                "User requirement mutation is not authorized for this turn"
+        for receipt in user_receipts:
+            receipt_authorized = (
+                mutation_allowed
+                or confirmation is not None
+                or (
+                    not context.read_only_turn
+                    and has_pending_build_continuation_authority(
+                        receipt.proposed.continuation_task_id,
+                        expected_continuation_task_id,
+                    )
+                )
             )
+            if not receipt_authorized:
+                raise ValueError(
+                    "User requirement mutation is not authorized for this turn"
+                )
         if user_message is None:
             raise ValueError(
                 "User admission replay requires the stored request message"
@@ -165,6 +182,7 @@ def prepare_answer_publication(
     user_message: str | None = None,
     evidence_message: str | None = None,
     build_mutation_allowed: bool | None = None,
+    expected_continuation_task_id: UUID | None = None,
 ) -> PreparedAnswerPublication:
     accepted = AcceptedConversationSnapshot.model_validate(accepted.model_dump())
     context = ToolContext.model_validate(context.model_dump())
@@ -193,6 +211,7 @@ def prepare_answer_publication(
         user_receipts=user_receipts,
         user_message=user_message,
         build_mutation_allowed=build_mutation_allowed,
+        expected_continuation_task_id=expected_continuation_task_id,
     )
     working = CanonicalRequirementState.model_validate(
         values.get("working_requirements")

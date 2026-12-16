@@ -812,17 +812,20 @@ async def test_multi_turn_clarification_standalone_shopping_and_genuine_build_co
         message="30 triệu",
     )
     binding = FlexiblePublicationInput.for_request(accepted, request, owner=ctx_build.account_id)
-    assert binding.build_mutation_allowed() is True
+    assert binding.build_mutation_allowed() is False
+    assert binding.pending_build_continuation_available() is True
 
     class BudgetAnswerModel:
         async def decide(self, msg, transcript, allowed, repair, tool_ctx=None):
-            assert tool_ctx.build_mutation_allowed is True
+            assert tool_ctx.build_mutation_allowed is False
+            assert tool_ctx.pending_build_continuation_available is True
             assert ControlName.PROPOSE_REQUIREMENTS.value in (tool_ctx.offered_controls or ())
             return normalize_control(
                 ToolCall(
                     call_id="budget_reply",
                     name="propose_requirements",
                     arguments={
+                        "continuation_task_id": str(tool_ctx.pending.task_message_id),
                         "items": [
                             {
                                 "target": "GOAL",

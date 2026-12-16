@@ -4,6 +4,7 @@ import re
 import unicodedata
 from enum import StrEnum
 from typing import Literal, Protocol
+from uuid import UUID
 
 from pydantic import Field, JsonValue, StrictBool, field_validator
 
@@ -285,17 +286,16 @@ def derive_build_mutation_authority(
     read_only_turn: bool = False,
     discard_pending: bool = False,
     confirmation: bool = False,
-    pending_build_clarification: bool = False,
-    pending_task_message: str | None = None,
     explicit_build_task: bool = False,
 ) -> bool:
-    """Derive task-scoped build-requirement mutation authority (fail-closed).
+    """Derive fresh/command build-requirement mutation authority (fail-closed).
 
-    Never grants mutation authority from model-declared BUILD drafts, existing
-    requirements, saved_build, started_build, AskClarificationAction, pending
-    BUILD task existence alone, or read_only_turn=False. Retains existing
-    requests_build() as a temporary conservative containment guard without
-    expanding it.
+    Pending BUILD continuation availability is tracked separately and NEVER
+    automatically grants fresh build mutation authority. Never grants authority
+    from model-declared BUILD drafts, existing requirements, saved_build,
+    started_build, AskClarificationAction, pending BUILD task existence alone,
+    or read_only_turn=False. Retains existing requests_build() as a temporary
+    conservative containment guard without expanding it.
     """
     if read_only_turn or discard_pending:
         return False
@@ -303,11 +303,18 @@ def derive_build_mutation_authority(
         return True
     if requests_build(request_message):
         return True
-    if pending_build_clarification and (
-        pending_task_message is None or requests_build(pending_task_message)
-    ):
-        return True
     return bool(explicit_build_task)
+
+
+def has_pending_build_continuation_authority(
+    continuation_task_id: UUID | None,
+    expected_task_message_id: UUID | None,
+) -> bool:
+    """Verify explicit continuation binding against the accepted pending BUILD task."""
+    return (
+        expected_task_message_id is not None
+        and continuation_task_id == expected_task_message_id
+    )
 
 
 def official_request(clause: str) -> bool:

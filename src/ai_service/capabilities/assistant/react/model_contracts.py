@@ -205,6 +205,10 @@ class RequirementInput(Contract):
 class RequirementProposalInput(Contract):
     items: list[RequirementInput] = Field(min_length=1, max_length=100)
     source_text: OptionalText = Field(default=None, max_length=4000)
+    continuation_task_id: OptionalUUID = Field(
+        default=None,
+        description="pending.task_message_id if continuing pending PC build.",
+    )
 
     def quoted(self) -> QuotedRequirementDraft:
         return QuotedRequirementDraft(items=[item.quoted() for item in self.items])

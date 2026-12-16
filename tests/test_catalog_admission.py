@@ -223,10 +223,11 @@ async def test_budget_reply_publishes_only_remaining_question_in_one_model_call(
     reply = "30 triệu"
 
     class BudgetReply:
-        async def decide(self, message, *args):
+        async def decide(self, message, transcript, allowed, repair, tool_ctx=None):
             return FlexibleDecision(
                 action={
                     "kind": "PROPOSE_REQUIREMENTS",
+                    "continuation_task_id": str(tool_ctx.pending.task_message_id),
                     "draft": {
                         "items": [
                             {

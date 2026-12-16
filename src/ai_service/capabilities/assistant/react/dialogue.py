@@ -47,6 +47,8 @@ def pending_context(
     proposal = pending.pending_proposal
     missing = pending.clarification.missing_fields if pending.clarification else ()
     return PendingConversationContext(
+        task_message_id=pending.task_message_id,
+        task_message=pending.task_message,
         question=pending.waiting_message or pending.task_message,
         missing_fields=[
             CompilationReason(code) for code in missing if code in CompilationReason

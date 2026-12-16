@@ -88,17 +88,17 @@ def control_input(name: ControlName, records: list[ToolRecord]) -> type[Contract
 
 CONTROL_DESCRIPTIONS = {
     ControlName.PROPOSE_REQUIREMENTS: (
-        "Extract ONLY PC-build requirements (never standalone shopping) with verbatim `quote`. "
-        "Call ALONE in its own step (never combine with search/research tools). "
+        "Extract ONLY whole-PC build/modification requirements (never standalone shopping) with verbatim `quote`. "
+        "Call ALONE. Set `continuation_task_id=pending.task_message_id` only when answering a pending build. "
         'Goals (target="GOAL"): '
-        'budget -> subject="SETUP", predicate="budget", operator="LTE", VND value; '
-        'workload -> subject="WORKLOAD", predicate="use_case", operator="EQ", value in ['
+        'SETUP.budget (LTE, VND); '
+        'WORKLOAD.use_case in ['
         + ", ".join(profile.value for profile in UseCaseProfile)
         + "] (never guess); "
-        'priority (only if stated) -> subject="SETUP", predicate="objective", value in [PERFORMANCE, BALANCED, UPGRADE_FRIENDLY]. '
-        'Parts/accessories (target="REQUIREMENT"; owned parts use target="RESOURCE"): '
-        'numeric value + unit (GB/TB/W); operator="NEQ" excludes a brand/model/spec or swaps a saved_build slot (predicate="identity", value="CURRENT"). '
-        "Always call propose_requirements first to modify saved_build; copy existing `target_id` from context when updating or clearing."
+        'SETUP.objective in [PERFORMANCE, BALANCED, UPGRADE_FRIENDLY]. '
+        'Parts/accessories (target="REQUIREMENT"; owned="RESOURCE"): numeric+unit (GB/TB/W); '
+        'operator="NEQ" excludes or swaps saved_build slot (predicate="identity", value="CURRENT"). '
+        "Call first to edit saved_build; copy existing `target_id` when updating/clearing."
     ),
     ControlName.ASK_CLARIFICATION: (
         "Ask for missing OS and version if needed for driver lookup. Never guess the OS."
@@ -134,7 +134,11 @@ def allowed_controls(
         if context is None
         else (
             not context.read_only_turn
-            and (context.build_mutation_allowed or requests_build(message))
+            and (
+                context.build_mutation_allowed
+                or context.pending_build_continuation_available
+                or requests_build(message)
+            )
             and (
                 context.pending is None
                 or (
@@ -266,6 +270,7 @@ def normalize_control(
         action = ProposeRequirementsAction(
             draft=draft,
             source_text=bound_source_text,
+            continuation_task_id=quoted.continuation_task_id,
         )
         return FlexibleDecision(action=action, control_call=call)
     if name == ControlName.ASK_CLARIFICATION:

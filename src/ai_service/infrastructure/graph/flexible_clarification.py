@@ -44,7 +44,10 @@ from ai_service.capabilities.assistant.requirements.pending_resolution import (
     PendingResolution,
 )
 from ai_service.capabilities.assistant.requirements.resolver import RequirementDraft
-from ai_service.capabilities.assistant.requirements.tasks import TaskDraftBatch
+from ai_service.capabilities.assistant.requirements.tasks import (
+    TaskDraftBatch,
+    validate_multi_task_spans,
+)
 from ai_service.infrastructure.graph.flexible_state import (
     AsyncNode,
     FlexibleRuntime,
@@ -225,6 +228,19 @@ def build_clarification_nodes(
                         a
                         for a in ActionKind
                         if a not in {ActionKind.PROPOSE_REQUIREMENTS, ActionKind.ASK_CLARIFICATION}
+                    ],
+                ) | {"decision": None}
+            try:
+                validate_multi_task_spans(draft)
+            except ValueError as exc:
+                return runtime.repair(
+                    state,
+                    "INVALID_ACTION",
+                    [str(exc)],
+                    next_actions=[
+                        a
+                        for a in ActionKind
+                        if a not in {ActionKind.ASK_CLARIFICATION}
                     ],
                 ) | {"decision": None}
         draft.validate_source(runtime.publication.task_message)
