@@ -317,6 +317,26 @@ def has_pending_build_continuation_authority(
     )
 
 
+def has_proposal_mutation_authority(
+    *,
+    read_only_turn: bool,
+    build_mutation_allowed: bool,
+    continuation_task_id: UUID | None = None,
+    expected_continuation_task_id: UUID | None = None,
+    confirmation: bool = False,
+) -> bool:
+    """Single canonical authority check for staging or admitting requirement mutations."""
+    if read_only_turn:
+        return False
+    return (
+        build_mutation_allowed
+        or confirmation
+        or has_pending_build_continuation_authority(
+            continuation_task_id, expected_continuation_task_id
+        )
+    )
+
+
 def official_request(clause: str) -> bool:
     return bool(_MANUFACTURER.search(clause) or _OFFICIAL.search(clause))
 

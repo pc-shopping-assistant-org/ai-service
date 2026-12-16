@@ -18,7 +18,7 @@ from ai_service.capabilities.assistant.react.action_policy import (
     RequestIntent,
     TurnRoute,
     catalog_feedback,
-    has_pending_build_continuation_authority,
+    has_proposal_mutation_authority,
     relevant_offer,
     required_read,
     requires_catalog,
@@ -603,6 +603,12 @@ def build_loop_nodes(
             for entry in entries
         )
         eligible_controls = allowed_controls(transcript, ctx, feedback, state["message"])
+        if not ctx.build_mutation_allowed and not ctx.pending_build_continuation_available:
+            eligible_controls = tuple(
+                name
+                for name in eligible_controls
+                if name != ControlName.PROPOSE_REQUIREMENTS
+            )
         if (
             state.get("unsupported_repair")
             or state.get("tool_calls", 0) >= runtime.limits.max_tool_calls
@@ -701,13 +707,12 @@ def build_loop_nodes(
     def _propose_authorized(
         state: FlexibleState, ctx: ToolContext, action: ProposeRequirementsAction
     ) -> bool:
-        if ctx.read_only_turn:
-            return False
-        if ctx.build_mutation_allowed:
-            return True
         expected_id = runtime.pending_build_continuation_task_id(state, ctx)
-        return has_pending_build_continuation_authority(
-            action.continuation_task_id, expected_id
+        return has_proposal_mutation_authority(
+            read_only_turn=ctx.read_only_turn,
+            build_mutation_allowed=ctx.build_mutation_allowed,
+            continuation_task_id=action.continuation_task_id,
+            expected_continuation_task_id=expected_id,
         )
 
     def _reject_unauthorized_propose(
@@ -1534,16 +1539,16 @@ def build_loop_nodes(
                         )
                     ],
                 )
+        if state.get("pending_proposal"):
+            return repair_or_fallback(state, "PROPOSAL_CONFIRMATION_REQUIRED")
+        if state.get("pending_draft"):
+            return repair_or_fallback(state, "INVALID_ACTION", ["pending_draft"])
         loaded: FlexibleState = {}
         if draft_needs_catalog(action.draft):
             loaded = await runtime.load_catalog(state)
             if loaded:
                 state = state | loaded
         ctx = runtime.current(state)
-        if state.get("pending_proposal"):
-            return repair_or_fallback(state, "PROPOSAL_CONFIRMATION_REQUIRED")
-        if state.get("pending_draft"):
-            return repair_or_fallback(state, "INVALID_ACTION", ["pending_draft"])
         source = action.source_text or state["message"]
         budget_hints = []
         for index, item in enumerate(action.draft.items):

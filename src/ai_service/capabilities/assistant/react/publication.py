@@ -35,7 +35,7 @@ from ai_service.capabilities.pc_builder.application.service import (
 
 from .action_policy import (
     derive_build_mutation_authority,
-    has_pending_build_continuation_authority,
+    has_proposal_mutation_authority,
 )
 from .actions import FinalAnswerAction, decode_flexible_decision
 from .contracts import BuildResult, CompletionRequirement, ToolContext, ToolRecord
@@ -109,18 +109,13 @@ def bind_publication_context(
         ).requirements
     if user_receipts:
         for receipt in user_receipts:
-            receipt_authorized = (
-                mutation_allowed
-                or confirmation is not None
-                or (
-                    not context.read_only_turn
-                    and has_pending_build_continuation_authority(
-                        receipt.proposed.continuation_task_id,
-                        expected_continuation_task_id,
-                    )
-                )
-            )
-            if not receipt_authorized:
+            if not has_proposal_mutation_authority(
+                read_only_turn=context.read_only_turn,
+                build_mutation_allowed=mutation_allowed,
+                continuation_task_id=receipt.proposed.continuation_task_id,
+                expected_continuation_task_id=expected_continuation_task_id,
+                confirmation=confirmation is not None,
+            ):
                 raise ValueError(
                     "User requirement mutation is not authorized for this turn"
                 )

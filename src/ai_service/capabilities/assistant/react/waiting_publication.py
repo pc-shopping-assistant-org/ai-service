@@ -52,6 +52,7 @@ from ai_service.capabilities.assistant.stateful_contracts import (
 from .action_policy import (
     derive_build_mutation_authority,
     has_pending_build_continuation_authority,
+    has_proposal_mutation_authority,
 )
 from .actions import (
     AskClarificationAction,
@@ -461,14 +462,13 @@ def prepare_waiting_publication(
     if action.kind != "PROPOSE_REQUIREMENTS":
         raise ValueError("Waiting artifact requires a proposal or validated question")
     action = ProposeRequirementsAction.model_validate(action.model_dump())
-    proposal_continuation_authorized = (
-        not context.read_only_turn
-        and has_pending_build_continuation_authority(
-            action.continuation_task_id,
-            expected_continuation_task_id,
-        )
-    )
-    if not (mutation_allowed or confirmation is not None or proposal_continuation_authorized):
+    if not has_proposal_mutation_authority(
+        read_only_turn=context.read_only_turn,
+        build_mutation_allowed=mutation_allowed,
+        continuation_task_id=action.continuation_task_id,
+        expected_continuation_task_id=expected_continuation_task_id,
+        confirmation=confirmation is not None,
+    ):
         raise ValueError("Requirement proposal is not authorized for this turn")
     text = action.source_text if action.source_text is not None else source_message
     source_id = uuid5(context.run_id, canonical_hash(action))

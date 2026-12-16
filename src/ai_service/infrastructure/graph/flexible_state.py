@@ -427,10 +427,11 @@ class FlexibleRuntime:
             )
         ) or bool(state.get("free_resolution_reply"))
         admitted_continuation = self.has_admitted_build_continuation(state, context)
+        if self.publication.confirmation is not None:
+            return True
         if self.publication.dialogue_continuation or typed_continued:
             return (typed_continued or admitted_continuation) and (
-                (fixed_build and genuine_task_build)
-                or (self.publication.confirmation is not None and genuine_task_build)
+                fixed_build and genuine_task_build
             )
         return False
 
