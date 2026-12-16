@@ -629,13 +629,25 @@ def validate_task_answers(
     answers = []
     for index, task in enumerate(tasks):
         part = parts[index]
+        task_context = context
+        if (
+            context.requested_tasks is not None
+            and len(context.requested_tasks.tasks) == len(tasks)
+            and context.requested_tasks.tasks[index].kind == task.kind
+            and context.requested_tasks.tasks[index].quote
+        ):
+            task_context = context.model_copy(
+                update={
+                    "task_message": context.requested_tasks.tasks[index].quote
+                }
+            )
         try:
             if part.outcome == "BUILT" and task.kind != "BUILD":
                 raise ValueError(
                     "BUILT candidate must target the registered BUILD task"
                 )
             single = FinalAnswerAction(**part.model_dump(exclude={"task_index"}))
-            result = _validate_outcome(single, ledger, context, [task], service)
+            result = _validate_outcome(single, ledger, task_context, [task], service)
             if result.outcome != part.outcome and result.reason not in {
                 "PRODUCT_FOUND_BUT_SPEC_MISSING",
                 "SOURCE_UNAVAILABLE",

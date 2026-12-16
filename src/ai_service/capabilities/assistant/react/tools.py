@@ -1196,7 +1196,6 @@ def validate_answer(
             continue
 
     from .evidence_requirements import (
-        requests_catalog_specs,
         requests_general_catalog_specs,
         required_catalog_fields,
     )
@@ -1275,10 +1274,9 @@ def validate_answer(
                 product.display_spec(field) is None for field in required_fields
             )
             # Explicit missing_specs_for / N: markers only establish UNRESOLVED
-            # missing specs when the user actually asked for general specs (or
-            # specs in a mixed catalog+web turn) or has a missing required
-            # attribute—never manufacturing obligations on open-ended
-            # recommendations or unrelated attributes.
+            # missing specs when the user actually asked for general specs or
+            # has a missing required attribute—never manufacturing obligations on
+            # open-ended recommendations or mixed catalog+web review attributes.
             incomplete = (
                 missing_required
                 or (
@@ -1286,10 +1284,7 @@ def validate_answer(
                     and (explicit_missing or not product.specifications)
                 )
                 if catalog_only
-                else (
-                    explicit_missing
-                    and requests_catalog_specs(task_message, context)
-                )
+                else (explicit_missing and general_spec_request)
             )
             present_fields = list(
                 dict.fromkeys(

@@ -41,6 +41,7 @@ from ai_service.capabilities.assistant.react.contracts import (
     ResearchSearchStep,
     ResearchSection,
     SearchWebItem,
+    TaskDraftBatch,
     ToolCall,
     ToolContext,
     ToolName,
@@ -49,6 +50,7 @@ from ai_service.capabilities.assistant.react.contracts import (
     WebPassageRecord,
 )
 from ai_service.capabilities.assistant.react.control_actions import (
+    CONTROL_DESCRIPTIONS,
     ControlName,
     normalize_control,
     submission_decision,
@@ -57,6 +59,7 @@ from ai_service.capabilities.assistant.react.dialogue import validate_response
 from ai_service.capabilities.assistant.react.evidence_requirements import (
     requests_catalog_specs,
 )
+from ai_service.capabilities.assistant.react.model_contracts import EvidenceResultInput
 from ai_service.capabilities.assistant.react.outcomes import (
     AnswerValidationError,
     validate_final_answer,
@@ -81,6 +84,7 @@ from ai_service.capabilities.web_search.source_policy import (
 )
 from ai_service.config.qwen import SubmissionMode
 from ai_service.infrastructure.providers.react_model import (
+    REACT_SYSTEM_PROMPT,
     _build_react_request_internal,
     _field_menu,
     _resolve_catalog_selection,
@@ -1023,7 +1027,6 @@ def test_selected_empty_specs_product_not_forced_by_unselected_candidate_specs()
     assert ans.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING"
     assert "Catalog chưa đủ dữ liệu để xác nhận toàn bộ thông số yêu cầu." in ans.text
 
-
 def test_empty_specs_catalog_omits_specs_schema_yet_preserves_missing_spec_outcome() -> None:
     """When ALL ledger products have specifications={} (RKX 7.1 + Logitech G331):
     - NATIVE, COMPACT, and CONSTRAINED schemas omit specs/missing_specs_for (no top-level
@@ -1104,4 +1107,349 @@ def test_empty_specs_catalog_omits_specs_schema_yet_preserves_missing_spec_outco
     assert ans.outcome == "INSUFFICIENT_EVIDENCE"
     assert ans.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING"
     assert "Catalog chưa đủ dữ liệu để xác nhận toàn bộ thông số yêu cầu." in ans.text
+
+
+def test_mixed_catalog_web_review_clause_with_noise_passes_and_does_not_false_unresolved() -> None:
+    """E2E-03-CATALOG-WEB regression: when user asks for shop price + real-world noise review
+    ('độ ồn' matches legacy catalog 'dba'), mixed Catalog+Web evidence must NOT fail
+    require_evidence() or flip to UNRESOLVED when the catalog lacks a 'dba' field."""
+    psu = ProductEvidence(
+        product_id=uuid4(),
+        name="Nguồn máy tính Corsair RM850e 850W 80 Plus Gold",
+        price_vnd=3_290_000,
+        in_stock=True,
+        specifications={"wattage": 850, "efficiency": "80 Plus Gold"},
+        evidence_ref=f"catalog:psu:{uuid4()}",
+        retrieved_at=datetime(2026, 12, 16, tzinfo=UTC),
+    )
+    passage_text = (
+        "Corsair RM850e delivers tight voltage regulation across all rails and runs around "
+        "28 dBA under typical gaming loads according to independent Cybenetics testing."
+    )
+    page_ref = "web:review:rm850e"
+    passage_ref = f"{page_ref}#p1"
+    page = ReadWebPageResult(
+        url="https://example.com/reviews/corsair-rm850e",
+        final_url="https://example.com/reviews/corsair-rm850e",
+        title="Corsair RM850e Review — Noise & Voltage Regulation",
+        status=WebPageReadStatus.READABLE,
+        content=passage_text,
+        content_hash=canonical_hash(passage_text),
+        segmentation_version=WEB_PASSAGE_SEGMENTATION_VERSION,
+        passages=[
+            WebPassageRecord(
+                passage_id="p1",
+                evidence_ref=passage_ref,
+                source_url="https://example.com/reviews/corsair-rm850e",
+                text=passage_text,
+                heading="Noise & Voltage",
+            )
+        ],
+        evidence_ref=page_ref,
+    )
+    research = ResearchResult(
+        tool=ToolName.RESEARCH_HARDWARE,
+        source_policy_version="v1",
+        source_policy_hash="b" * 64,
+        sections=[
+            ResearchSection(
+                subjects=["Corsair RM850e"],
+                focus="GENERAL",
+                query="Corsair RM850e noise voltage regulation review",
+                status=ResearchSourceStatus.READABLE,
+                official_source_status=OfficialSourceStatus.RESOLVED,
+                search_steps=[
+                    ResearchSearchStep(
+                        tier=SourceTier.INDEPENDENT_REVIEW,
+                        query="Corsair RM850e noise voltage regulation review",
+                        target_domains=["example.com"],
+                        status=ResearchSourceStatus.READABLE,
+                    )
+                ],
+                results=[
+                    SearchWebItem(
+                        title="Corsair RM850e Review — Noise & Voltage Regulation",
+                        url="https://example.com/reviews/corsair-rm850e",
+                        snippet=passage_text[:120],
+                    )
+                ],
+                pages=[page],
+                covered_subjects=["Corsair RM850e"],
+                missing_subjects=[],
+                page_subjects={page_ref: ["Corsair RM850e"]},
+                page_tiers={page_ref: SourceTier.INDEPENDENT_REVIEW.value},
+            )
+        ],
+    )
+    msg = (
+        "Cho mình biết giá bán tại shop của nguồn Corsair RM850e "
+        "và đánh giá thực tế về độ ồn, chất lượng điện áp của nó."
+    )
+    run_id = uuid4()
+    ctx = ToolContext(
+        account_id=uuid4(),
+        conversation_id=uuid4(),
+        run_id=run_id,
+        requirements=CanonicalRequirementState(),
+        read_catalog_allowed=True,
+        execution_allowed=True,
+        task_message=msg,
+        completion_requirements=[CompletionRequirement(kind="ANSWER")],
+    )
+    cat_call = ToolCall(
+        call_id="cat_psu",
+        name=ToolName.SEARCH_CATALOG,
+        arguments={"query": "Corsair RM850e"},
+    )
+    web_call = ToolCall(
+        call_id="web_psu",
+        name=ToolName.RESEARCH_HARDWARE,
+        arguments={"subjects": ["Corsair RM850e"], "query": "noise voltage regulation review"},
+    )
+    cat_res = ToolResult(
+        tool_call_id="cat_psu",
+        tool=ToolName.SEARCH_CATALOG,
+        status="COMPLETED",
+        input_hash=call_hash(cat_call, ctx),
+        constraints_revision=0,
+        result=CatalogResult(products=[psu]),
+        evidence_refs=[psu.evidence_ref],
+    )
+    web_res = ToolResult(
+        tool_call_id="web_psu",
+        tool=ToolName.RESEARCH_HARDWARE,
+        status="COMPLETED",
+        input_hash=call_hash(web_call, ctx),
+        constraints_revision=0,
+        result=research,
+        evidence_refs=[page_ref],
+    )
+    records = [
+        ToolRecord(call=cat_call, result=cat_res, origin_run_id=run_id),
+        ToolRecord(call=web_call, result=web_res, origin_run_id=run_id),
+    ]
+
+    # 1. Mixed Catalog+Web without stray missing marker MUST pass COMPLETED
+    ans = _submit_native(
+        msg,
+        ctx,
+        records,
+        explanation=(
+            "Nguồn máy tính Corsair RM850e 850W 80 Plus Gold hiện có giá 3.290.000 VND và còn hàng tại shop. "
+            "Theo bài đánh giá độc lập, mẫu nguồn này giữ điện áp ổn định trên các đường rail và hoạt động khoảng 28 dBA khi chơi game."
+        ),
+        refs=[psu.evidence_ref, passage_ref],
+        specs=[],
+    )
+    assert ans.status == "COMPLETED"
+    assert ans.outcome == "ANSWERED"
+    assert "3.290.000" in ans.text
+
+    # 2. Stray explicit missing marker '1:' on a mixed review turn (not general spec request)
+    # must NOT manufacture false UNRESOLVED.
+    ans_stray = _submit_native(
+        msg,
+        ctx,
+        records,
+        explanation=(
+            "Nguồn máy tính Corsair RM850e 850W 80 Plus Gold có giá 3.290.000 VND. "
+            "Theo đánh giá độc lập, độ ồn khoảng 28 dBA và điện áp ổn định."
+        ),
+        refs=[psu.evidence_ref, passage_ref],
+        specs=["1:"],
+    )
+    assert ans_stray.status == "COMPLETED"
+
+    # 3. Genuine mixed general-spec request ('thông số kỹ thuật ... và review') with '1:'
+    # MUST still honestly report UNRESOLVED / PRODUCT_FOUND_BUT_SPEC_MISSING.
+    msg_gen = "Giá, thông số kỹ thuật Corsair RM850e tại shop và review đánh giá độ ồn"
+    ctx_gen = ctx.model_copy(update={"task_message": msg_gen})
+    ans_gen = _submit_native(
+        msg_gen,
+        ctx_gen,
+        records,
+        explanation=(
+            "Nguồn máy tính Corsair RM850e 850W 80 Plus Gold có giá 3.290.000 VND, "
+            "nhưng catalog thiếu một số thông số kỹ thuật chi tiết; đánh giá độc lập ghi nhận độ ồn khoảng 28 dBA."
+        ),
+        refs=[psu.evidence_ref, passage_ref],
+        specs=["1:"],
+    )
+    assert ans_gen.status == "UNRESOLVED"
+    assert ans_gen.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING"
+
+
+def test_multitask_scoped_task_message_isolates_required_specs_across_tasks() -> None:
+    """In multi-task submissions with registered task spans, a spec keyword in Task 0
+    ('TDP') must NOT leak into Task 1's catalog recommendation obligation."""
+    cpu = ProductEvidence(
+        product_id=uuid4(),
+        name="AMD Ryzen 5 7600",
+        price_vnd=4_990_000,
+        in_stock=True,
+        specifications={"tdp_watts": 65, "socket": "AM5"},
+        evidence_ref=f"catalog:cpu:{uuid4()}",
+        retrieved_at=datetime(2026, 12, 16, tzinfo=UTC),
+    )
+    headsets = _five_headsets()
+    part0 = "Cho mình biết TDP của AMD Ryzen 5 7600"
+    part1 = "và gợi ý mẫu tai nghe chơi game ổn nhất"
+    full_msg = f"{part0} {part1}"
+    run_id = uuid4()
+    batch = TaskDraftBatch.model_validate(
+        {
+            "tasks": [
+                {"kind": "ANSWER", "start": 0, "end": len(part0), "quote": part0},
+                {
+                    "kind": "ANSWER",
+                    "start": len(part0) + 1,
+                    "end": len(full_msg),
+                    "quote": part1,
+                },
+            ]
+        }
+    )
+    ctx = ToolContext(
+        account_id=uuid4(),
+        conversation_id=uuid4(),
+        run_id=run_id,
+        requirements=CanonicalRequirementState(),
+        read_catalog_allowed=True,
+        execution_allowed=True,
+        task_message=full_msg,
+        requested_tasks=batch,
+        completion_requirements=[
+            CompletionRequirement(kind="ANSWER"),
+            CompletionRequirement(kind="ANSWER"),
+        ],
+    )
+    c0 = ToolCall(call_id="c_cpu", name=ToolName.SEARCH_CATALOG, arguments={"query": "Ryzen 5 7600"})
+    c1 = ToolCall(call_id="c_hs", name=ToolName.SEARCH_CATALOG, arguments={"query": "tai nghe"})
+    r0 = ToolResult(
+        tool_call_id="c_cpu",
+        tool=ToolName.SEARCH_CATALOG,
+        status="COMPLETED",
+        input_hash=call_hash(c0, ctx),
+        constraints_revision=0,
+        result=CatalogResult(products=[cpu]),
+        evidence_refs=[cpu.evidence_ref],
+    )
+    r1 = ToolResult(
+        tool_call_id="c_hs",
+        tool=ToolName.SEARCH_CATALOG,
+        status="COMPLETED",
+        input_hash=call_hash(c1, ctx),
+        constraints_revision=0,
+        result=CatalogResult(products=headsets[:2]),
+        evidence_refs=[h.evidence_ref for h in headsets[:2]],
+    )
+    records = [
+        ToolRecord(call=c0, result=r0, origin_run_id=run_id),
+        ToolRecord(call=c1, result=r1, origin_run_id=run_id),
+    ]
+    decision = submission_decision(
+        {
+            "results": [
+                {
+                    "task_index": 0,
+                    "explanation": "AMD Ryzen 5 7600 có mức tiêu thụ nhiệt định mức 65W trên nền tảng AM5.",
+                    "refs": [cpu.evidence_ref],
+                    "specs": ["1:tdp_watts"],
+                },
+                {
+                    "task_index": 1,
+                    "explanation": (
+                        "Trong tầm giá phổ thông đến tầm trung, Tai nghe Logitech G Pro X có ưu thế về hoàn thiện "
+                        "còn Tai nghe RKX 7.1 Gaming có hộp phù hợp ngân sách tiết kiệm."
+                    ),
+                    "refs": [headsets[0].evidence_ref, headsets[1].evidence_ref],
+                    "specs": ["gear_connection"],
+                },
+            ]
+        },
+        records,
+        ctx,
+    )
+    assert isinstance(decision.action, FinalAnswerAction)
+    ans = validate_final_answer(
+        decision.action,
+        [r0, r1],
+        ctx,
+        ctx.completion_requirements,
+        PCBuildApplicationService(),
+        user_message=full_msg,
+    )
+    assert ans.status == "COMPLETED"
+    assert ans.outcome == "MULTI_TASK"
+    assert all(to.status == "COMPLETED" for to in ans.task_outcomes)
+    assert "65" in ans.text
+    assert "Tai nghe Logitech G Pro X" in ans.text
+
+
+def test_plain_text_normalization_preserves_clarification_refusal_and_grounding_gates() -> None:
+    """Plain-text normalization must never hijack clarifications/refusals and must
+    never bypass canonical price/grounding validation."""
+    headsets = _five_headsets()
+    msg = "cho tôi mẫu tai nghe bạn có mà chơi game ổn nhất"
+    ctx, records = _make_turn(msg, headsets)
+
+    # Clarification without mentioning exact catalog product -> None
+    assert (
+        normalize_plain_text_submission(
+            "Bạn ưu tiên kết nối không dây hay có dây và ngân sách khoảng bao nhiêu?",
+            records,
+            ctx,
+            ctx.completion_requirements,
+        )
+        is None
+    )
+    # Out-of-scope refusal with no tool calls -> None
+    ctx_empty = ctx.model_copy(update={"completion_requirements": []})
+    assert (
+        normalize_plain_text_submission(
+            "Mình chỉ hỗ trợ tư vấn phần cứng PC và gaming gear tại shop.",
+            [],
+            ctx_empty,
+            [],
+        )
+        is None
+    )
+    # Plain text mentioning a real product with an INVENTED price must still be rejected
+    # by canonical validate_final_answer (cannot bypass grounding).
+    candidate = grounded_submission_candidate(
+        f"Mình đề xuất {headsets[2].name} với giá chỉ 999.000 VND.",
+        records,
+        ctx,
+    )
+    assert candidate is not None
+    with pytest.raises(AnswerValidationError):
+        validate_final_answer(
+            candidate,
+            [r.result for r in records if r.result is not None],
+            ctx,
+            ctx.completion_requirements,
+            PCBuildApplicationService(),
+            user_message=msg,
+        )
+
+
+def test_prompt_and_submit_contract_enforce_answer_quality_guidelines() -> None:
+    """Prompt and submit_result descriptions must enforce compatible-unit comparison,
+    no speculation from price, clean Markdown without HTML/internal schema keys."""
+    prompt_low = REACT_SYSTEM_PROMPT.casefold()
+    assert "compatible units" in prompt_low
+    assert "mah" in prompt_low
+    assert "speculate" in prompt_low
+    assert "<br>" in prompt_low or "html" in prompt_low
+    assert "refresh_hz" in prompt_low or "internal schema field" in prompt_low
+
+    exp_desc = (EvidenceResultInput.model_fields["explanation"].description or "").casefold()
+    assert "html" in exp_desc
+    assert "refresh_hz" in exp_desc or "internal field" in exp_desc
+    assert "mah" in exp_desc or "incompatible units" in exp_desc
+
+    ctrl_desc = CONTROL_DESCRIPTIONS[ControlName.SUBMIT_RESULT].casefold()
+    assert "compatible units" in ctrl_desc
+    assert "html" in ctrl_desc
+
 

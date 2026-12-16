@@ -219,11 +219,13 @@ class EvidenceResultInput(Contract):
         default=None,
         max_length=4000,
         description=(
-            "REQUIRED user-facing consultation answer in the user's language: directly answer "
-            "the question, explain why each recommended product or build fits, highlight key "
-            "strengths/tradeoffs, and suggest clear next steps. Mention products naturally by "
-            "exact catalog name (the UI renders verified product cards, prices, and build "
-            "tables automatically—do not dump a bare price list or include raw URLs)."
+            "REQUIRED user-facing consultation answer in clean Markdown in the user's language: "
+            "directly answer the question, explain why each recommended product or build fits, "
+            "highlight verified strengths/tradeoffs, and suggest clear next steps. Mention products "
+            "naturally by exact catalog name (the UI renders verified product cards, prices, and build "
+            "tables automatically—do not dump a bare price list, emit HTML tags, write raw internal "
+            "field names like refresh_hz/in_stock, speculate unverified features from price, compare "
+            "incompatible units like hours vs mAh, or include raw URLs)."
         ),
     )
     specs: CatalogFields = Field(

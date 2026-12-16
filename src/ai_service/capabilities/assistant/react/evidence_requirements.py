@@ -519,9 +519,16 @@ def _catalog(
         requested = _models(need.subject)
         if requested and requested.isdisjoint(_models(_fold(product.name))):
             continue
-        if not allow_missing_specs and any(
-            product.display_spec(key) is None
-            for key in required_catalog_fields(need.clause, answer, product)
+        has_web_evidence = bool(answer.web_excerpts) or any(
+            ref.startswith(("web:", "fixed-web:")) for ref in answer.evidence_refs
+        )
+        if (
+            not allow_missing_specs
+            and not has_web_evidence
+            and any(
+                product.display_spec(key) is None
+                for key in required_catalog_fields(need.clause, answer, product)
+            )
         ):
             continue
         return True
