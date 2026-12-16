@@ -915,3 +915,26 @@ async def test_managed_confirmation_build_and_saved_explanation_preserve_snapsho
             async with AsyncPostgresSaver.from_conn_string(postgres_dsn) as saver:
                 await saver.adelete_thread(str(conversation.id))
         await engine.dispose()
+
+
+def test_multi_task_span_validator_rejects_build_swallowing_non_build_span():
+    """Negative test: validate_multi_task_spans must continue rejecting BUILD spans
+    that swallow or coincide with a non-BUILD task span."""
+    from ai_service.capabilities.assistant.requirements.tasks import (
+        validate_multi_task_spans,
+    )
+
+    message = "Build PC 30 triệu gaming 1080p; hỏi kích thước GPU"
+    swallowing = TaskDraftBatch(
+        tasks=[
+            {"kind": "BUILD", "start": 0, "end": len(message), "quote": message},
+            {
+                "kind": "ANSWER",
+                "start": message.index("hỏi"),
+                "end": len(message),
+                "quote": "hỏi kích thước GPU",
+            },
+        ]
+    )
+    with pytest.raises(ValueError, match="BUILD task span cannot swallow"):
+        validate_multi_task_spans(swallowing)
