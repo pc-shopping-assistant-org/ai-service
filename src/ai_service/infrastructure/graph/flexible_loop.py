@@ -1343,34 +1343,11 @@ def build_loop_nodes(
         validation_ctx = ctx
         validation_tasks = ctx.completion_requirements
         validation_message = evidence_message(state)
-        pending_pub = (
-            runtime.publication.accepted.flexible if runtime.publication else None
-        )
-        if (
-            runtime.publication is not None
-            and runtime.publication.dialogue_continuation
-            and pending_pub is not None
-            and any(item.task.kind == "BUILD" for item in pending_pub.task_outcomes)
-            and not any(
-                state.get(key) is not None
-                for key in (
-                    "free_resolution_reply",
-                    "free_amendment",
-                    "free_task_reply",
-                    "free_task_amendment",
-                )
-            )
-            and not state.get("side_read")
-            and not state.get("user_receipts")
-            and ctx.requirements == runtime.trusted.requirements
-            and action.outcome
-            in {"ANSWERED", "INSUFFICIENT_EVIDENCE", "DEPENDENCY_UNAVAILABLE"}
-            and action.answer.build_ref is None
-            and not any(
-                entry.call.name == ToolName.BUILD_PC
-                and entry.origin_run_id == ctx.run_id
-                for entry in entries
-            )
+        if runtime.publication is not None and runtime.publication.is_side_answer(
+            state,
+            ctx,
+            side_read=bool(state.get("side_read", False)),
+            require_ready=False,
         ):
             side_ctx = ctx.model_copy(
                 update={"read_only_turn": True, "build_mutation_allowed": False}

@@ -293,7 +293,7 @@ def submission_decision(
     """Both native and constrained responses enter the same validation path."""
     validated = control_input(ControlName.SUBMIT_RESULT, records).model_validate(arguments)
     submitted = ResultSubmissionInput.model_validate(
-        validated.model_dump()
+        validated.model_dump(exclude_unset=True)
     ).submission()
     if (context and context.task_message and len(submitted.results) == 1
             and all(task.kind == "ANSWER" for task in context.completion_requirements)):

@@ -302,7 +302,17 @@ class ResultSubmissionInput(Contract):
     results: list[ResultInput] = Field(min_length=1, max_length=8)
 
     def submission(self) -> SubmitResults:
-        return SubmitResults(results=[item.selection() for item in self.results])
+        auto_index = len(self.results) > 1 and all(
+            "task_index" not in item.model_fields_set for item in self.results
+        )
+        return SubmitResults(
+            results=[
+                item.selection().model_copy(update={"task_index": idx})
+                if auto_index
+                else item.selection()
+                for idx, item in enumerate(self.results)
+            ]
+        )
 
 
 class EvidenceSubmissionInput(Contract):

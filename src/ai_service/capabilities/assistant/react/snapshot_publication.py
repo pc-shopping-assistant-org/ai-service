@@ -87,6 +87,33 @@ from .turn_contracts import TurnRequestV2
 from .waiting_publication import PreparedWaitingPublication, prepare_waiting_publication
 
 
+def has_deferred_pending_work(pending: FlexiblePublishedState | None) -> bool:
+    """True whenever a WAITING_INPUT turn owns deferred pending work to preserve."""
+    return (
+        pending is not None
+        and pending.status == "WAITING_INPUT"
+        and (
+            pending.pending_proposal is not None
+            or pending.pending_resolution is not None
+            or pending.pending_task_resolution is not None
+            or pending.clarification is not None
+            or any(item.task.kind == "BUILD" for item in pending.task_outcomes)
+        )
+    )
+
+
+def _is_read_only_side_action(action: object) -> bool:
+    if not isinstance(action, FinalAnswerAction):
+        return False
+    allowed_outcomes = {"ANSWERED", "INSUFFICIENT_EVIDENCE", "DEPENDENCY_UNAVAILABLE"}
+    if action.outcome == "MULTI_TASK":
+        return bool(action.task_answers) and all(
+            part.outcome in allowed_outcomes and part.answer.build_ref is None
+            for part in action.task_answers
+        )
+    return action.outcome in allowed_outcomes and action.answer.build_ref is None
+
+
 class FlexiblePublicationInput(Contract):
     """Trusted application records, not a model action or HTTP payload."""
 
@@ -276,6 +303,7 @@ class FlexiblePublicationInput(Contract):
         context: ToolContext,
         *,
         side_read: bool = False,
+        require_ready: bool = True,
     ) -> bool:
         pending = self.accepted.flexible
         if (
@@ -283,8 +311,21 @@ class FlexiblePublicationInput(Contract):
             or side_read
             or self.read_only_turn
             or self.discard_pending
-            or pending is None
-            or not any(item.task.kind == "BUILD" for item in pending.task_outcomes)
+            or any(
+                command is not None
+                for command in (
+                    self.confirmation,
+                    self.reference_reply,
+                    self.unit_reply,
+                    self.task_reply,
+                )
+            )
+            or not has_deferred_pending_work(pending)
+            or (
+                pending is not None
+                and pending.pending_task_resolution is not None
+                and values.get("task_resolution") is not None
+            )
             or any(
                 values.get(key) is not None
                 for key in (
@@ -294,22 +335,20 @@ class FlexiblePublicationInput(Contract):
                     "free_task_amendment",
                 )
             )
-            or values.get("phase") != ReActPhase.READY_TO_PUBLISH.code
+            or (require_ready and values.get("phase") != ReActPhase.READY_TO_PUBLISH.code)
             or values.get("response") is not None
             or values.get("user_receipts")
             or context.requirements != self.accepted.requirement_state
-            or values.get("working_requirements")
-            != context.requirements.model_dump(mode="json")
+            or (
+                values.get("working_requirements") is not None
+                and values.get("working_requirements")
+                != context.requirements.model_dump(mode="json")
+            )
             or values.get("decision") is None
         ):
             return False
         action = decode_flexible_decision(values["decision"]).action
-        if (
-            not isinstance(action, FinalAnswerAction)
-            or action.outcome
-            not in {"ANSWERED", "INSUFFICIENT_EVIDENCE", "DEPENDENCY_UNAVAILABLE"}
-            or action.answer.build_ref is not None
-        ):
+        if not _is_read_only_side_action(action):
             return False
         records = [ToolRecord.model_validate(row) for row in values.get("ledger", [])]
         return not any(

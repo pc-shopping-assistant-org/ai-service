@@ -684,7 +684,8 @@ def validate_task_answers(
                 task=tasks[index],
                 status=answer.status,
                 outcome="INSUFFICIENT_EVIDENCE"
-                if answer.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING"
+                if answer.reason
+                in {"PRODUCT_FOUND_BUT_SPEC_MISSING", "SOURCE_UNAVAILABLE"}
                 else parts[index].outcome,
                 reason=answer.reason,
             )
