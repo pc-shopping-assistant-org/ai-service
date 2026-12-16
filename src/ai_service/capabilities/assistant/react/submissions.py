@@ -730,17 +730,13 @@ def resolve_result_selection(
     if resolved_excerpts != selection.web_excerpts:
         updates["web_excerpts"] = resolved_excerpts
     resolved_selection = selection.model_copy(update=updates) if updates else selection
+    def _is_auto_expandable(payload: object) -> bool:
+        if isinstance(payload, (BuildResult, DetailsResult, ComparisonResult)):
+            return True
+        return isinstance(payload, CatalogResult) and len(payload.products) <= 1
+
     if not resolved_selection.evidence_refs and any(
-        record.result
-        and isinstance(
-            record.result.result,
-            (
-                BuildResult,
-                CatalogResult,
-                DetailsResult,
-                ComparisonResult,
-            ),
-        )
+        record.result and _is_auto_expandable(record.result.result)
         for record in selected
     ):
         resolved_selection = resolved_selection.model_copy(
@@ -749,16 +745,7 @@ def resolve_result_selection(
                     dict.fromkeys(
                         ref
                         for record in selected
-                        if record.result
-                        and isinstance(
-                            record.result.result,
-                            (
-                                BuildResult,
-                                CatalogResult,
-                                DetailsResult,
-                                ComparisonResult,
-                            ),
-                        )
+                        if record.result and _is_auto_expandable(record.result.result)
                         for ref in record.result.evidence_refs
                     )
                 )

@@ -230,7 +230,10 @@ async def test_grounded_conversation_response_keeps_product_cards_in_sse(
             ],
         },
     )
-    assert events[-1]["result"]["products"][0]["name"] == "Canonical GPU"
+    if explicit_refs:
+        assert events[-1]["result"]["products"][0]["name"] == "Canonical GPU"
+    else:
+        assert events[-1]["result"]["products"] == []
     assert events[-1]["result"]["flexible"]["task_outcomes"] == []
 
 

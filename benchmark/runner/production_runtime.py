@@ -110,12 +110,8 @@ def extract_published_product_cards(
     if flexible is None:
         return []
     selected = flexible.response or flexible.answer
-    evidence_refs: list[str] | None = (
-        None
-        if flexible.response is not None and not flexible.response.evidence_refs
-        else list(selected.evidence_refs)
-        if selected is not None
-        else []
+    evidence_refs: list[str] = (
+        list(selected.evidence_refs) if selected is not None else []
     )
     records = [ToolRecord.model_validate(row) for row in ledger]
     cards = public_tool_products(
