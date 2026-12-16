@@ -413,16 +413,34 @@ def prepare_waiting_publication(
             unsupported = unsupported_requirements(state, context.catalog)
             if unsupported and checked == unsupported_limitation(unsupported):
                 canonical = checked
+        unchanged_continuation_control = (
+            expected_continuation_task_id is not None
+            and any(
+                isinstance(entry, Mapping)
+                and entry.get("code") == ReActPhase.REQUIREMENTS_UNCHANGED.code
+                and isinstance(entry.get("call"), Mapping)
+                and entry["call"].get("name") == "propose_requirements"
+                and isinstance(entry["call"].get("arguments"), Mapping)
+                and entry["call"]["arguments"].get("continuation_task_id")
+                == str(expected_continuation_task_id)
+                for entry in (values.get("control_history") or ())
+            )
+        )
         continuation_admitted = (
             not context.read_only_turn
             and expected_continuation_task_id is not None
-            and bool(user_receipts)
-            and all(
-                has_pending_build_continuation_authority(
-                    receipt.proposed.continuation_task_id,
-                    expected_continuation_task_id,
+            and (
+                (
+                    bool(user_receipts)
+                    and all(
+                        has_pending_build_continuation_authority(
+                            receipt.proposed.continuation_task_id,
+                            expected_continuation_task_id,
+                        )
+                        for receipt in (user_receipts or ())
+                    )
                 )
-                for receipt in (user_receipts or ())
+                or unchanged_continuation_control
             )
         )
         if (

@@ -539,6 +539,7 @@ async def test_pending_build_unchanged_requirement_auto_clarifies_in_one_call():
                     "id": "repeat_budget",
                     "name": "propose_requirements",
                     "args": {
+                        "continuation_task_id": str(accepted.flexible.task_message_id),
                         "items": [
                             {
                                 "target": "GOAL",

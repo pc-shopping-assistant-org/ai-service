@@ -372,13 +372,21 @@ class FlexibleRuntime:
         self, state: FlexibleState, context: ToolContext
     ) -> bool:
         expected = self.pending_build_continuation_task_id(state, context)
-        if expected is None or not state.get("user_receipts"):
+        if expected is None:
             return False
         message = state.get("message", "")
         for raw in state.get("user_receipts", []):
             receipt = decode_user_requirement_receipt(raw, message=message)
             if has_pending_build_continuation_authority(
                 receipt.proposed.continuation_task_id, expected
+            ):
+                return True
+        if state.get("phase") == ReActPhase.REQUIREMENTS_UNCHANGED.code and state.get(
+            "decision"
+        ):
+            action = decode_flexible_decision(state["decision"]).action
+            if has_pending_build_continuation_authority(
+                getattr(action, "continuation_task_id", None), expected
             ):
                 return True
         return False

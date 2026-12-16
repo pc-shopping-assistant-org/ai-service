@@ -1338,9 +1338,23 @@ def build_loop_nodes(
         validation_ctx = ctx
         validation_tasks = ctx.completion_requirements
         validation_message = evidence_message(state)
+        pending_pub = (
+            runtime.publication.accepted.flexible if runtime.publication else None
+        )
         if (
             runtime.publication is not None
             and runtime.publication.dialogue_continuation
+            and pending_pub is not None
+            and any(item.task.kind == "BUILD" for item in pending_pub.task_outcomes)
+            and not any(
+                state.get(key) is not None
+                for key in (
+                    "free_resolution_reply",
+                    "free_amendment",
+                    "free_task_reply",
+                    "free_task_amendment",
+                )
+            )
             and not state.get("side_read")
             and not state.get("user_receipts")
             and ctx.requirements == runtime.trusted.requirements

@@ -277,11 +277,23 @@ class FlexiblePublicationInput(Contract):
         *,
         side_read: bool = False,
     ) -> bool:
+        pending = self.accepted.flexible
         if (
             not self.dialogue_continuation
             or side_read
             or self.read_only_turn
             or self.discard_pending
+            or pending is None
+            or not any(item.task.kind == "BUILD" for item in pending.task_outcomes)
+            or any(
+                values.get(key) is not None
+                for key in (
+                    "free_resolution_reply",
+                    "free_amendment",
+                    "free_task_reply",
+                    "free_task_amendment",
+                )
+            )
             or values.get("phase") != ReActPhase.READY_TO_PUBLISH.code
             or values.get("response") is not None
             or values.get("user_receipts")
