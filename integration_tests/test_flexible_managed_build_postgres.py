@@ -149,6 +149,26 @@ class Extractor:
 
     async def extract_tasks(self, message):
         self.calls += 1
+        if self.multi and message != "Explain saved build" and "; " in message:
+            sep = message.index("; ")
+            build_part = message[:sep]
+            answer_part = message[sep + 2 :]
+            return TaskDraftBatch(
+                tasks=[
+                    {
+                        "kind": "BUILD",
+                        "start": 0,
+                        "end": len(build_part),
+                        "quote": build_part,
+                    },
+                    {
+                        "kind": "ANSWER",
+                        "start": sep + 2,
+                        "end": len(message),
+                        "quote": answer_part,
+                    },
+                ]
+            )
         batch = TaskDraftBatch(
             tasks=[
                 {

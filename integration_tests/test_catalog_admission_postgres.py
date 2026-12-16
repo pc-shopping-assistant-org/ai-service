@@ -67,6 +67,10 @@ async def test_build_clarification_and_unit_consent_publish_without_hardware_io(
                 return AIMessage(
                     content="RAM 32GB vẫn là đề xuất chưa áp dụng; hãy cân nhắc theo nhu cầu đa nhiệm."
                 )
+            context = json.loads(
+                messages[0].content.split(" Application context (data): ", 1)[1]
+            )
+            continuation_task_id = context["pending"]["task_message_id"]
             if message == "30 triệu":
                 item = {
                     "target": "GOAL",
@@ -91,7 +95,10 @@ async def test_build_clarification_and_unit_consent_publish_without_hardware_io(
                     {
                         "id": "proposal",
                         "name": "propose_requirements",
-                        "args": {"items": [item]},
+                        "args": {
+                            "items": [item],
+                            "continuation_task_id": continuation_task_id,
+                        },
                     }
                 ],
             )
@@ -234,6 +241,165 @@ async def test_build_clarification_and_unit_consent_publish_without_hardware_io(
             assert [item["role"] for item in history] == ["user", "assistant"] * (
                 5 + revision
             )
+    finally:
+        if conversation_id is not None:
+            engine = create_async_engine(
+                settings.database_url.get_secret_value(), hide_parameters=True
+            )
+            try:
+                async with engine.begin() as connection:
+                    await connection.execute(
+                        delete(conversations).where(
+                            conversations.c.id == conversation_id
+                        )
+                    )
+            finally:
+                await engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad_mode", ["missing", "invalid", "stale"])
+async def test_pending_build_continuation_rejects_missing_invalid_or_stale_continuation_id(
+    postgres_dsn,
+    test_models_config_path,
+    monkeypatch,
+    bad_mode,
+):
+    """Negative test: missing, invalid, or stale continuation_task_id on a pending BUILD
+    follow-up MUST fail closed without mutating canonical requirements or revision."""
+    owner, stale_id = uuid4(), str(uuid4())
+
+    class BadModel:
+        async def astream(self, messages):
+            from langchain_core.messages import AIMessageChunk
+
+            response = await self.ainvoke(messages)
+            yield AIMessageChunk(
+                content=response.content,
+                tool_calls=response.tool_calls,
+                additional_kwargs=response.additional_kwargs,
+            )
+
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+        def with_structured_output(self, schema, **kwargs):
+            return self
+
+        async def ainvoke(self, messages):
+            message = messages[1].content
+            if message == "Build PC":
+                return AIMessage(
+                    content="Ngân sách tối đa của bạn cho bộ PC là bao nhiêu?"
+                )
+            args: dict[str, object] = {
+                "items": [
+                    {
+                        "target": "GOAL",
+                        "subject": "SETUP",
+                        "predicate": "budget",
+                        "operator": "LTE",
+                        "quote": message,
+                        "value": 30_000_000,
+                        "unit": "VND",
+                    }
+                ]
+            }
+            if bad_mode == "invalid":
+                args["continuation_task_id"] = str(uuid4())
+            elif bad_mode == "stale":
+                args["continuation_task_id"] = stale_id
+            return AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "bad_proposal",
+                        "name": "propose_requirements",
+                        "args": args,
+                    }
+                ],
+            )
+
+    class Provider:
+        name = "openai"
+
+        def create_model(self):
+            return BadModel()
+
+        async def aclose(self):
+            pass
+
+    class Auth:
+        async def authenticate(self, token):
+            return owner
+
+    original_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        "ai_service.infrastructure.providers.registry._instantiate_provider",
+        lambda entry, mode: Provider(),
+    )
+    monkeypatch.setattr(
+        "ai_service.infrastructure.stateful.JwtAuthenticator", lambda *args: Auth()
+    )
+    settings = Settings(
+        _env_file=None,
+        models_config_path=test_models_config_path,
+        backend_api_url="https://catalog.test",
+        database_url=postgres_dsn.replace("postgresql://", "postgresql+psycopg://", 1),
+        jwt_jwks_url="http://identity.test/jwks",
+    )
+    app, conversation_id = create_app(settings), None
+    try:
+        async with (
+            app.router.lifespan_context(app),
+            original_client(
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://test",
+                headers={"Authorization": "Bearer fixture"},
+            ) as client,
+        ):
+            created = await client.post("/api/v1/conversations", json={})
+            assert created.status_code == 201
+            conversation_id = UUID(created.json()["data"]["conversation_id"])
+            path = f"/api/v1/conversations/{conversation_id}"
+
+            async def run_turn(message, revision):
+                submitted = await client.post(
+                    path + "/runs",
+                    json={
+                        "schema_version": 2,
+                        "conversation_id": str(conversation_id),
+                        "request_id": str(uuid4()),
+                        "expected_revision": revision,
+                        "message": message,
+                    },
+                )
+                assert submitted.status_code == 202
+                run_id = submitted.json()["data"]["run_id"]
+                async with asyncio.timeout(5):
+                    while True:
+                        view = (await client.get(path + f"/runs/{run_id}")).json()[
+                            "data"
+                        ]
+                        if view["status"] not in {
+                            "PENDING",
+                            "RUNNING",
+                            "FAILED_RETRYABLE",
+                            "RECOVERING",
+                        }:
+                            return view
+                        await asyncio.sleep(0.01)
+
+            first = await run_turn("Build PC", 0)
+            assert first["status"] == "WAITING_INPUT"
+            before = (await client.get(path)).json()["data"]
+            assert before["revision"] == 1
+
+            second = await run_turn("30 triệu", 1)
+            assert second["status"] == "FAILED_TERMINAL"
+            after = (await client.get(path)).json()["data"]
+            assert after["revision"] == 1
+            assert after["flexible"]["constraints_revision"] == 0
     finally:
         if conversation_id is not None:
             engine = create_async_engine(
