@@ -140,12 +140,13 @@ _LEGACY_CATALOG_FIELDS = {
 }
 
 
-def catalog_fields(
+def required_catalog_fields(
     message: str, candidate: AnswerCandidate, product: ProductEvidence,
 ) -> list[str]:
+    """Return catalog spec fields required to satisfy explicit user attribute obligations."""
     from .outcomes import AnswerValidationError
 
-    fields = dict.fromkeys(candidate.specs)
+    selected: set[str] = set(candidate.specs)
     for binding in candidate.catalog_bindings:
         if binding.ref != product.evidence_ref or binding.key is None:
             continue
@@ -154,12 +155,12 @@ def catalog_fields(
                 "Catalog field outside the selected snapshot", repair_code="MISSING_EVIDENCE",
                 missing_fields=["submit_result.specs"],
             )
-        fields[binding.key] = None
+        selected.add(binding.key)
     request = _fold(message)
     specs = product.specifications
-    # Explicit selectors can request any catalog key. Keep the pre-existing
-    # obligations as a floor when a model omits a field or a checkpoint predates
-    # spec selection. Do not select a field by substring of a different key.
+    # Keep pre-existing attribute obligations as a floor when a model omits a
+    # requested field or a checkpoint predates spec selection. Do not select a
+    # field by substring of a different key.
     obligations = {
         key: _ATTRIBUTES[key] for key in sorted(_attributes(request) - {"nvme"})
     }
@@ -167,6 +168,7 @@ def catalog_fields(
         key: field for key, (ask, field) in _LEGACY_CATALOG_FIELDS.items()
         if re.search(ask, request)
     })
+    required: dict[str, None] = {}
     for name, pattern in obligations.items():
         keys = [key for key in specs if re.match(pattern, _fold(key))]
         if name == "dimensions" and not keys and "form_factor" in specs:
@@ -176,7 +178,7 @@ def catalog_fields(
             standard = specs["form_factor"]
             if (
                 re.search(r"(?<![a-z])(?:mm|cm|inch(?:es)?)\b", request)
-                or ("form_factor" not in fields and (
+                or ("form_factor" not in selected and (
                     not isinstance(standard, str) or not standard.strip()
                     or re.search(r"(?<![a-z])(?:mm|cm|inch(?:es)?)\b", prose)
                     or not re.search(rf"(?<!\w){re.escape(_fold(standard))}(?!\w)", prose)
@@ -187,14 +189,31 @@ def catalog_fields(
                     missing_fields=["submit_result.specs"],
                 )
             keys = ["form_factor"]
-        if not fields.keys() & set(keys):
-            fields[keys[0] if len(keys) == 1 else name] = None
+        matched_selected = [key for key in keys if key in selected]
+        if matched_selected:
+            for key in matched_selected:
+                required[key] = None
+        else:
+            required[keys[0] if len(keys) == 1 else name] = None
     models = _models(request)
-    if fields and models and _models(_fold(product.name)).isdisjoint(models):
+    if (required or selected) and models and _models(_fold(product.name)).isdisjoint(models):
         raise AnswerValidationError(
             "search_catalog: selected product does not match a requested model",
             repair_code="MISSING_EVIDENCE", missing_fields=["submit_result.refs"],
         )
+    return list(required)
+
+
+def catalog_fields(
+    message: str, candidate: AnswerCandidate, product: ProductEvidence,
+) -> list[str]:
+    fields = dict.fromkeys(candidate.specs)
+    for binding in candidate.catalog_bindings:
+        if binding.ref != product.evidence_ref or binding.key is None:
+            continue
+        fields[binding.key] = None
+    for key in required_catalog_fields(message, candidate, product):
+        fields[key] = None
     return list(fields)
 
 
@@ -502,7 +521,7 @@ def _catalog(
             continue
         if not allow_missing_specs and any(
             product.display_spec(key) is None
-            for key in catalog_fields(need.clause, answer, product)
+            for key in required_catalog_fields(need.clause, answer, product)
         ):
             continue
         return True
@@ -575,6 +594,17 @@ def _supports(
     return False
 
 
+def requests_general_catalog_specs(message: str) -> bool:
+    """Return True when the user explicitly asks for general technical specs/specifications."""
+    folded = _fold(message)
+    return bool(
+        re.search(
+            r"\b(?:thong so|chi tiet ky thuat|specs?|specifications?)\b",
+            folded,
+        )
+    )
+
+
 def requests_catalog_specs(
     message: str, context: ToolContext | None = None
 ) -> bool:
@@ -586,12 +616,7 @@ def requests_catalog_specs(
         return True
     if any(re.search(ask, folded) for ask, _ in _LEGACY_CATALOG_FIELDS.values()):
         return True
-    return bool(
-        re.search(
-            r"\b(?:thong so|chi tiet ky thuat|specs?|specifications?)\b",
-            folded,
-        )
-    )
+    return requests_general_catalog_specs(message)
 
 
 def ledger_supports_evidence_needs(

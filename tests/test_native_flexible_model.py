@@ -170,8 +170,8 @@ async def test_spec_handles_bind_to_one_product_and_survive_revalidation():
     provider.submission_mode = "constrained"
     model = NativeFlexibleModel(provider)
 
-    async def decide(evidence, specs, missing_specs_for=None):
-        item = {"explanation": "Không được phát hành số 999", "evidence": evidence, "specs": specs}
+    async def decide(evidence, specs, missing_specs_for=None, explanation="Tư vấn ngắn dựa trên thông số thực tế của hai sản phẩm."):
+        item = {"explanation": explanation, "evidence": evidence, "specs": specs}
         if missing_specs_for is not None:
             item["missing_specs_for"] = missing_specs_for
         provider.model.response = AIMessage(content=json.dumps({"results": [item]}))
@@ -200,12 +200,22 @@ async def test_spec_handles_bind_to_one_product_and_survive_revalidation():
         (other.evidence_ref, "power_connectors"),
     ]
     answer = validate(stored)
-    assert answer.status == "COMPLETED" and "999" not in answer.text
+    assert answer.status == "COMPLETED"
+    assert "Tư vấn ngắn dựa trên thông số thực tế" in answer.text
     first, second = answer.text.split("Second GPU")
     assert "DDR4, DDR5" in first and "wifi: Không" in first and "1x16-pin" not in first
     assert "1x16-pin" in second and "DDR" not in second
+    # Contradictory explanation must be rejected even when technical spec bindings exist.
+    bad_expl = await decide(
+        [1, 2],
+        ["1:memory"],
+        explanation="Canonical GPU có giá 1,000,000 VND và đạt 240 FPS.",
+    )
+    with pytest.raises(AnswerValidationError):
+        validate(bad_expl)
+    # Selecting both products in evidence preserves Second GPU even without spec bindings on it.
     single = validate(await decide([1, 2], ["1:memory"]))
-    assert "DDR4" in single.text and "Second GPU" not in single.text
+    assert "DDR4" in single.text and "Second GPU" in single.text
     partial = validate(await decide([1], ["1:memory"], missing_specs_for=[1]))
     assert partial.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING" and "DDR4" in partial.text
     for invalid in ([], [1], ["1:memory", "1:memory"], ["2:power_connectors"], ["1:unknown"], ["memory"]):
@@ -249,9 +259,9 @@ async def test_native_catalog_field_positions_and_unknown_fields(mode):
     provider.submission_mode = mode
     model = NativeFlexibleModel(provider)
 
-    async def decide(specs):
+    async def decide(specs, explanation="Tóm tắt thông số hai mẫu GPU trong shop."):
         args = {"results": [{"refs": list(reversed(result.evidence_refs)),
-                             "explanation": "999", "specs": specs}]}
+                             "explanation": explanation, "specs": specs}]}
         provider.model.response = AIMessage(content="", tool_calls=[
             {"id": "s", "name": "submit_result", "args": args}
         ])
@@ -260,7 +270,8 @@ async def test_native_catalog_field_positions_and_unknown_fields(mode):
     fields = ["1:power_connectors", "2:memory_types"]
     decision = await decide(fields)
     rendered = validate_final_answer(decision.action, [result], ctx, ctx.completion_requirements, service)
-    assert rendered.status == "COMPLETED" and "999" not in rendered.text
+    assert rendered.status == "COMPLETED"
+    assert "Tóm tắt thông số hai mẫu GPU" in rendered.text
     assert "DDR5" in rendered.text and "1x16-pin" in rendered.text
     assert project_model_response(decision, ctx.task_message).tool_calls[0]["args"]["results"][0]["specs"] == fields
     for bad in [["3:memory_types"], ["memory_typo"], ["1:power_connectors", "memory_types"]]:

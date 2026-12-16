@@ -452,7 +452,7 @@
       "type": "function",
       "function": {
         "name": "submit_result",
-        "description": "For an unresolved lookup, select its call ID in calls without citing unrelated products. Submit final verified answers with supporting evidence citations (refs/build_ref/calls) after research or catalog lookup. One comparison is one result covering all selected products. ALWAYS provide a clear, helpful user-facing consultation in `explanation` (directly answer the user, explain why recommended items fit, compare key differences/tradeoffs, and mention products naturally by exact catalog name so the UI links them; do not dump a bare product/price list because the UI renders verified product cards and build tables automatically; never invent URLs, prices, or specs). For web/research sources, prefer passing returned passage refs like 'web:...#p1' directly in `refs` (the server attaches the exact source excerpt automatically); `quotes` is only needed for custom verbatim substrings.",
+        "description": "For an unresolved lookup, select its call ID in calls without citing unrelated products. Submit final verified answers with supporting evidence citations (refs/build_ref/calls) for the products/sources actually relevant to your answer after research or catalog lookup. One comparison is one result covering all selected products. ALWAYS provide a clear, helpful user-facing consultation in `explanation` (directly answer the user, explain why recommended items fit, compare key differences/tradeoffs, and mention products naturally by exact catalog name so the UI links them; do not dump a bare product/price list because the UI renders verified product cards and build tables automatically; never invent URLs, prices, or specs). For web/research sources, prefer passing returned passage refs like 'web:...#p1' directly in `refs` (the server attaches the exact source excerpt automatically); `quotes` is only needed for custom verbatim substrings.",
         "parameters": {
           "properties": {
             "results": {
@@ -463,14 +463,14 @@
                     "type": "string"
                   },
                   "specs": {
-                    "description": "Optional technical specification keys for cited products (use N:key where N is 1-based in refs; N: for missing specs). Leave [] for general consultations or when only price/stock are needed.",
+                    "description": "Optional technical specification keys to display for cited products (use N:key per product where N is 1-based in refs; use N: only when a user-requested spec is missing). Leave [] for recommendations, general consultations, or when only price/stock are needed.",
                     "items": {
                       "type": "string"
                     },
                     "type": "array"
                   },
                   "refs": {
-                    "description": "Selected evidence_ref strings (for web sources, pass passage refs like 'web:...#p1').",
+                    "description": "Selected evidence_ref strings for products/sources actually relevant to your answer (avoid citing unrelated search candidates; for web sources, pass passage refs like 'web:...#p1').",
                     "items": {
                       "type": "string"
                     },
@@ -524,5 +524,5 @@
       }
     }
   ],
-  "sha256": "77626c23119c6fc1c51f3861be1b59e7e2b5ebc3029e9be4ed529d6b02eca71b"
+  "sha256": "a3912fb105506048913dfdb9925709ebde4a5edb981b7d76421469ea46894ac2"
 }

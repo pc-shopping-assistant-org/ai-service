@@ -1516,7 +1516,7 @@ async def test_mixed_catalog_and_web_missing_spec_binding_marks_unresolved_and_k
     dispatcher = ToolDispatcher(store, service, _MonitorWebSearch(), _MonitorWebReader())
     ctx = context().model_copy(
         update={
-            "task_message": "Giá AOC 24G4E tại shop và review đánh giá",
+            "task_message": "Giá, thông số kỹ thuật AOC 24G4E tại shop và review đánh giá",
             "completion_requirements": [CompletionRequirement(kind="ANSWER")],
         }
     )

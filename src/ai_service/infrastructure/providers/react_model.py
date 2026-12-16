@@ -289,7 +289,7 @@ def _tool_description(name: ToolName) -> str:
 
 
 def _available_catalog_spec_keys(records: list[ToolRecord], limit: int) -> list[str]:
-    """Collect unique canonical spec keys across current catalog results for schema hints."""
+    """Collect unique canonical technical spec keys across current catalog results."""
     keys: dict[str, None] = {}
     for row in records:
         payload = row.result.result if row.result and row.result.status == "COMPLETED" else None
@@ -298,6 +298,8 @@ def _available_catalog_spec_keys(records: list[ToolRecord], limit: int) -> list[
         products = [payload.product] if isinstance(payload, DetailsResult) else payload.products
         for product in products:
             for key in product.selectable_catalog_keys():
+                if key in TOP_LEVEL_CATALOG_KEYS:
+                    continue
                 keys[key] = None
                 if len(keys) >= limit:
                     return list(keys)
@@ -395,12 +397,15 @@ def _resolve_catalog_selection(
         if product not in indices or not choices[product - 1].ref:
             raise ValueError("Missing-spec marker outside selected products")
     spec_handles = _spec_handles(result.pop("specs", []), menu)
-    has_selected_product = any(c.ref and c.keys for c in selected)
-    if require_specs and has_selected_product and not spec_handles and not missing_for:
+    has_selected_technical_specs = any(
+        c.ref and any(k not in TOP_LEVEL_CATALOG_KEYS for k in c.keys)
+        for c in selected
+    )
+    if require_specs and has_selected_technical_specs and not spec_handles and not missing_for:
         sample = [
             handle
-            for handle, (product, _) in menu.items()
-            if product in indices
+            for handle, (product, key) in menu.items()
+            if product in indices and key not in TOP_LEVEL_CATALOG_KEYS
         ][:6]
         sample_hint = f" (e.g. {', '.join(sample)})" if sample else ""
         raise ValueError(
@@ -461,17 +466,23 @@ def _build_react_request_internal(
                 field for field in schema["required"] if field != "kind"
             ]
         description = CONTROL_DESCRIPTIONS[name]
-        if name == ControlName.SUBMIT_RESULT and not _has_catalog_evidence(records):
-            schema["properties"]["results"]["items"]["properties"].pop("specs", None)
-        elif name == ControlName.SUBMIT_RESULT and not choices:
-            spec_prop = schema["properties"]["results"]["items"]["properties"].get("specs")
-            if isinstance(spec_prop, dict):
-                avail_keys = _available_catalog_spec_keys(
+        if name == ControlName.SUBMIT_RESULT:
+            avail_keys = (
+                _available_catalog_spec_keys(
                     records, limits.max_catalog_field_handles
                 )
-                if avail_keys:
+                if _has_catalog_evidence(records)
+                else []
+            )
+            if not avail_keys:
+                schema["properties"]["results"]["items"]["properties"].pop("specs", None)
+            elif not choices:
+                spec_prop = schema["properties"]["results"]["items"]["properties"].get("specs")
+                if isinstance(spec_prop, dict):
                     spec_prop["description"] = (
-                        "Select exact catalog spec keys using N:key (N is 1-based position in refs; N: for missing data). "
+                        "Optional technical specification keys to display (leave [] for recommendations, "
+                        "general consultations, or when only price/stock are needed; use N:key per product "
+                        "where N is 1-based in refs; use N: only when a user-requested spec is missing). "
                         f"Available keys: {', '.join(avail_keys)}."
                     )
         if compact and context is not None and name == ControlName.SUBMIT_RESULT:
@@ -509,17 +520,22 @@ def _build_react_request_internal(
             item["required"] = ["explanation", "evidence"]
             menu = {i: c.label for i, c in enumerate(choices, 1)}
             instruction += (
-                " Use explanation and evidence (array of relevant menu numbers) in results[0]. "
-                "If requested specs are missing, identify the products and state the limitation. "
+                " Use explanation and evidence (array of menu numbers for products actually relevant to your answer) in results[0]. "
+                "If user-requested specs are missing, identify the products and state the limitation. "
                 "Catalog evidence menu: " + json.dumps(menu, ensure_ascii=False)
             )
-            if field_menu and has_products:
-                spec_required = requests_catalog_specs(
-                    (context.task_message if context else None) or message, context
+            spec_required = requests_catalog_specs(
+                (context.task_message if context else None) or message, context
+            )
+            has_technical_specs = (
+                any(key not in TOP_LEVEL_CATALOG_KEYS for _, key in field_menu.values())
+                if field_menu
+                else any(
+                    c.ref and any(k not in TOP_LEVEL_CATALOG_KEYS for k in c.keys)
+                    for c in choices
                 )
-                has_technical_specs = any(
-                    key not in TOP_LEVEL_CATALOG_KEYS for _, key in field_menu.values()
-                )
+            )
+            if field_menu and has_products and has_technical_specs:
                 product_indices = [i for i, c in enumerate(choices, 1) if c.ref is not None]
                 item["properties"]["specs"] = {
                     "type": "array",
@@ -530,21 +546,34 @@ def _build_react_request_internal(
                     "type": "array",
                     "maxItems": len(product_indices),
                     "items": {"type": "integer", "enum": product_indices},
-                    "description": "Product numbers from evidence missing a requested catalog spec. Leave [] if all requested specs are present.",
+                    "description": "Product numbers from evidence missing a user-requested catalog spec. Leave [] if no specific spec was requested or all requested specs are present.",
                 }
-                if all_products and spec_required and has_technical_specs:
+                if all_products and spec_required:
                     item["required"] = ["explanation", "evidence", "specs"]
                 instruction += (
-                    " In specs, select ONLY the specific requested 'N:key' handles for products in evidence"
-                    " (leave [] if no specific technical spec keys were requested; do not select unrelated keys)."
-                    " If a requested spec is absent from catalog for product N,"
-                    " include N in missing_specs_for (otherwise omit or []). Available handles: "
+                    " In specs, optionally select only the 'N:key' handles relevant to each product in evidence"
+                    " (leave [] for general recommendations/consultations or when only price/stock are needed; do not select unrelated keys)."
+                    " Include N in missing_specs_for ONLY when a user-requested spec is absent from catalog for product N"
+                    " (otherwise omit or []). Available handles: "
                     + json.dumps(list(field_menu), ensure_ascii=False, separators=(",", ":"))
                 )
+            elif has_products and not has_technical_specs:
+                item["properties"].pop("specs", None)
+                if spec_required:
+                    product_indices = [
+                        i for i, c in enumerate(choices, 1) if c.ref is not None
+                    ]
+                    item["properties"]["missing_specs_for"] = {
+                        "type": "array",
+                        "maxItems": len(product_indices),
+                        "items": {"type": "integer", "enum": product_indices},
+                        "description": "Product numbers from evidence missing a user-requested catalog spec.",
+                    }
             elif has_products and "specs" in item["properties"]:
                 item["properties"]["specs"]["description"] = (
-                    "Use exact specification keys or N:key where N is the position "
-                    "in your evidence array starting at 1. Use N: for missing data."
+                    "Optional technical specification keys per product (use N:key where N is the "
+                    "1-based position in your evidence array; use N: only when a user-requested spec is missing; "
+                    "leave [] for recommendations/general consultations)."
                 )
     system_prompt_only = REACT_SYSTEM_PROMPT
     repair_feedback_text = ""
@@ -1170,9 +1199,19 @@ class NativeFlexibleModel:
                     raise ValueError("Expected one submission")
                 results = raw["results"]
                 fields = schemas[0]["parameters"]["properties"]["results"]["items"]["properties"]
+                allowed_fields = set(fields.keys()) | (
+                    {
+                        key
+                        for key in ("specs", "missing_specs_for")
+                        if isinstance(results, list)
+                        and len(results) == 1
+                        and isinstance(results[0], dict)
+                        and results[0].get(key) == []
+                    }
+                )
                 if (
                     not isinstance(results, list) or len(results) != 1
-                    or not isinstance(results[0], dict) or not set(results[0]) <= fields.keys()
+                    or not isinstance(results[0], dict) or not set(results[0]) <= allowed_fields
                     or not isinstance(results[0].get("explanation"), str)
                     or not results[0]["explanation"].strip()
                     or not any(results[0].get(key) for key in ("refs", "calls", "build_ref", "quotes", "evidence"))
@@ -1187,9 +1226,6 @@ class NativeFlexibleModel:
                         transcript, context, context.task_message or message
                     ):
                         raise ValueError("Catalog evidence scope changed")
-                    has_technical_specs = any(
-                        key not in TOP_LEVEL_CATALOG_KEYS for _, key in field_menu.values()
-                    )
                     bindings = _resolve_catalog_selection(
                         results[0],
                         choices,
@@ -1197,8 +1233,7 @@ class NativeFlexibleModel:
                         require_specs=requests_catalog_specs(
                             (context.task_message if context else None) or message,
                             context,
-                        )
-                        and has_technical_specs,
+                        ),
                     )
                 submission = submission_decision(raw, transcript, context)
                 if bindings:

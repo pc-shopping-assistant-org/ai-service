@@ -1195,7 +1195,11 @@ def validate_answer(
         elif isinstance(payload, (ReadWebPageResult, SearchWebResult, ResearchResult)):
             continue
 
-    from .evidence_requirements import catalog_fields
+    from .evidence_requirements import (
+        requests_catalog_specs,
+        requests_general_catalog_specs,
+        required_catalog_fields,
+    )
 
     missing_specs = False
     catalog_refs = {product.evidence_ref for product in fallback_catalog_products}
@@ -1227,38 +1231,74 @@ def validate_answer(
             missing_fields=["submit_result.refs"],
         )
     rendered_specs = False
-    rendered_technical_specs = False
     rendered_product_refs: set[str] = set()
     is_compare_task = any(task.kind == "COMPARE" for task in required)
     is_compare = is_compare_task or any(
         isinstance(item, ComparisonResult) for item in selected_results
     )
-    if catalog_only or bindings or candidate.specs:
+    task_message = context.task_message or ""
+    general_spec_request = requests_general_catalog_specs(task_message)
+    if fallback_catalog_products and (catalog_only or bindings or candidate.specs):
         targets = {pid for task in required for pid in task.product_ids}
         for product in fallback_catalog_products:
-            if catalog_only:
-                fields = catalog_fields(context.task_message or "", candidate, product)
-                incomplete = any(
-                    b.ref == product.evidence_ref and b.key is None for b in bindings
+            # Separate user-required evidence obligations from optional supporting
+            # fields chosen by the model. Optional global specs render only where
+            # present on each product and never manufacture missing-spec failures.
+            required_fields = (
+                required_catalog_fields(task_message, candidate, product)
+                if catalog_only
+                else []
+            )
+            optional_fields: list[str] = []
+            for key in candidate.specs:
+                if key not in required_fields and key not in optional_fields:
+                    optional_fields.append(key)
+            explicit_missing = False
+            for binding in bindings:
+                if binding.ref != product.evidence_ref:
+                    continue
+                if binding.key is None:
+                    explicit_missing = True
+                    continue
+                if product.display_spec(binding.key) is None:
+                    raise AnswerValidationError(
+                        "Catalog field outside the selected snapshot",
+                        repair_code="MISSING_EVIDENCE",
+                        missing_fields=["submit_result.specs"],
+                    )
+                if (
+                    binding.key not in required_fields
+                    and binding.key not in optional_fields
+                ):
+                    optional_fields.append(binding.key)
+            missing_required = any(
+                product.display_spec(field) is None for field in required_fields
+            )
+            # Explicit missing_specs_for / N: markers only establish UNRESOLVED
+            # missing specs when the user actually asked for general specs (or
+            # specs in a mixed catalog+web turn) or has a missing required
+            # attribute—never manufacturing obligations on open-ended
+            # recommendations or unrelated attributes.
+            incomplete = (
+                missing_required
+                or (
+                    general_spec_request
+                    and (explicit_missing or not product.specifications)
                 )
-            else:
-                fields = list(dict.fromkeys(candidate.specs))
-                incomplete = False
-                for binding in bindings:
-                    if binding.ref != product.evidence_ref:
-                        continue
-                    if binding.key is None:
-                        incomplete = True
-                        continue
-                    if product.display_spec(binding.key) is None:
-                        raise AnswerValidationError(
-                            "Catalog field outside the selected snapshot",
-                            repair_code="MISSING_EVIDENCE",
-                            missing_fields=["submit_result.specs"],
-                        )
-                    if binding.key not in fields:
-                        fields.append(binding.key)
-            if not fields and not incomplete:
+                if catalog_only
+                else (
+                    explicit_missing
+                    and requests_catalog_specs(task_message, context)
+                )
+            )
+            present_fields = list(
+                dict.fromkeys(
+                    field
+                    for field in (*required_fields, *optional_fields)
+                    if product.display_spec(field) is not None
+                )
+            )
+            if not present_fields and not incomplete:
                 continue
             rendered_specs = True
             rendered_product_refs.add(product.evidence_ref)
@@ -1268,20 +1308,16 @@ def validate_answer(
                     repair_code="MISSING_EVIDENCE",
                     missing_fields=["submit_result.refs"],
                 )
-            # A specification submission selects fields, never their values.
-            # Render the same snapshot on initial validation and on publication.
+            # Render verified canonical values directly from the catalog snapshot.
             lines = [_format_product_fallback_lines([product])]
-            for field in fields:
+            for field in present_fields:
                 value = product.display_spec(field)
                 if value is None:
-                    incomplete = True
                     continue
                 if field not in TOP_LEVEL_CATALOG_KEYS:
-                    rendered_technical_specs = True
                     lines.append(f"  - {field.replace('_', ' ')}: {value}")
             if incomplete:
                 missing_specs = True
-                rendered_technical_specs = True
                 lines.append(
                     "  - Catalog chưa đủ dữ liệu để xác nhận toàn bộ thông số yêu cầu."
                 )
@@ -1292,10 +1328,8 @@ def validate_answer(
             for product in fallback_catalog_products
             if product.evidence_ref not in rendered_product_refs
         ]
-        if (
-            unrendered_products
-            and (is_compare or not rendered_specs)
-            and (is_compare or not explanation_text)
+        if unrendered_products and (
+            rendered_specs or is_compare or not explanation_text
         ):
             canonical_blocks.append(
                 _format_product_fallback_lines(unrendered_products)
@@ -1515,10 +1549,7 @@ def validate_answer(
 
     if not has_verified_evidence and not canonical_blocks:
         raise ValueError("Answer completion has no renderable evidence")
-    suppress_catalog_explanation = (
-        rendered_technical_specs and catalog_only and not is_compare
-    )
-    if is_compare_task and not suppress_catalog_explanation:
+    if is_compare_task:
         bare_listing = _format_product_fallback_lines(fallback_catalog_products).strip()
         if not explanation_text or explanation_text.strip() == bare_listing:
             raise AnswerValidationError(
@@ -1535,20 +1566,14 @@ def validate_answer(
         _verify_build_explanation_grounding(
             explanation_text, build, selected_results, saved
         )
-    if (
-        explanation_text
-        and fallback_catalog_products
-        and not suppress_catalog_explanation
-    ):
+    if explanation_text and fallback_catalog_products:
         _verify_catalog_explanation_grounding(
             explanation_text, fallback_catalog_products, catalog_only=catalog_only
         )
     sections: list[str] = []
-    if explanation_text and not suppress_catalog_explanation:
-        # Facts/financial output remain canonical in typed UI payloads and
-        # verified blocks below. Grounded consultation prose is preserved for
-        # comparisons, price/stock queries, and mixed answers; pure technical
-        # spec-only lookups render canonical DTO fields directly.
+    if explanation_text:
+        # Preserve grounded consultation prose consistently alongside canonical
+        # product/spec/build/web evidence blocks across all tasks.
         sections.append(explanation_text)
     sections.extend(block for block in canonical_blocks if block.strip())
     if not sections:

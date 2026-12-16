@@ -228,12 +228,21 @@ class EvidenceResultInput(Contract):
     )
     specs: CatalogFields = Field(
         default_factory=list,
-        description="Optional technical specification keys for cited products (use N:key where N is 1-based in refs; N: for missing specs). Leave [] for general consultations or when only price/stock are needed.",
+        description=(
+            "Optional technical specification keys to display for cited products "
+            "(use N:key per product where N is 1-based in refs; use N: only when a "
+            "user-requested spec is missing). Leave [] for recommendations, general "
+            "consultations, or when only price/stock are needed."
+        ),
     )
     refs: list[Text] = Field(
         default_factory=list,
         max_length=100,
-        description="Selected evidence_ref strings (for web sources, pass passage refs like 'web:...#p1').",
+        description=(
+            "Selected evidence_ref strings for products/sources actually relevant to "
+            "your answer (avoid citing unrelated search candidates; for web sources, "
+            "pass passage refs like 'web:...#p1')."
+        ),
     )
     build_ref: OptionalUUID = Field(
         default=None,

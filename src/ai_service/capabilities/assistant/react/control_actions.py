@@ -106,7 +106,8 @@ CONTROL_DESCRIPTIONS = {
     ControlName.SUBMIT_RESULT: (
         "For an unresolved lookup, select its call ID in calls without citing unrelated products. "
         "Submit final verified answers with supporting evidence citations (refs/build_ref/calls) "
-        "after research or catalog lookup. One comparison is one result covering all selected products. "
+        "for the products/sources actually relevant to your answer after research or catalog lookup. "
+        "One comparison is one result covering all selected products. "
         "ALWAYS provide a clear, helpful user-facing consultation in `explanation` (directly answer the user, "
         "explain why recommended items fit, compare key differences/tradeoffs, and mention products naturally "
         "by exact catalog name so the UI links them; do not dump a bare product/price list because the UI "

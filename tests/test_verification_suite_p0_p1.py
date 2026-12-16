@@ -300,8 +300,8 @@ async def test_plain_text_after_catalog_search_cannot_bypass_grounding_and_promo
         store.gpu_b.evidence_ref,
     }
 
-    # (b) Hallucinated/swapped plain text -> unverified prose is stripped and only
-    # canonical catalog prices/identities are published (swapped specs never leak)!
+    # (b) Hallucinated/swapped plain text -> MUST NOT bypass grounding; rejected into
+    # repair until model submits accurate evidence (swapped specs never leak)!
     swapped_text = (
         "1. VGA MSI GeForce RTX 4060 Ventus 2X 8GB — Giá: 7,000,000 VND, VRAM: 12GB\n"
         "2. VGA Gigabyte GeForce RTX 3060 Gaming OC 12GB — Giá: 8,000,000 VND, VRAM: 8GB"
@@ -315,6 +315,7 @@ async def test_plain_text_after_catalog_search_cannot_bypass_grounding_and_promo
                 ],
             ),
             AIMessage(content=swapped_text),
+            AIMessage(content=accurate_text),
         ]
     )
     g_plain_bad = build_flexible_graph(
@@ -329,10 +330,11 @@ async def test_plain_text_after_catalog_search_cannot_bypass_grounding_and_promo
         action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
     )
     res_plain_bad = await g_plain_bad.ainvoke({"message": msg})
+    assert res_plain_bad["repairs"] >= 1
     acc_plain_bad = AcceptedConversationSnapshot.model_validate(res_plain_bad["accepted_snapshot"])
     assert acc_plain_bad.flexible is not None and acc_plain_bad.flexible.answer is not None
-    assert "VRAM: 12GB" not in acc_plain_bad.flexible.answer.text
-    assert "VGA MSI GeForce RTX 4060 Ventus 2X 8GB** — 8,000,000 VND" in acc_plain_bad.flexible.answer.text
+    assert "RTX 4060 Ventus 2X 8GB — Giá: 7,000,000 VND" not in acc_plain_bad.flexible.answer.text
+    assert "VGA MSI GeForce RTX 4060 Ventus 2X 8GB — Giá: 8,000,000 VND" in acc_plain_bad.flexible.answer.text
 
     # (c) Hallucinated/swapped specs inside submit_result.explanation -> MUST BE REJECTED!
     bad_submit = AIMessage(
@@ -462,7 +464,7 @@ async def test_submission_mode_parity_rejects_wrong_spec_and_accepts_grounded_an
                 {
                     "results": [
                         {
-                            "explanation": "Màn hình AOC 24G4E có tần số quét 240Hz (prose bị loại khi bound).",
+                            "explanation": "Màn hình AOC 24G4E có giá 4,690,000 VND và tần số quét 180Hz.",
                             "evidence": [1],
                             "specs": ["1:refresh_hz", "1:price_vnd"],
                         }
