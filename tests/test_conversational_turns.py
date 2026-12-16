@@ -254,7 +254,7 @@ def test_conversation_response_cannot_complete_build_or_select_forged_evidence()
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("agent_proposal", [False, True])
-async def test_requirements_can_be_collected_without_fabricating_a_build_task(
+async def test_non_build_turn_rejects_requirement_mutation_and_does_not_fabricate_build(
     agent_proposal,
 ):
     from test_explicit_user_admission import draft
@@ -263,28 +263,20 @@ async def test_requirements_can_be_collected_without_fabricating_a_build_task(
         revalidate_flexible_publication,
     )
     from ai_service.capabilities.assistant.react.turn_contracts import TurnRequestV2
-    from ai_service.capabilities.assistant.requirements.proposals import (
-        ProposalConfirmation,
-    )
     from ai_service.capabilities.assistant.stateful_contracts import CheckpointRefV1
 
     trusted, products, service = context(), Catalog(), PCBuildApplicationService()
     base = base_snapshot(trusted)
     message = "Tư vấn giúp" if agent_proposal else "RAM 32GB"
 
-    class Extractor:
-        async def extract_tasks(self, message):
-            return TaskDraftBatch(tasks=[])
-
-        async def extract(self, message, requirements):
-            return draft()
-
     class Model:
         def __init__(self):
             self.calls = 0
+            self.repairs = []
 
-        async def decide(self, *args):
+        async def decide(self, message, transcript, allowed, repair, context=None):
             self.calls += 1
+            self.repairs.append(repair)
             if self.calls == 1:
                 return FlexibleDecision(
                     action={
@@ -293,7 +285,7 @@ async def test_requirements_can_be_collected_without_fabricating_a_build_task(
                         "source_text": "RAM 32GB" if agent_proposal else None,
                     }
                 )
-            return FlexibleDecision(action=RespondAction(text="Đã ghi nhận RAM 32GB."))
+            return FlexibleDecision(action=RespondAction(text="Bạn đang tìm thanh RAM rời hay muốn lên dàn PC mới?"))
 
     request = TurnRequestV2(
         conversation_id=trusted.conversation_id,
@@ -301,8 +293,9 @@ async def test_requirements_can_be_collected_without_fabricating_a_build_task(
         expected_revision=0,
         message=message,
     )
+    model = Model()
     flow = build_flexible_graph(
-        Model(),
+        model,
         ToolDispatcher(products, service),
         trusted,
         [],
@@ -329,47 +322,11 @@ async def test_requirements_can_be_collected_without_fabricating_a_build_task(
         )
         == published
     )
-    assert published.flexible.task_outcomes == []
-    if agent_proposal:
-        assert published.requirement_state == base.requirement_state
-        proposal = published.flexible.pending_proposal
-
-        class Acknowledge:
-            async def decide(self, *args):
-                return FlexibleDecision(
-                    action=RespondAction(text="Đã ghi nhận RAM 32GB.")
-                )
-
-        confirmation = TurnRequestV2(
-            conversation_id=trusted.conversation_id,
-            request_id=uuid4(),
-            expected_revision=1,
-            message="Đồng ý",
-            confirmation=ProposalConfirmation(
-                proposal_id=proposal.proposal_id,
-                proposal_hash=proposal.proposal_hash,
-                target_revision=proposal.target_revision,
-                base_requirements_hash=proposal.base_requirements_hash,
-            ),
-        )
-        next_context = trusted.model_copy(update={"run_id": uuid4()}, deep=True)
-        confirmed = await build_flexible_graph(
-            Acknowledge(),
-            ToolDispatcher(products, service),
-            next_context,
-            [],
-            Budget(),
-            conversation_revision=1,
-            publication=FlexiblePublicationInput.for_request(published, confirmation),
-        ).ainvoke({"message": confirmation.message})
-        published = AcceptedConversationSnapshot.model_validate(
-            confirmed["accepted_snapshot"]
-        )
+    assert model.calls == 2
+    assert model.repairs[1] is not None and model.repairs[1].code == "INVALID_ACTION"
     assert published.flexible.task_outcomes == []
     assert published.flexible.pending_proposal is None
     assert published.flexible.response is not None
-    assert len(published.requirement_state.requirements) == 1
-    assert (
-        next(iter(published.requirement_state.requirements.values())).value.amount == 32
-    )
+    assert published.requirement_state == base.requirement_state
+    assert terminal["user_receipts"] == []
     assert products.calls == 0

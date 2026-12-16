@@ -51,9 +51,9 @@ async def test_new_pending_artifact_preserves_snapshot_and_does_not_complete_tas
     base = base_snapshot(ctx)
     terminal = await graph(
         Proposer(unresolved), Catalog(), ctx, required=tasks
-    ).ainvoke({"message": "Tư vấn RAM"})
+    ).ainvoke({"message": "Build PC"})
     prepared = prepare_waiting_publication(
-        terminal, base, ctx, tasks, source_message="Tư vấn RAM", conversation_revision=0
+        terminal, base, ctx, tasks, source_message="Build PC", conversation_revision=0
     )
     assert prepared.status == "WAITING_INPUT"
     assert (

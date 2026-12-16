@@ -14,6 +14,7 @@ from ai_service.capabilities.assistant.provenance import CatalogRowV1, canonical
 from ai_service.capabilities.assistant.react.action_policy import (
     ActionOffer,
     ActionPolicyConfig,
+    derive_build_mutation_authority,
     is_read_request,
     request_access,
     requests_build,
@@ -230,6 +231,12 @@ class FlexibleRuntime:
                     else []
                 )
             working = self.base_context(state)
+            working.read_only_turn |= state.get("side_read", False) or (
+                self._read_only_request
+                if self._read_only_request is not None
+                else is_read_request(state.get("message", ""))
+            )
+            working.build_mutation_allowed = self.build_mutation_allowed(state, working)
             working.requirements = CanonicalRequirementState.model_validate(
                 state.get(
                     "working_requirements", self.trusted.requirements.model_dump()
@@ -299,6 +306,7 @@ class FlexibleRuntime:
             self._read_only_request if self._read_only_request is not None
             else is_read_request(state.get("message", ""))
         )
+        value.build_mutation_allowed = self.build_mutation_allowed(state, value)
         value.requirements = CanonicalRequirementState.model_validate(
             state.get("working_requirements", self.trusted.requirements.model_dump())
         )
@@ -343,6 +351,20 @@ class FlexibleRuntime:
             raise ValueError("ToolContext field bounds exceeded")
         return value
 
+    def build_mutation_allowed(self, state: FlexibleState, context: ToolContext) -> bool:
+        if context.read_only_turn or state.get("side_read"):
+            return False
+        if self.publication is not None:
+            return self.publication.build_mutation_allowed(
+                side_read=bool(state.get("side_read"))
+            )
+        return derive_build_mutation_authority(
+            state.get("message", ""),
+            read_only_turn=context.read_only_turn,
+            confirmation=bool(state.get("confirmation")),
+            explicit_build_task=any(task.kind == "BUILD" for task in self.tasks),
+        )
+
     def has_build_request(self, state: FlexibleState, context: ToolContext) -> bool:
         if context.read_only_turn:
             return False
@@ -353,15 +375,22 @@ class FlexibleRuntime:
             return fixed_build or requests_build(state["message"])
         if self._requested_build:
             return True
+        if self.publication.discard_pending:
+            return False
+        genuine_task_build = requests_build(self.publication.task_message)
         continued = any(
             (self.publication.confirmation, self.publication.reference_reply,
              self.publication.unit_reply, self.publication.task_reply)
         ) or bool(state.get("user_receipts") or state.get("free_resolution_reply"))
         if self.publication.dialogue_continuation or continued:
-            return continued and (
-                fixed_build or requests_build(self.publication.task_message)
+            return (
+                (continued or self.build_mutation_allowed(state, context))
+                and (
+                    (fixed_build and genuine_task_build)
+                    or (self.publication.confirmation is not None and genuine_task_build)
+                )
             )
-        return fixed_build
+        return False
 
     def may_start_build(self, state: FlexibleState, context: ToolContext) -> bool:
         if not self.has_build_request(state, context):

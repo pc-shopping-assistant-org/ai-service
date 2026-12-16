@@ -269,20 +269,22 @@ async def test_native_control_acknowledgement_precedes_later_tool_pairs(resume):
         publication=FlexiblePublicationInput(
             accepted=base_snapshot(trusted),
             task_message_id=uuid4(),
-            task_message="RAM 32GB",
-            request_message="RAM 32GB",
+            task_message="RAM 32GB; build PC",
+            request_message="RAM 32GB; build PC",
         ),
     )
     config = {"configurable": {"thread_id": str(trusted.conversation_id)}}
     if resume:
         with pytest.raises(WorkerInterrupted):
-            await flow.ainvoke({"message": "RAM 32GB"}, config, durability="sync")
+            await flow.ainvoke(
+                {"message": "RAM 32GB; build PC"}, config, durability="sync"
+            )
         snapshot = await flow.aget_state(config)
         assert len(snapshot.values["control_history"]) == 1
         terminal = await flow.ainvoke(None, snapshot.config, durability="sync")
     else:
         terminal = await flow.ainvoke(
-            {"message": "RAM 32GB"}, config, durability="sync"
+            {"message": "RAM 32GB; build PC"}, config, durability="sync"
         )
     assert calls == (4 if resume else 3) and products.calls == 1 and extracted == 0
     assert len(terminal["control_history"]) == 1

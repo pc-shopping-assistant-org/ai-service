@@ -32,7 +32,11 @@ from ai_service.capabilities.pc_builder.application.service import (
     PCBuildApplicationService,
 )
 
-from .action_policy import is_read_request
+from .action_policy import (
+    derive_build_mutation_authority,
+    is_read_request,
+    requests_build,
+)
 from .actions import AskClarificationAction, RespondAction, decode_flexible_decision
 from .contracts import (
     CompletionRequirement,
@@ -219,6 +223,31 @@ class FlexiblePublicationInput(Contract):
             "accepted_snapshot": None,
         }
 
+    def build_mutation_allowed(self, *, side_read: bool = False) -> bool:
+        pending = self.accepted.flexible
+        pending_build_clarification = bool(
+            self.dialogue_continuation
+            and not side_read
+            and pending is not None
+            and pending.status == "WAITING_INPUT"
+            and pending.clarification is not None
+            and pending.pending_proposal is None
+            and pending.pending_resolution is None
+            and pending.pending_task_resolution is None
+            and any(item.task.kind == "BUILD" for item in pending.task_outcomes)
+        )
+        return derive_build_mutation_authority(
+            self.request_message,
+            read_only_turn=self.read_only_turn
+            or side_read
+            or is_read_request(self.request_message),
+            discard_pending=self.discard_pending,
+            confirmation=self.confirmation is not None,
+            pending_build_clarification=pending_build_clarification,
+            pending_task_message=pending.task_message if pending is not None else None,
+            explicit_build_task=False,
+        )
+
     def evidence_message(self, *, side_read: bool) -> str:
         """A reply resolving a pending task cannot erase its original obligations."""
         if side_read or self.read_only_turn or self.discard_pending or self.request_message == self.task_message:
@@ -257,7 +286,13 @@ class FlexiblePublicationInput(Contract):
                     raise ValueError("A side read cannot publish a build")
                 values = dict(values) | {"pending_proposal": None, "pending_draft": None}
             prepared_read = prepare_answer_publication(
-                values, self.accepted, context, tasks, service, user_message=self.request_message
+                values,
+                self.accepted,
+                context,
+                tasks,
+                service,
+                user_message=self.request_message,
+                build_mutation_allowed=False,
             )
             if pending and pending.status == "WAITING_INPUT":
                 return AcceptedConversationSnapshot.model_validate(
@@ -583,6 +618,7 @@ class FlexiblePublicationInput(Contract):
             decode_user_requirement_receipt(row, message=self.request_message)
             for row in values.get("user_receipts", [])
         ]
+        mutation_allowed = self.build_mutation_allowed(side_read=side_read)
         if values.get("phase") == ReActPhase.WAITING_INPUT.code:
             prepared = prepare_waiting_publication(
                 values,
@@ -599,6 +635,7 @@ class FlexiblePublicationInput(Contract):
                 reference_reply=self.reference_reply,
                 unit_reply=self.unit_reply,
                 user_receipts=user_receipts,
+                build_mutation_allowed=mutation_allowed,
             )
         else:
             if self.reference_reply or self.unit_reply:
@@ -637,6 +674,7 @@ class FlexiblePublicationInput(Contract):
                 user_receipts=user_receipts,
                 user_message=self.request_message,
                 evidence_message=self.evidence_message(side_read=False),
+                build_mutation_allowed=mutation_allowed,
             )
         return accepted_snapshot_for(
             prepared,
@@ -660,6 +698,9 @@ class FlexiblePublicationInput(Contract):
             for row in values.get("user_receipts", [])
         ]
         continuing = self.dialogue_continuation and not receipts
+        mutation_allowed = self.build_mutation_allowed(
+            side_read=bool(values.get("side_read", False))
+        )
         context, tasks = bind_publication_context(
             self.accepted,
             context,
@@ -671,6 +712,7 @@ class FlexiblePublicationInput(Contract):
             conversation_revision=conversation_revision,
             user_receipts=receipts,
             user_message=self.request_message,
+            build_mutation_allowed=mutation_allowed,
         )
         if (
             values.get("phase") != ReActPhase.READY_TO_PUBLISH.code
@@ -841,6 +883,20 @@ def revalidate_flexible_publication(
     elif execution.registered:
         draft = TaskDraftBatch.model_validate(values.get("task_draft"))
         draft.validate_source(binding.task_message)
+        mutation_allowed = binding.build_mutation_allowed(
+            side_read=bool(values.get("side_read", False))
+        )
+        previous_task = (
+            binding.accepted.flexible.pending_task_resolution
+            if binding.accepted.flexible
+            else None
+        )
+        if (
+            any(task.kind == "BUILD" for task in draft.tasks)
+            and not mutation_allowed
+            and not (previous_task is not None and requests_build(previous_task.message))
+        ):
+            raise ValueError("Unauthorized BUILD task registration")
         resolution = TaskResolution.model_validate(values.get("task_resolution"))
         if not resolution.pending and (
             len(resolution.requirements) != len(draft.tasks)
@@ -924,7 +980,10 @@ def revalidate_flexible_publication(
             update={
                 "requirements": type(ctx.requirements).model_validate(
                     values.get("working_requirements")
-                )
+                ),
+                "build_mutation_allowed": binding.build_mutation_allowed(
+                    side_read=bool(values.get("side_read", False))
+                ),
             }
         )
         tasks = evidence_requirements(

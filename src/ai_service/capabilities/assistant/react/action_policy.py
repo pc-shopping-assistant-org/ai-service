@@ -279,6 +279,37 @@ def requests_build(message: str) -> bool:
     return request_access(message)[1]
 
 
+def derive_build_mutation_authority(
+    request_message: str,
+    *,
+    read_only_turn: bool = False,
+    discard_pending: bool = False,
+    confirmation: bool = False,
+    pending_build_clarification: bool = False,
+    pending_task_message: str | None = None,
+    explicit_build_task: bool = False,
+) -> bool:
+    """Derive task-scoped build-requirement mutation authority (fail-closed).
+
+    Never grants mutation authority from model-declared BUILD drafts, existing
+    requirements, saved_build, started_build, AskClarificationAction, pending
+    BUILD task existence alone, or read_only_turn=False. Retains existing
+    requests_build() as a temporary conservative containment guard without
+    expanding it.
+    """
+    if read_only_turn or discard_pending:
+        return False
+    if confirmation:
+        return True
+    if requests_build(request_message):
+        return True
+    if pending_build_clarification and (
+        pending_task_message is None or requests_build(pending_task_message)
+    ):
+        return True
+    return bool(explicit_build_task)
+
+
 def official_request(clause: str) -> bool:
     return bool(_MANUFACTURER.search(clause) or _OFFICIAL.search(clause))
 

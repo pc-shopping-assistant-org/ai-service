@@ -88,7 +88,7 @@ def control_input(name: ControlName, records: list[ToolRecord]) -> type[Contract
 
 CONTROL_DESCRIPTIONS = {
     ControlName.PROPOSE_REQUIREMENTS: (
-        "Extract ONLY new or changed PC-build requirements with verbatim `quote` from the user message. "
+        "Extract ONLY PC-build requirements (never standalone shopping) with verbatim `quote`. "
         "Call ALONE in its own step (never combine with search/research tools). "
         'Goals (target="GOAL"): '
         'budget -> subject="SETUP", predicate="budget", operator="LTE", VND value; '
@@ -123,14 +123,29 @@ def allowed_controls(
     repair: RepairFeedback | None,
     message: str = "",
 ) -> tuple[ControlName, ...]:
+    from .action_policy import requests_build
     from .dialogue import lookup_clarification
 
     controls = []
     if context and not records and lookup_clarification(message or context.task_message or "", context):
         controls.append(ControlName.ASK_CLARIFICATION)
-    if (context is None or not context.read_only_turn) and (
-        context is None or context.pending is None or context.pending.proposal is None
-    ):
+    can_propose_build = (
+        requests_build(message)
+        if context is None
+        else (
+            not context.read_only_turn
+            and (context.build_mutation_allowed or requests_build(message))
+            and (
+                context.pending is None
+                or (
+                    context.pending.proposal is None
+                    and context.pending.resolution is None
+                    and context.pending.task_selection is None
+                )
+            )
+        )
+    )
+    if can_propose_build:
         controls.append(ControlName.PROPOSE_REQUIREMENTS)
     if records or (context and context.saved_build):
         controls.append(ControlName.SUBMIT_RESULT)

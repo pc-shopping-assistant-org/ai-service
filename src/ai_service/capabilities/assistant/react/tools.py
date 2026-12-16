@@ -938,6 +938,16 @@ def validate_answer(
                     repair_code="TASK_INCOMPLETE",
                     missing_fields=["submit_result.refs"],
                 )
+        elif (
+            task.kind == "ANSWER"
+            and any(other.kind == "BUILD" for other in required)
+            and not any(not isinstance(p, BuildResult) for p in selected_results)
+        ):
+            raise AnswerValidationError(
+                "Multi-task request requires evidence for the non-build ANSWER task",
+                repair_code="TASK_INCOMPLETE",
+                missing_fields=["submit_result.refs"],
+            )
         elif not selected_results and saved is None:
             raise AnswerValidationError(
                 "Answer completion requires typed evidence",

@@ -683,6 +683,7 @@ async def test_legacy_model_selected_outcome_is_rejected_by_live_protocol():
 @pytest.mark.asyncio
 async def test_requirement_proposal_is_typed_without_mutating_trusted_context():
     trusted = context()
+    trusted.build_mutation_allowed = True
     before = trusted.model_dump(mode="json")
     provider = Provider(
         AIMessage(

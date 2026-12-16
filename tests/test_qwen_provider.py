@@ -245,7 +245,6 @@ async def test_qwen_plugs_into_existing_native_react_adapter(with_draft_sink):
         payload = json.loads(request.content)
         assert [tool["function"]["name"] for tool in payload["tools"]] == [
             "search_web",
-            "propose_requirements",
         ]
         return httpx.Response(
             200,

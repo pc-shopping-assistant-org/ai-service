@@ -288,6 +288,8 @@ def evidence_requirements(
         return [build_task] if started_build else []
     action = decode_flexible_decision(value).action
     if isinstance(action, AskClarificationAction):
+        if not context.build_mutation_allowed:
+            return []
         return [
             CompletionRequirement(
                 kind="BUILD", constraints_revision=context.requirements.revision

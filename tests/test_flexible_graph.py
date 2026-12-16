@@ -196,7 +196,10 @@ async def test_proposal_waits_then_exact_confirmation_changes_only_working_state
             )
 
     catalog, trusted = Catalog(), context()
-    first = await graph(Proposer(), catalog, trusted).ainvoke({"message": "Tư vấn RAM"})
+    build_tasks = [CompletionRequirement(kind="BUILD", constraints_revision=0)]
+    first = await graph(Proposer(), catalog, trusted, required=build_tasks).ainvoke(
+        {"message": "Build PC RAM 32GB"}
+    )
     assert (
         first["phase"] == "WAITING_INPUT"
         and first["working_requirements"]["requirements"] == {}
@@ -446,8 +449,13 @@ async def test_unresolved_proposal_does_not_replace_existing_confirmation_artifa
                 assert repair.code == "PROPOSAL_CONFIRMATION_REQUIRED"
             return await super().decide(message, transcript, allowed, repair, context)
 
-    result = await graph(Replacement(), Catalog(), trusted, revision=13).ainvoke(
-        {"message": "Tư vấn", "pending_proposal": pending.model_dump(mode="json")}
+    result = await graph(
+        Replacement(),
+        Catalog(),
+        trusted,
+        revision=13,
+    ).ainvoke(
+        {"message": "Build PC", "pending_proposal": pending.model_dump(mode="json")}
     )
     assert result["pending_proposal"] == pending.model_dump(mode="json")
     assert result.get("pending_draft") is None

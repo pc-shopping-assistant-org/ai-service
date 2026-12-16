@@ -561,16 +561,35 @@ def _build_react_request_internal(
             "requirements": compact_requirements,
         }
         req_state_sections["requirements"] = context_payload["requirements"]
+        if context.completion_requirements:
+            obligations = [
+                {
+                    "index": index,
+                    "kind": task.kind,
+                    **(
+                        {"product_ids": [str(pid) for pid in task.product_ids]}
+                        if task.product_ids
+                        else {}
+                    ),
+                }
+                for index, task in enumerate(context.completion_requirements)
+            ]
+            context_payload["obligations"] = obligations
+            req_state_sections["obligations"] = obligations
         if context.pending is not None:
             context_payload["pending"] = context.pending.model_dump(mode="json")
             req_state_sections["pending"] = context_payload["pending"]
-            if context.pending.missing_fields and not context.read_only_turn:
+            if (
+                context.pending.missing_fields
+                and context.build_mutation_allowed
+                and not context.read_only_turn
+            ):
                 pending_instr = (
                     " If the latest user message supplies or changes a requirement for the pending build, "
                     "call propose_requirements before replying. A short budget or workload answer "
                     "to the pending question counts as user input. Copy a short reply verbatim into quote. "
-                    "Side questions can be answered "
-                    "while preserving the pending build."
+                    "Side questions or standalone product shopping can be answered "
+                    "without calling propose_requirements while preserving the pending build."
                 )
                 instruction += pending_instr
                 system_prompt_only += pending_instr

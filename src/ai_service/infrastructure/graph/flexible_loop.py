@@ -694,7 +694,7 @@ def build_loop_nodes(
 
     async def validate(state: FlexibleState) -> FlexibleState:
         if state.get("decision") is None:
-            if state.get("unsupported_repair"):
+            if state.get("unsupported_repair") and runtime.current(state).build_mutation_allowed:
                 return ask_unsupported(state)
             reason = state.get("last_rejection_reason")
             rejection_code = state.get("last_rejection_code") or "INVALID_ACTION"
@@ -728,7 +728,24 @@ def build_loop_nodes(
             )
         decision = decode_flexible_decision(state["decision"])
         action = decision.action
+        ctx = runtime.current(state)
         if pending := state.get("unsupported_repair"):
+            if not ctx.build_mutation_allowed:
+                return repair_or_fallback(
+                    state,
+                    "INVALID_ACTION",
+                    [
+                        (
+                            "propose_requirements is only allowed for PC build requests; "
+                            "use catalog/research tools or respond directly for standalone product shopping."
+                        )
+                    ],
+                    next_actions=[
+                        a
+                        for a in ActionKind
+                        if a not in {ActionKind.PROPOSE_REQUIREMENTS, ActionKind.ASK_CLARIFICATION}
+                    ],
+                )
             if not isinstance(action, ProposeRequirementsAction) or action.source_text:
                 return ask_unsupported(state)
             original = ProposeRequirementsAction.model_validate(pending["receipt"]["proposed"])
@@ -755,7 +772,6 @@ def build_loop_nodes(
                 remaining.remove(replacement)
             if remaining:
                 return ask_unsupported(state)
-        ctx = runtime.current(state)
         entries = runtime.records(state)
         offer = runtime.offer(state)
         control_name = decision.control_call.name if decision.control_call else None
@@ -777,8 +793,25 @@ def build_loop_nodes(
             ):
                 observe_action("action_rejected", reason="CONTROL_NOT_ELIGIBLE")
                 return repair_or_fallback(state, "INVALID_ACTION")
-        if isinstance(action, ProposeRequirementsAction) and ctx.read_only_turn:
-            return repair_or_fallback(state, "INVALID_ACTION")
+        if isinstance(action, ProposeRequirementsAction) and (
+            ctx.read_only_turn or not ctx.build_mutation_allowed
+        ):
+            observe_action("action_rejected", reason="BUILD_MUTATION_NOT_AUTHORIZED")
+            return repair_or_fallback(
+                state,
+                "INVALID_ACTION",
+                [
+                    (
+                        "propose_requirements is only allowed for PC build requests; "
+                        "use catalog/research tools or respond directly for standalone product shopping."
+                    )
+                ],
+                next_actions=[
+                    a
+                    for a in ActionKind
+                    if a not in {ActionKind.PROPOSE_REQUIREMENTS, ActionKind.ASK_CLARIFICATION}
+                ],
+            )
         if decision.control_call and decision.control_call.call_id in {
             entry.call.call_id for entry in entries
         } | {entry.call.call_id for entry in ctx.control_history}:
@@ -1192,8 +1225,10 @@ def build_loop_nodes(
                     ),
                     decision,
                 )
-            if not runtime.has_build_request(state, ctx) or not any(
-                task.kind == "BUILD" for task in ctx.completion_requirements
+            if (
+                not ctx.build_mutation_allowed
+                or not runtime.has_build_request(state, ctx)
+                or not any(task.kind == "BUILD" for task in ctx.completion_requirements)
             ):
                 return repair_or_fallback(state, "INVALID_ACTION")
             loaded = (
@@ -1396,10 +1431,26 @@ def build_loop_nodes(
         ctx = runtime.current(state)
         if (
             ctx.read_only_turn
+            or not ctx.build_mutation_allowed
             or not ctx.execution_allowed
             or not ctx.read_catalog_allowed
         ):
-            return repair_or_fallback(state, "INVALID_ACTION")
+            observe_action("action_rejected", reason="BUILD_MUTATION_NOT_AUTHORIZED")
+            return repair_or_fallback(
+                state,
+                "INVALID_ACTION",
+                [
+                    (
+                        "propose_requirements is only allowed for PC build requests; "
+                        "use catalog/research tools or respond directly for standalone product shopping."
+                    )
+                ],
+                next_actions=[
+                    a
+                    for a in ActionKind
+                    if a not in {ActionKind.PROPOSE_REQUIREMENTS, ActionKind.ASK_CLARIFICATION}
+                ],
+            )
         loaded: FlexibleState = {}
         if draft_needs_catalog(action.draft):
             loaded = await runtime.load_catalog(state)

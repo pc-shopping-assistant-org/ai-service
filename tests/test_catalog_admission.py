@@ -116,7 +116,7 @@ async def test_missing_build_goals_clarify_without_hardware_dependency(registere
 async def test_scalar_requirement_can_wait_for_confirmation_or_unit_without_catalog(
     unresolved,
 ):
-    ctx, message = unloaded_context(), "Tư vấn RAM"
+    ctx, message = unloaded_context(), "Build PC, tư vấn RAM"
     source = binding(ctx, message)
     graph = build_flexible_graph(
         Proposer(unresolved),
@@ -318,7 +318,7 @@ async def test_catalog_blockers_publish_canonical_questions(realistic_catalog, r
             return FlexibleDecision(action=AskClarificationAction())
 
     ctx = context().model_copy(update={"requirements": canonical, "catalog": catalog})
-    source = binding(ctx, "Tiếp tục build PC")
+    source = binding(ctx, "Build PC")
     graph = build_flexible_graph(
         Ask(),
         ToolDispatcher(Catalog(), PCBuildApplicationService()),
@@ -441,7 +441,7 @@ async def test_admitted_build_goals_load_candidates_after_merge_and_publish(
 @pytest.mark.asyncio
 async def test_part_reference_still_loads_catalog_before_asking_for_variant():
     _, _, _, catalog, pending, _ = pending_reference()
-    ctx, message = unloaded_context(), pending.draft.message
+    ctx, message = unloaded_context(), f"{pending.draft.message}; build PC"
     source, loaded = binding(ctx, message), []
 
     class Hardware:
