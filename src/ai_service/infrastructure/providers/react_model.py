@@ -16,6 +16,7 @@ from langchain_core.messages import (
 from pydantic import ValidationError
 
 from ai_service.application.ports.model_provider import ModelProvider
+from ai_service.application.ports.web_search import WebPageReadStatus
 from ai_service.capabilities.assistant.react.actions import (
     ActionKind,
     AskClarificationAction,
@@ -41,6 +42,7 @@ from ai_service.capabilities.assistant.react.contracts import (
     ControlRecord,
     DetailsResult,
     ReactLimits,
+    ResearchResult,
     ToolCall,
     ToolContext,
     ToolName,
@@ -321,6 +323,121 @@ def _has_catalog_evidence(records: list[ToolRecord]) -> bool:
         and isinstance(row.result.result, (CatalogResult, ComparisonResult, DetailsResult))
         for row in records
     )
+
+
+def _build_turn_progress(
+    records: list[ToolRecord], latest_build: BuildResult | None
+) -> dict[str, Any]:
+    """Derive compact factual progress from existing ledger records (no extra state/LLM calls)."""
+    if not records and latest_build is None:
+        return {}
+    catalog_products: list[dict[str, Any]] = []
+    seen_refs: set[str] = set()
+    empty_catalog_calls: list[str] = []
+    research_entries: list[dict[str, Any]] = []
+    has_failed_research = False
+
+    for row in records:
+        res = row.result
+        if res is None:
+            continue
+        payload = res.result
+        if res.status == "COMPLETED" and isinstance(
+            payload, (CatalogResult, DetailsResult, ComparisonResult)
+        ):
+            products = (
+                [payload.product]
+                if isinstance(payload, DetailsResult)
+                else payload.products
+            )
+            if isinstance(payload, CatalogResult) and not products:
+                empty_catalog_calls.append(row.call.call_id)
+            for product in products:
+                if product.evidence_ref in seen_refs:
+                    continue
+                seen_refs.add(product.evidence_ref)
+                if len(catalog_products) < 8:
+                    catalog_products.append(
+                        {
+                            "name": product.name,
+                            "has_specs": bool(product.specifications),
+                        }
+                    )
+        elif isinstance(payload, ResearchResult):
+            readable_pages = sum(
+                1
+                for sec in payload.sections
+                for page in sec.pages
+                if page.status == WebPageReadStatus.READABLE
+            )
+            covered = list(
+                dict.fromkeys(
+                    s for sec in payload.sections for s in (sec.covered_subjects or ())
+                )
+            )
+            missing = list(
+                dict.fromkeys(
+                    s
+                    for sec in payload.sections
+                    for s in (
+                        sec.missing_subjects
+                        if sec.missing_subjects is not None
+                        else ([] if readable_pages else sec.subjects)
+                    )
+                )
+            )
+            if readable_pages == 0:
+                status = "UNAVAILABLE"
+                has_failed_research = True
+            elif missing:
+                status = "PARTIAL"
+            else:
+                status = "READABLE"
+            entry: dict[str, Any] = {
+                "call_id": row.call.call_id,
+                "status": status,
+            }
+            if covered:
+                entry["covered_subjects"] = covered
+            if missing:
+                entry["missing_subjects"] = missing
+            research_entries.append(entry)
+        elif res.status == "FAILED" and row.call.name in {
+            ToolName.RESEARCH_HARDWARE,
+            ToolName.RESEARCH_COMPATIBILITY,
+            ToolName.RESEARCH_WORKLOAD,
+            ToolName.RESEARCH_DRIVER,
+            ToolName.RESEARCH_PC_BUILD,
+        }:
+            has_failed_research = True
+            research_entries.append(
+                {
+                    "call_id": row.call.call_id,
+                    "status": "UNAVAILABLE",
+                }
+            )
+
+    progress: dict[str, Any] = {}
+    if catalog_products:
+        progress["catalog_products"] = catalog_products
+    if empty_catalog_calls:
+        progress["empty_catalog_calls"] = empty_catalog_calls
+    if research_entries:
+        progress["research"] = research_entries
+    if latest_build is not None:
+        progress["build"] = {
+            "outcome": latest_build.receipt.outcome,
+            "build_ref": str(latest_build.build_ref),
+        }
+    if has_failed_research and (
+        catalog_products
+        or (latest_build is not None and latest_build.receipt.outcome == "BUILT")
+    ):
+        progress["note"] = (
+            "Verified catalog/build evidence is available while web research returned no readable "
+            "sources; answer using the verified evidence and state the web research limitation explicitly."
+        )
+    return progress
 
 
 def _compact_submission(
@@ -706,6 +823,10 @@ def _build_react_request_internal(
         if latest_build is not None:
             context_payload["build_result"] = project_build_result(latest_build)
             req_state_sections["build_result"] = context_payload["build_result"]
+        turn_progress = _build_turn_progress(records, latest_build)
+        if turn_progress:
+            context_payload["turn_progress"] = turn_progress
+            req_state_sections["turn_progress"] = turn_progress
         instruction += " Application context (data): " + json.dumps(
             context_payload,
             ensure_ascii=False,
