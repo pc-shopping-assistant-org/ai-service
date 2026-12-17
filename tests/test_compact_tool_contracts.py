@@ -168,3 +168,44 @@ async def test_source_admission_cannot_target_another_requirement(operation):
         await resolve_requirement_proposal(
             ProposeRequirementsAction(draft=replacement), ctx, "SSD 64GB", 0
         )
+
+
+def test_model_tool_schema_trims_research_aliases_and_server_budget_while_preserving_pydantic_compat():
+    """Commit 2: model-facing schemas omit legacy research_hardware aliases (model/question/focus)
+    and server-owned max_sources across research tools, while Pydantic validation still accepts
+    legacy calls and compare_products/research_pc_build retain their primary question field."""
+    from ai_service.capabilities.assistant.react.contracts import (
+        TOOL_SCHEMAS,
+        CompareProductsArgs,
+        ToolName,
+    )
+    from ai_service.capabilities.web_search.research_contracts import (
+        ResearchHardwareArgs,
+    )
+    from ai_service.infrastructure.providers.tool_schema import model_tool_schema
+
+    hw_schema = model_tool_schema(ResearchHardwareArgs)
+    assert set(hw_schema["properties"]) == {"subjects", "query", "source_preference"}
+    assert hw_schema["required"] == ["subjects"]
+
+    for tool_name in (
+        ToolName.RESEARCH_HARDWARE,
+        ToolName.RESEARCH_COMPATIBILITY,
+        ToolName.RESEARCH_WORKLOAD,
+        ToolName.RESEARCH_DRIVER,
+    ):
+        schema = model_tool_schema(TOOL_SCHEMAS[tool_name])
+        assert "max_sources" not in schema["properties"]
+
+    # Primary question field on compare_products and research_pc_build stays intact
+    assert "question" in model_tool_schema(CompareProductsArgs)["properties"]
+    assert "question" in model_tool_schema(TOOL_SCHEMAS[ToolName.RESEARCH_PC_BUILD])["properties"]
+
+    # Legacy Pydantic deserialization remains 100% compatible
+    legacy = ResearchHardwareArgs.model_validate(
+        {"model": "RTX 5070", "focus": "PERFORMANCE", "question": "1440p", "max_sources": 2}
+    )
+    assert legacy.subjects == ["RTX 5070"]
+    assert legacy.query == "1440p"
+    assert legacy.max_sources == 2
+

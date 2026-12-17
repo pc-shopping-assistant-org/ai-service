@@ -132,7 +132,7 @@ class SearchCatalogArgs(Contract):
     category: Text | None = Field(
         default=None,
         max_length=100,
-        description="Category of the product itself. Omit if unsure.",
+        description="Exact catalog category name in the catalog's language; omit if unsure (prefer concise keywords in query).",
     )
     min_price: NonNegativeInt | None = Field(
         default=None,
@@ -177,9 +177,9 @@ class SearchCatalogArgs(Contract):
 
 
 class ProductDetailsArgs(Contract):
-    """Get full store catalog details, current price, stock status, and specifications for a known store product_id."""
+    """Get full store catalog details, current price, stock status, and specifications for one known store product_id (use compare_products for 2–5 products)."""
 
-    product_id: UUID = Field(description="Store product UUID in catalog.")
+    product_id: UUID = Field(description="Single store product UUID in catalog.")
 
 
 class CompareProductsArgs(Contract):

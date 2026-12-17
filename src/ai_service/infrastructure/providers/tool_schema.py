@@ -34,10 +34,25 @@ _EXCLUDED_PROPERTIES = {
     "text",
     "review",
     "explanation_refs",
+    # Server owns per-tier source budgets; exposing max_sources invites out-of-range
+    # arguments without improving retrieval quality.
+    "max_sources",
+}
+_MODEL_EXCLUDED_PROPERTIES: dict[str, set[str]] = {
+    # Expose canonical subjects/query/source_preference on research_hardware while
+    # keeping legacy model/question/focus aliases accepted in Pydantic validation.
+    "ResearchHardwareArgs": {"model", "question", "focus"},
+}
+_MODEL_REQUIRED_PROPERTIES: dict[str, tuple[str, ...]] = {
+    "ResearchHardwareArgs": ("subjects",),
 }
 
 
 def model_tool_schema(model: type[BaseModel]) -> dict[str, Any]:
+    excluded = _EXCLUDED_PROPERTIES | _MODEL_EXCLUDED_PROPERTIES.get(
+        model.__name__, set()
+    )
+
     def project(schema: Any) -> Any:
         if isinstance(schema, list):
             return [project(item) for item in schema]
@@ -47,7 +62,7 @@ def model_tool_schema(model: type[BaseModel]) -> dict[str, Any]:
             key: {
                 name: project(item)
                 for name, item in value.items()
-                if name not in _EXCLUDED_PROPERTIES
+                if name not in excluded
             }
             if key == "properties"
             else project(value)
@@ -58,7 +73,7 @@ def model_tool_schema(model: type[BaseModel]) -> dict[str, Any]:
             projected["required"] = [
                 field
                 for field in projected["required"]
-                if field not in _EXCLUDED_PROPERTIES
+                if field not in excluded
             ]
         props = projected.get("properties")
         if (
@@ -101,4 +116,15 @@ def model_tool_schema(model: type[BaseModel]) -> dict[str, Any]:
                     projected["description"] = desc
         return projected
 
-    return project(dereference_refs(model.model_json_schema()))
+    projected_root = project(dereference_refs(model.model_json_schema()))
+    extra_required = _MODEL_REQUIRED_PROPERTIES.get(model.__name__, ())
+    if extra_required and isinstance(projected_root, dict):
+        props = projected_root.get("properties")
+        if isinstance(props, dict):
+            required = list(projected_root.get("required") or [])
+            for field in extra_required:
+                if field in props and field not in required:
+                    required.append(field)
+            if required:
+                projected_root["required"] = required
+    return projected_root

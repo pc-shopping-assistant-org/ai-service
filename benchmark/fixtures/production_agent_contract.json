@@ -23,7 +23,7 @@
               "type": "string"
             },
             "category": {
-              "description": "Category of the product itself. Omit if unsure.",
+              "description": "Exact catalog category name in the catalog's language; omit if unsure (prefer concise keywords in query).",
               "type": "string"
             },
             "min_price": {
@@ -51,12 +51,12 @@
       "type": "function",
       "function": {
         "name": "get_product_details",
-        "description": "Get full store catalog details, current price, stock status, and specifications for a known store product_id.",
+        "description": "Get full store catalog details, current price, stock status, and specifications for one known store product_id (use compare_products for 2–5 products).",
         "parameters": {
-          "description": "Get full store catalog details, current price, stock status, and specifications for a known store product_id.",
+          "description": "Get full store catalog details, current price, stock status, and specifications for one known store product_id (use compare_products for 2–5 products).",
           "properties": {
             "product_id": {
-              "description": "Store product UUID in catalog.",
+              "description": "Single store product UUID in catalog.",
               "type": "string"
             }
           },
@@ -113,34 +113,8 @@
               },
               "type": "array"
             },
-            "model": {
-              "description": "Single product/model name (alias for a 1-item subjects list).",
-              "type": "string"
-            },
             "query": {
               "description": "Targeted search query or evaluation aspects chosen by the model (e.g. \"overall review sound quality comfort microphone\" or \"1440p gaming performance comparison\").",
-              "type": "string"
-            },
-            "focus": {
-              "enum": [
-                "GENERAL",
-                "PERFORMANCE",
-                "PRODUCTIVITY",
-                "THERMAL_NOISE",
-                "MOTHERBOARD",
-                "MEMORY",
-                "STORAGE",
-                "PSU_QUALITY",
-                "PSU_TIER",
-                "CASE_AIRFLOW",
-                "KNOWN_ISSUES",
-                "OFFICIAL_SPECS"
-              ],
-              "type": "string",
-              "description": "Optional legacy focus hint (GENERAL, PERFORMANCE, PRODUCTIVITY, THERMAL_NOISE, MOTHERBOARD, MEMORY, STORAGE, CASE_AIRFLOW, PSU_TIER, PSU_QUALITY, KNOWN_ISSUES, OFFICIAL_SPECS). Prefer setting `query` directly for specific aspects or peripherals."
-            },
-            "question": {
-              "description": "Optional alias for `query`.",
               "type": "string"
             },
             "source_preference": {
@@ -151,13 +125,12 @@
                 "REVIEWS"
               ],
               "type": "string"
-            },
-            "max_sources": {
-              "description": "Maximum relevant pages per source tier.",
-              "type": "integer"
             }
           },
-          "type": "object"
+          "type": "object",
+          "required": [
+            "subjects"
+          ]
         }
       }
     },
@@ -180,10 +153,6 @@
             "concern": {
               "description": "Specific compatibility concern: physical dimensions, clearance, socket support, or power cabling.",
               "type": "string"
-            },
-            "max_sources": {
-              "description": "Maximum pages per source tier.",
-              "type": "integer"
             }
           },
           "required": [
@@ -238,10 +207,6 @@
             "upscaling": {
               "description": "Upscaling technology condition for benchmark tests.",
               "type": "string"
-            },
-            "max_sources": {
-              "description": "Maximum pages per source tier.",
-              "type": "integer"
             }
           },
           "required": [
@@ -276,9 +241,6 @@
             },
             "version": {
               "type": "string"
-            },
-            "max_sources": {
-              "type": "integer"
             }
           },
           "required": [
@@ -524,5 +486,5 @@
       }
     }
   ],
-  "sha256": "a1a587796f457e922c871e994f90cd118da9ff3063dec78bc500ca548b93a879"
+  "sha256": "9148a715d83d2a0b91f4072634881fa4531c90941d55c45286b79eabbf8a4931"
 }
