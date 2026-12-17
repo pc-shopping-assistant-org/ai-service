@@ -27,6 +27,7 @@ from .contracts import (
     ToolContext,
     ToolError,
     ToolName,
+    ToolRecord,
     ToolResult,
     ValidatedAnswer,
     result_web_pages,
@@ -598,6 +599,7 @@ def validate_final_answer(
     service: PCBuildApplicationService,
     *,
     user_message: str | None = None,
+    records: Sequence[ToolRecord] | None = None,
 ) -> FlexibleAnswer:
     """Canonical final-action policy shared by graph and publication preparation."""
     from .action_policy import requires_catalog
@@ -608,8 +610,14 @@ def validate_final_answer(
     result = _validate_outcome(action, ledger, context, required, service)
     candidates = [part.answer for part in action.task_answers
                   if part.outcome in {"ANSWERED", "BUILT"}] if action.task_answers else [action.answer]
-    unresolved_tools: set[ToolName] = set()
+    unresolved_items: list[ToolResult] = []
+    seen_unresolved_ids: set[str] = set()
     by_id = {item.tool_call_id: item for item in ledger}
+
+    def _add_unresolved(item: ToolResult | None) -> None:
+        if item is not None and item.tool_call_id not in seen_unresolved_ids:
+            seen_unresolved_ids.add(item.tool_call_id)
+            unresolved_items.append(item)
     # Evaluate catalog coverage across the whole answer. A separate unresolved
     # research part need not repeat the successful comparison's references.
     outcomes = {action.outcome, *(part.outcome for part in action.task_answers)}
@@ -654,20 +662,23 @@ def validate_final_answer(
             if part.outcome in {"INSUFFICIENT_EVIDENCE", "DEPENDENCY_UNAVAILABLE"}:
                 for call_id in part.supporting_tool_call_ids:
                     item = by_id.get(call_id)
-                    if item is not None:
-                        unresolved_tools.add(ToolName(item.tool))
+                    if item is not None and (
+                        is_negative_lookup_result(item)
+                        or is_unavailable_tool_result(item)
+                    ):
+                        _add_unresolved(item)
             elif part.outcome in {"ANSWERED", "BUILT"}:
                 for call_id in part.supporting_tool_call_ids:
                     item = by_id.get(call_id)
                     if item is not None and _is_failed_web_result(item):
-                        unresolved_tools.add(ToolName(item.tool))
+                        _add_unresolved(item)
     elif (
         action.outcome in {"ANSWERED", "BUILT"} or partial_negative
     ) and action.supporting_tool_call_ids:
         for call_id in action.supporting_tool_call_ids:
             item = by_id.get(call_id)
             if item is not None and _is_failed_web_result(item):
-                unresolved_tools.add(ToolName(item.tool))
+                _add_unresolved(item)
     if candidates and (
         result.status == "COMPLETED"
         or action.task_answers
@@ -680,7 +691,8 @@ def validate_final_answer(
         require_evidence(
             context.task_message or "", context, ledger, candidates,
             allow_missing_specs=result.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING",
-            unresolved_tools=unresolved_tools or None,
+            unresolved_items=unresolved_items or None,
+            unresolved_records=records,
         )
     return result
 
@@ -745,13 +757,22 @@ def _validate_outcome(
         and by_id[call_id].constraints_revision == context.requirements.revision
         and _is_failed_web_result(by_id[call_id])
     ]
+    if validated.build_ref is not None and (failed_web_calls or validated.partial_research):
+        raise AnswerValidationError(
+            "Completed build and unresolved web research must be submitted as separate results",
+            repair_code="TASK_INCOMPLETE",
+            missing_fields=[
+                (
+                    "submit_result.results: submit the completed build (build_ref) as one result "
+                    "and the unresolved research (calls) as a separate result"
+                )
+            ],
+        )
     if failed_web_calls:
         note = _failed_research_limitation_note(failed_web_calls)
         text = validated.text if note in validated.text else f"{validated.text}\n\n{note}"
         validated = validated.model_copy(update={"text": text})
-    if validated.missing_specs or validated.partial_research or (
-        failed_web_calls and validated.build_ref is None
-    ):
+    if validated.missing_specs or validated.partial_research or failed_web_calls:
         return FlexibleAnswer(
             text=validated.text,
             status="UNRESOLVED",

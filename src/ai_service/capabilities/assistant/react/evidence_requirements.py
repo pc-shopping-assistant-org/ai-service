@@ -1,6 +1,7 @@
 """Turn evidence obligations. Never infer them from a model action or an offer."""
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -41,13 +42,15 @@ from .contracts import (
     ProductEvidence,
     ResearchResult,
     SearchCatalogArgs,
+    SearchWebResult,
     ToolContext,
     ToolName,
+    ToolRecord,
     ToolResult,
     WebExcerpt,
     result_web_pages,
 )
-from .submissions import matches_lookup
+from .submissions import is_unavailable_tool_result, matches_lookup
 
 _SOURCES = ResearchSourcePolicy()
 _STOCK = re.compile(r"\b(?:con hang|het hang|ton kho|in stock|out of stock)\b")
@@ -681,6 +684,57 @@ def ledger_supports_evidence_needs(
     return True
 
 
+def _unresolved_covers(
+    need: EvidenceNeed,
+    item: ToolResult,
+    record: ToolRecord | None,
+    context: ToolContext,
+    same_tool_need_count: int,
+) -> bool:
+    """Match an unresolved failed/empty tool result to one EvidenceNeed using
+    structured tool identity (call arguments, ResearchSection subjects, adapter error)."""
+    if (
+        item.tool != need.tool
+        or item.constraints_revision != context.requirements.revision
+    ):
+        return False
+    if is_unavailable_tool_result(item):
+        return True
+    payload = item.result
+    if need.tool == ToolName.SEARCH_CATALOG and isinstance(payload, CatalogResult):
+        if record is not None:
+            return matches_lookup(need.subject, record)
+        return same_tool_need_count == 1
+    if isinstance(payload, ResearchResult):
+        failed_subjects = [
+            subj
+            for sec in payload.sections
+            for subj in (
+                sec.missing_subjects
+                if sec.missing_subjects is not None
+                else sec.subjects
+            )
+            if subj and subj.strip()
+        ]
+        if not failed_subjects:
+            return same_tool_need_count == 1
+        need_models = _models(need.subject)
+        if need_models:
+            return need_models <= _models(_fold(" ".join(failed_subjects)))
+        folded_need = _fold(need.subject)
+        return any(
+            folded_subj in folded_need or folded_need in folded_subj
+            for subj in failed_subjects
+            if (folded_subj := _fold(subj))
+        )
+    if isinstance(payload, SearchWebResult):
+        need_models = _models(need.subject)
+        if need_models:
+            return need_models <= _models(_fold(payload.query))
+        return same_tool_need_count == 1
+    return same_tool_need_count == 1
+
+
 def require_evidence(
     message: str,
     context: ToolContext,
@@ -689,12 +743,31 @@ def require_evidence(
     *,
     allow_missing_specs: bool = False,
     unresolved_tools: set[ToolName] | None = None,
+    unresolved_items: Sequence[ToolResult] | None = None,
+    unresolved_records: Sequence[ToolRecord] | None = None,
 ) -> None:
     from .outcomes import AnswerValidationError
 
-    for need in evidence_needs(message, context):
+    needs = evidence_needs(message, context)
+    records_by_call_id = {
+        row.call.call_id: row for row in (unresolved_records or ())
+    }
+    for need in needs:
         if unresolved_tools and need.tool in unresolved_tools:
             continue
+        if unresolved_items:
+            same_tool_count = sum(1 for other in needs if other.tool == need.tool)
+            if any(
+                _unresolved_covers(
+                    need,
+                    item,
+                    records_by_call_id.get(item.tool_call_id),
+                    context,
+                    same_tool_count,
+                )
+                for item in unresolved_items
+            ):
+                continue
         if not any(
             _supports(need, item, answer, context, allow_missing_specs)
             for item in ledger

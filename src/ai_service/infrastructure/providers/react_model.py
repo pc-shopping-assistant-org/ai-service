@@ -61,6 +61,7 @@ from ai_service.capabilities.assistant.react.control_actions import (
     submission_decision,
 )
 from ai_service.capabilities.assistant.react.evidence_requirements import (
+    evidence_needs,
     requests_catalog_specs,
 )
 from ai_service.capabilities.assistant.react.model_contracts import (
@@ -534,9 +535,28 @@ def _build_turn_progress(
 def _compact_submission(
     schema: dict[str, Any], records: list[ToolRecord], context: ToolContext
 ) -> None:
-    """Limit fields to available evidence. An empty task list is not a single task."""
+    """Limit fields to available evidence. Never lock maxItems=1 when secondary work exists."""
     results = schema["properties"]["results"]
-    results.update(minItems=1, maxItems=1 if context.completion_requirements else MAX_TASK_RESULTS)
+    has_build = any(
+        row.result and isinstance(row.result.result, BuildResult)
+        for row in records
+    )
+    has_non_build = any(
+        row.result and not isinstance(row.result.result, BuildResult)
+        for row in records
+    )
+    single_task_only = (
+        len(context.completion_requirements) == 1
+        and not (has_build and has_non_build)
+        and not (
+            context.completion_requirements[0].kind == "BUILD"
+            and bool(evidence_needs(context.task_message or "", context))
+        )
+    )
+    results.update(
+        minItems=1,
+        maxItems=1 if single_task_only else MAX_TASK_RESULTS,
+    )
     item = results["items"]
     fields = item["properties"]
     fields["explanation"]["description"] = "Answer in the user's language. No URLs."

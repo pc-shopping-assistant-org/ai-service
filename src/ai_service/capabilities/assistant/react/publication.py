@@ -230,6 +230,7 @@ def prepare_answer_publication(
         required,
         service,
         user_message=evidence_message or user_message,
+        records=current,
     )
     if answer != FlexibleAnswer.model_validate(values.get("answer")):
         raise ValueError(
