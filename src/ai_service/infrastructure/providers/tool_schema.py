@@ -39,9 +39,9 @@ _EXCLUDED_PROPERTIES = {
     "max_sources",
 }
 _MODEL_EXCLUDED_PROPERTIES: dict[str, set[str]] = {
-    # Expose canonical subjects/query/source_preference on research_hardware while
-    # keeping legacy model/question/focus aliases accepted in Pydantic validation.
-    "ResearchHardwareArgs": {"model", "question", "focus"},
+    # Expose canonical subjects/query/focus/source_preference on research_hardware while
+    # keeping legacy model/question aliases accepted in Pydantic validation.
+    "ResearchHardwareArgs": {"model", "question"},
 }
 _MODEL_REQUIRED_PROPERTIES: dict[str, tuple[str, ...]] = {
     "ResearchHardwareArgs": ("subjects",),

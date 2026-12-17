@@ -117,6 +117,24 @@
               "description": "Targeted search query or evaluation aspects chosen by the model (e.g. \"overall review sound quality comfort microphone\" or \"1440p gaming performance comparison\").",
               "type": "string"
             },
+            "focus": {
+              "enum": [
+                "GENERAL",
+                "PERFORMANCE",
+                "PRODUCTIVITY",
+                "THERMAL_NOISE",
+                "MOTHERBOARD",
+                "MEMORY",
+                "STORAGE",
+                "PSU_QUALITY",
+                "PSU_TIER",
+                "CASE_AIRFLOW",
+                "KNOWN_ISSUES",
+                "OFFICIAL_SPECS"
+              ],
+              "type": "string",
+              "description": "Optional domain preset (default GENERAL). Set PSU_TIER, PSU_QUALITY, KNOWN_ISSUES, STORAGE, PRODUCTIVITY, or OFFICIAL_SPECS when specialized source domains apply; still provide `query` for specific aspects."
+            },
             "source_preference": {
               "description": "AUTO (official + independent reviews), OFFICIAL (manufacturer specs), or REVIEWS (independent reviews/tests).",
               "enum": [
@@ -486,5 +504,5 @@
       }
     }
   ],
-  "sha256": "38728ada9b4a5480389e5d3291536c5206af10279ef5e216a4afb2e10b41a333"
+  "sha256": "0a3e2b26862dd6ae554eacb80a8ac44ed91e667b69a8e96e36bf45a21eecec7a"
 }
