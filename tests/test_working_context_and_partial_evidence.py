@@ -242,9 +242,13 @@ def test_observation_quality_filters_top_level_spec_keys_and_guides_failed_resea
         messages[0].content.split(" Application context (data): ", 1)[1]
     )
     progress = ctx_payload["turn_progress"]
-    assert len(progress["catalog_products"]) == 2
-    assert progress["catalog_products"][0]["has_specs"] is False
-    assert progress["catalog_products"][1]["has_specs"] is True
+    assert progress["catalog"] == {
+        "available": True,
+        "product_count": 2,
+        "with_specs_count": 1,
+    }
+    assert "catalog_products" not in progress
+    assert "build" not in progress
     assert progress["research"] == [
         {
             "call_id": "web_1",
@@ -661,5 +665,303 @@ def test_partial_evidence_g102_preserves_catalog_comparison_and_blocks_catalog_w
     assert neg_ans.status == "UNRESOLVED"
     assert neg_ans.outcome == "INSUFFICIENT_EVIDENCE"
     assert neg_ans.reason == "SOURCE_UNAVAILABLE"
+
+
+def test_phase3_saved_build_compact_vs_full_projection_and_history_guidance() -> None:
+    """Standalone shopping uses compact saved_build preserving identity/flags/variant_id;
+    active build, EXPLAIN_SAVED_BUILD, and post-research_pc_build turns receive full snapshot."""
+    from ai_service.application.ports.hardware import ComponentCategory
+    from ai_service.capabilities.assistant.public_contracts import (
+        BuildObjective,
+        PublicBuildPartV1,
+        PublicBuildV1,
+    )
+    from ai_service.capabilities.assistant.react.contracts import (
+        PendingConversationContext,
+        SavedBuildEvidence,
+    )
+    from ai_service.capabilities.assistant.stateful_contracts import CheckpointRefV1
+
+    conv_id = uuid4()
+    cpu_id = uuid4()
+    gpu_id = uuid4()
+    snapshot = PublicBuildV1(
+        objective=BuildObjective.BALANCED,
+        parts=[
+            PublicBuildPartV1(
+                slot=ComponentCategory.CPU,
+                variant_id=cpu_id,
+                name="AMD Ryzen 5 7600",
+                spending_vnd=5_290_000,
+                is_pinned=True,
+            ),
+            PublicBuildPartV1(
+                slot=ComponentCategory.GPU,
+                variant_id=gpu_id,
+                name="ASUS Dual RTX 4070",
+                spending_vnd=0,
+                is_owned=True,
+            ),
+            PublicBuildPartV1(
+                slot=ComponentCategory.COOLER,
+                variant_id=None,
+                synthetic_kind="STOCK_COOLER",
+                name="AMD Wraith Stealth",
+                spending_vnd=0,
+            ),
+        ],
+        total_spending_vnd=5_290_000,
+        stale=True,
+    )
+    saved = SavedBuildEvidence(
+        source_ref=CheckpointRefV1(thread_id=conv_id, checkpoint_id="accepted"),
+        snapshot=snapshot,
+    )
+    base_ctx = ToolContext(
+        account_id=uuid4(),
+        conversation_id=conv_id,
+        run_id=uuid4(),
+        requirements=CanonicalRequirementState(),
+        read_catalog_allowed=True,
+        execution_allowed=True,
+        saved_build=saved,
+    )
+
+    # 1. Standalone shopping -> compact projection (no snapshot wrapper, no per-part spending_vnd)
+    msgs_shop, _ = build_react_request(
+        "Cho mình xem vài mẫu tai nghe chơi game dưới 2 triệu",
+        [],
+        (ToolName.SEARCH_CATALOG, ToolName.GET_PRODUCT_DETAILS),
+        None,
+        base_ctx,
+    )
+    sys_text = str(msgs_shop[0].content)
+    assert "history[].products" in sys_text
+    assert "verify current price and stock" in sys_text
+    shop_payload = json.loads(sys_text.split(" Application context (data): ", 1)[1])
+    sb_compact = shop_payload["saved_build"]
+    assert "snapshot" not in sb_compact
+    assert sb_compact["evidence_ref"] == saved.evidence_ref
+    assert sb_compact["total_spending_vnd"] == 5_290_000
+    assert sb_compact["objective"] == "BALANCED"
+    assert sb_compact["stale"] is True
+    assert sb_compact["parts"][0] == {
+        "slot": "CPU",
+        "name": "AMD Ryzen 5 7600",
+        "variant_id": str(cpu_id),
+        "is_pinned": True,
+    }
+    assert sb_compact["parts"][1] == {
+        "slot": "GPU",
+        "name": "ASUS Dual RTX 4070",
+        "variant_id": str(gpu_id),
+        "is_owned": True,
+    }
+    assert sb_compact["parts"][2] == {
+        "slot": "COOLER",
+        "name": "AMD Wraith Stealth",
+        "synthetic_kind": "STOCK_COOLER",
+    }
+    assert all("spending_vnd" not in p for p in sb_compact["parts"])
+    # Canonical saved_build snapshot object itself is never mutated
+    assert base_ctx.saved_build.snapshot.parts[0].spending_vnd == 5_290_000
+
+    # 2. Pending BUILD + unrelated shopping -> compact saved_build
+    pending_ctx = base_ctx.model_copy(
+        update={
+            "pending": PendingConversationContext(
+                question="Ngân sách bao nhiêu?",
+                missing_fields=["BUDGET_REQUIRED"],
+                task_message_id=str(uuid4()),
+            ),
+            "pending_build_continuation_available": True,
+            "completion_requirements": [
+                CompletionRequirement(kind="BUILD", constraints_revision=0)
+            ],
+        }
+    )
+    msgs_pending, _ = build_react_request(
+        "Mình muốn mua bàn phím cơ bluetooth dưới 2 triệu",
+        [],
+        (ToolName.SEARCH_CATALOG,),
+        None,
+        pending_ctx,
+    )
+    pending_payload = json.loads(
+        str(msgs_pending[0].content).split(" Application context (data): ", 1)[1]
+    )
+    assert "snapshot" not in pending_payload["saved_build"]
+
+    # 3. EXPLAIN_SAVED_BUILD -> full snapshot
+    explain_ctx = base_ctx.model_copy(
+        update={
+            "completion_requirements": [
+                CompletionRequirement(
+                    kind="EXPLAIN_SAVED_BUILD", saved_build_ref=saved.evidence_ref
+                )
+            ]
+        }
+    )
+    msgs_explain, _ = build_react_request(
+        "Giải thích cấu hình đã lưu",
+        [],
+        (ToolName.SEARCH_CATALOG,),
+        None,
+        explain_ctx,
+    )
+    explain_payload = json.loads(
+        str(msgs_explain[0].content).split(" Application context (data): ", 1)[1]
+    )
+    assert "snapshot" in explain_payload["saved_build"]
+    assert explain_payload["saved_build"]["snapshot"]["parts"][0]["spending_vnd"] == 5_290_000
+
+    # 4. Active build mutation -> full snapshot
+    build_ctx = base_ctx.model_copy(update={"build_mutation_allowed": True})
+    msgs_build, _ = build_react_request(
+        "Đổi GPU sang RTX 4070 Super",
+        [],
+        (ToolName.SEARCH_CATALOG,),
+        None,
+        build_ctx,
+    )
+    build_payload = json.loads(
+        str(msgs_build[0].content).split(" Application context (data): ", 1)[1]
+    )
+    assert "snapshot" in build_payload["saved_build"]
+
+
+def test_phase3_turn_progress_retains_pruned_catalog_products_and_omits_duplicate_build(
+    realistic_catalog,
+) -> None:
+    """When context pruning evicts an earlier catalog ToolMessage, turn_progress preserves
+    the pruned product names/refs; and turn_progress never duplicates build_result."""
+    import asyncio
+
+    from test_react_tools import Catalog
+    from test_requirement_pipeline import rows as build_rows
+    from test_requirement_pipeline import state as build_state
+
+    from ai_service.capabilities.assistant.react.contracts import ReactLimits
+    from ai_service.capabilities.assistant.react.tools import ToolDispatcher
+
+    req = build_state()
+    run_id = uuid4()
+    ctx = ToolContext(
+        account_id=uuid4(),
+        conversation_id=uuid4(),
+        run_id=run_id,
+        requirements=req,
+        catalog=build_rows(realistic_catalog),
+        read_catalog_allowed=True,
+        execution_allowed=True,
+        build_mutation_allowed=True,
+    )
+    build_call = ToolCall(call_id="build_1", name=ToolName.BUILD_PC, arguments={})
+    build_res = asyncio.run(
+        ToolDispatcher(Catalog(), PCBuildApplicationService()).execute(build_call, ctx)
+    )
+    p1 = ProductEvidence(
+        product_id=uuid4(),
+        name="Tai nghe HyperX Cloud III",
+        price_vnd=2_490_000,
+        in_stock=True,
+        specifications={"driver_mm": 53, "notes": "x" * 2000},
+        evidence_ref=f"catalog:product:{uuid4()}:aaaa1111",
+        retrieved_at=datetime(2026, 12, 17, tzinfo=UTC),
+    )
+    p2 = ProductEvidence(
+        product_id=uuid4(),
+        name="Chuột Logitech G102 Lightsync",
+        price_vnd=420_000,
+        in_stock=True,
+        specifications={"dpi": 8000, "notes": "y" * 2000},
+        evidence_ref=f"catalog:product:{uuid4()}:bbbb2222",
+        retrieved_at=datetime(2026, 12, 17, tzinfo=UTC),
+    )
+    cat_call_1 = ToolCall(
+        call_id="cat_1", name=ToolName.SEARCH_CATALOG, arguments={"query": "HyperX"}
+    )
+    cat_res_1 = ToolResult(
+        tool_call_id="cat_1",
+        tool=ToolName.SEARCH_CATALOG,
+        status="COMPLETED",
+        input_hash=call_hash(cat_call_1, ctx),
+        constraints_revision=req.revision,
+        result=CatalogResult(products=[p1]),
+        evidence_refs=[p1.evidence_ref],
+    )
+    cat_call_2 = ToolCall(
+        call_id="cat_2", name=ToolName.SEARCH_CATALOG, arguments={"query": "G102"}
+    )
+    cat_res_2 = ToolResult(
+        tool_call_id="cat_2",
+        tool=ToolName.SEARCH_CATALOG,
+        status="COMPLETED",
+        input_hash=call_hash(cat_call_2, ctx),
+        constraints_revision=req.revision,
+        result=CatalogResult(products=[p2]),
+        evidence_refs=[p2.evidence_ref],
+    )
+    records = [
+        ToolRecord(call=build_call, result=build_res, origin_run_id=run_id, model_step=1),
+        ToolRecord(call=cat_call_1, result=cat_res_1, origin_run_id=run_id, model_step=2),
+        ToolRecord(call=cat_call_2, result=cat_res_2, origin_run_id=run_id, model_step=3),
+    ]
+
+    # Normal budget: build_result is present, turn_progress omits duplicate build and product names
+    msgs_full, schemas_full = build_react_request(
+        "Build PC và tìm tai nghe + chuột",
+        records,
+        (ToolName.SEARCH_CATALOG,),
+        None,
+        ctx,
+    )
+    full_payload = json.loads(
+        str(msgs_full[0].content).split(" Application context (data): ", 1)[1]
+    )
+    assert "build_result" in full_payload
+    assert "build" not in full_payload["turn_progress"]
+    assert full_payload["turn_progress"]["catalog"] == {
+        "available": True,
+        "product_count": 2,
+        "with_specs_count": 2,
+    }
+    assert "pruned_catalog_products" not in full_payload["turn_progress"]
+
+    # Tight budget that evicts cat_1 ToolMessage while retaining cat_2: pruned product stays accessible
+    full_bytes = len(
+        json.dumps(
+            {
+                "messages": [m.model_dump(mode="json") for m in msgs_full],
+                "tools": schemas_full,
+            },
+            ensure_ascii=False,
+        ).encode()
+    )
+    tight_limits = ReactLimits(max_model_input_bytes=full_bytes - 500)
+    msgs_pruned, _ = build_react_request(
+        "Build PC và tìm tai nghe + chuột",
+        records,
+        (ToolName.SEARCH_CATALOG,),
+        None,
+        ctx,
+        limits=tight_limits,
+    )
+    retained_ids = {
+        m.tool_call_id for m in msgs_pruned[2:] if getattr(m, "tool_call_id", None)
+    }
+    assert "cat_1" not in retained_ids
+    assert "cat_2" in retained_ids
+    pruned_payload = json.loads(
+        str(msgs_pruned[0].content).split(" Application context (data): ", 1)[1]
+    )
+    assert pruned_payload["turn_progress"]["pruned_catalog_products"] == [
+        {
+            "name": "Tai nghe HyperX Cloud III",
+            "ref": p1.evidence_ref,
+            "has_specs": True,
+        }
+    ]
+
 
 

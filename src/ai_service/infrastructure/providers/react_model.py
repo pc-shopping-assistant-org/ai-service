@@ -17,6 +17,7 @@ from pydantic import ValidationError
 
 from ai_service.application.ports.model_provider import ModelProvider
 from ai_service.application.ports.web_search import WebPageReadStatus
+from ai_service.capabilities.assistant.public_contracts import RankingStatus
 from ai_service.capabilities.assistant.react.actions import (
     ActionKind,
     AskClarificationAction,
@@ -43,6 +44,7 @@ from ai_service.capabilities.assistant.react.contracts import (
     DetailsResult,
     ReactLimits,
     ResearchResult,
+    SavedBuildEvidence,
     ToolCall,
     ToolContext,
     ToolName,
@@ -325,13 +327,56 @@ def _has_catalog_evidence(records: list[ToolRecord]) -> bool:
     )
 
 
-def _build_turn_progress(
-    records: list[ToolRecord], latest_build: BuildResult | None
+def _project_saved_build(
+    saved: SavedBuildEvidence, *, full: bool
 ) -> dict[str, Any]:
-    """Derive compact factual progress from existing ledger records (no extra state/LLM calls)."""
+    """Project saved_build as full snapshot on build/explain turns, compact on shopping turns."""
+    if full:
+        return {
+            "evidence_ref": saved.evidence_ref,
+            "snapshot": saved.snapshot.model_dump(mode="json"),
+        }
+    parts: list[dict[str, Any]] = []
+    for part in saved.snapshot.parts:
+        entry: dict[str, Any] = {
+            "slot": part.slot.value,
+            "name": part.name,
+        }
+        if part.variant_id is not None:
+            entry["variant_id"] = str(part.variant_id)
+        if part.synthetic_kind is not None:
+            entry["synthetic_kind"] = part.synthetic_kind
+        if part.is_owned:
+            entry["is_owned"] = True
+        if part.is_pinned:
+            entry["is_pinned"] = True
+        parts.append(entry)
+    compact: dict[str, Any] = {
+        "evidence_ref": saved.evidence_ref,
+        "total_spending_vnd": saved.snapshot.total_spending_vnd,
+        "parts": parts,
+    }
+    if saved.snapshot.objective is not None:
+        compact["objective"] = saved.snapshot.objective.value
+    if saved.snapshot.ranking_status != RankingStatus.RANKED:
+        compact["ranking_status"] = saved.snapshot.ranking_status.value
+    if saved.snapshot.stale:
+        compact["stale"] = True
+    return compact
+
+
+def _build_turn_progress(
+    records: list[ToolRecord],
+    latest_build: BuildResult | None,
+    *,
+    retained_call_ids: set[str] | None = None,
+) -> dict[str, Any]:
+    """Derive compact ephemeral progress from existing ledger records (no extra state/LLM calls)."""
     if not records and latest_build is None:
         return {}
-    catalog_products: list[dict[str, Any]] = []
+    catalog_count = 0
+    with_specs_count = 0
+    pruned_catalog_products: list[dict[str, Any]] = []
     seen_refs: set[str] = set()
     empty_catalog_calls: list[str] = []
     research_entries: list[dict[str, Any]] = []
@@ -352,15 +397,24 @@ def _build_turn_progress(
             )
             if isinstance(payload, CatalogResult) and not products:
                 empty_catalog_calls.append(row.call.call_id)
+            row_pruned = (
+                retained_call_ids is not None
+                and row.call.call_id not in retained_call_ids
+            )
             for product in products:
                 if product.evidence_ref in seen_refs:
                     continue
                 seen_refs.add(product.evidence_ref)
-                if len(catalog_products) < 8:
-                    catalog_products.append(
+                catalog_count += 1
+                has_specs = bool(product.specifications)
+                if has_specs:
+                    with_specs_count += 1
+                if row_pruned and len(pruned_catalog_products) < 8:
+                    pruned_catalog_products.append(
                         {
                             "name": product.name,
-                            "has_specs": bool(product.specifications),
+                            "ref": product.evidence_ref,
+                            "has_specs": has_specs,
                         }
                     )
         elif isinstance(payload, ResearchResult):
@@ -418,19 +472,20 @@ def _build_turn_progress(
             )
 
     progress: dict[str, Any] = {}
-    if catalog_products:
-        progress["catalog_products"] = catalog_products
+    if catalog_count:
+        progress["catalog"] = {
+            "available": True,
+            "product_count": catalog_count,
+            "with_specs_count": with_specs_count,
+        }
+    if pruned_catalog_products:
+        progress["pruned_catalog_products"] = pruned_catalog_products
     if empty_catalog_calls:
         progress["empty_catalog_calls"] = empty_catalog_calls
     if research_entries:
         progress["research"] = research_entries
-    if latest_build is not None:
-        progress["build"] = {
-            "outcome": latest_build.receipt.outcome,
-            "build_ref": str(latest_build.build_ref),
-        }
     if has_failed_research and (
-        catalog_products
+        catalog_count > 0
         or (latest_build is not None and latest_build.receipt.outcome == "BUILT")
     ):
         progress["note"] = (
@@ -810,6 +865,15 @@ def _build_react_request_internal(
                 turn.model_dump(mode="json") for turn in context.history
             ]
             history_sections["history"] = context_payload["history"]
+        if context.saved_build is not None or any(
+            turn.products for turn in context.history
+        ):
+            ref_hint = (
+                " Reuse product_id/variant_id from history[].products or saved_build "
+                "with get_product_details/compare_products; always verify current price and stock via tools."
+            )
+            instruction += ref_hint
+            system_prompt_only += ref_hint
         if (
             context.pending is not None
             and context.task_message
@@ -818,10 +882,20 @@ def _build_react_request_internal(
             context_payload["task_message"] = context.task_message
             history_sections["task_message"] = context_payload["task_message"]
         if context.saved_build is not None:
-            context_payload["saved_build"] = {
-                "evidence_ref": context.saved_build.evidence_ref,
-                "snapshot": context.saved_build.snapshot.model_dump(mode="json"),
-            }
+            full_saved_build = (
+                active_build_turn
+                or any(
+                    task.kind == "EXPLAIN_SAVED_BUILD"
+                    for task in context.completion_requirements
+                )
+                or any(
+                    row.call.name in {ToolName.BUILD_PC, ToolName.RESEARCH_PC_BUILD}
+                    for row in records
+                )
+            )
+            context_payload["saved_build"] = _project_saved_build(
+                context.saved_build, full=full_saved_build
+            )
             req_state_sections["saved_build"] = context_payload["saved_build"]
         if latest_build is not None:
             context_payload["build_result"] = project_build_result(latest_build)
@@ -830,6 +904,7 @@ def _build_react_request_internal(
         if turn_progress:
             context_payload["turn_progress"] = turn_progress
             req_state_sections["turn_progress"] = turn_progress
+        instruction_prefix = instruction
         instruction += " Application context (data): " + json.dumps(
             context_payload,
             ensure_ascii=False,
@@ -894,6 +969,7 @@ def _build_react_request_internal(
             ).encode()
         )
 
+    pruned = False
     while request_bytes() > limits.max_model_input_bytes and len(messages) > 2:
         next_batch = next(
             (
@@ -906,6 +982,41 @@ def _build_react_request_internal(
         if next_batch is None:
             break
         del messages[2:next_batch]
+        pruned = True
+    if pruned and context is not None:
+        retained_call_ids = {
+            msg.tool_call_id
+            for msg in messages[2:]
+            if isinstance(msg, ToolMessage) and msg.tool_call_id
+        }
+        refreshed = _build_turn_progress(
+            records, latest_build, retained_call_ids=retained_call_ids
+        )
+        if refreshed != context_payload.get("turn_progress"):
+            updated_payload = dict(context_payload)
+            if refreshed:
+                updated_payload["turn_progress"] = refreshed
+            else:
+                updated_payload.pop("turn_progress", None)
+            candidate_sys = SystemMessage(
+                instruction_prefix
+                + " Application context (data): "
+                + json.dumps(
+                    updated_payload,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+            )
+            previous_sys = messages[0]
+            messages[0] = candidate_sys
+            if request_bytes() <= limits.max_model_input_bytes:
+                context_payload = updated_payload
+                if refreshed:
+                    req_state_sections["turn_progress"] = refreshed
+                else:
+                    req_state_sections.pop("turn_progress", None)
+            else:
+                messages[0] = previous_sys
     if request_bytes() > limits.max_model_input_bytes:
         raise ValueError("REACT_MODEL_INPUT_TOO_LARGE")
 
