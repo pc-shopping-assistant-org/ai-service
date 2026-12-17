@@ -491,13 +491,17 @@ async def test_catalog_size_standard_is_not_a_physical_measurement():
     result = await ToolDispatcher(catalog, service).execute(call, ctx)
     row = ToolRecord(call=call, result=result, origin_run_id=ctx.run_id)
 
-    def submit(text, message=None):
+    def submit(text, message=None, *, specs=None):
         decision = submission_decision(
-            {"results": [{"explanation": text, "refs": result.evidence_refs}]}, [row], ctx
+            {"results": [{"explanation": text, "refs": result.evidence_refs, "specs": specs or []}]},
+            [row], ctx,
         )
         return validate_final_answer(decision.action, [result], ctx, ANSWER, service, user_message=message)
 
     assert submit("Form factor: Mini-ITX").status == "COMPLETED"
+    assert submit("Mini-ITX", specs=["1:form_factor"]).status == "COMPLETED"
+    with pytest.raises(AnswerValidationError):
+        submit("Mini-ITX, 900mm", specs=["1:form_factor"])
     for claim in ("Form factor: ATX", "Socket AM5", "Mini-ITX, 900mm"):
         with pytest.raises(AnswerValidationError):
             submit(claim)

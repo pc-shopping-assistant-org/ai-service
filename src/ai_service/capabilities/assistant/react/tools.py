@@ -640,7 +640,7 @@ def _verify_build_explanation_grounding(
 
 
 _PRICE_VND_RE = re.compile(
-    r"(?<!\d)(\d{1,3}(?:[.,]\d{3})+|\d{6,})(?:\s*)(?:vnd|vnđ|đồng|đ)\b",
+    r"(?<!\d)(\d{1,3}(?:[.,]\d{3})+|\d+)\s*(?:vnd|vnđ|đồng|đ)\b",
     re.IGNORECASE,
 )
 _PRICE_BUDGET_PREFIX_RE = re.compile(
@@ -788,23 +788,19 @@ def _verify_catalog_explanation_grounding(
 
     for clause, targets in segments:
         # 1. Price check (only explicit VND amounts, excluding budget thresholds)
-        if all(p.price_vnd is not None for p in targets):
-            allowed_prices = {p.price_vnd for p in targets if p.price_vnd is not None}
-            for match in _PRICE_VND_RE.finditer(clause):
-                prefix = clause[max(0, match.start() - 24) : match.start()]
-                if _PRICE_BUDGET_PREFIX_RE.search(prefix):
-                    continue
-                digits = re.sub(r"[.,]", "", match.group(1))
-                if not digits.isdecimal():
-                    continue
-                stated_price = int(digits)
-                if stated_price >= 100_000 and stated_price not in allowed_prices:
-                    raise AnswerValidationError(
-                        "Catalog explanation states a price that does not match the cited product",
-                        repair_code="MISSING_EVIDENCE",
-                        missing_fields=["submit_result.explanation"],
-                        reason=SubmissionReason.PRICE,
-                    )
+        allowed_prices = {p.price_vnd for p in targets if p.price_vnd is not None}
+        for match in _PRICE_VND_RE.finditer(clause):
+            prefix = clause[max(0, match.start() - 24) : match.start()]
+            if _PRICE_BUDGET_PREFIX_RE.search(prefix):
+                continue
+            stated_price = int(match.group(1).replace(".", "").replace(",", ""))
+            if stated_price not in allowed_prices:
+                raise AnswerValidationError(
+                    "Catalog explanation states a price that does not match the cited product",
+                    repair_code="MISSING_EVIDENCE",
+                    missing_fields=["submit_result.explanation"],
+                    reason=SubmissionReason.PRICE,
+                )
         # 2. Labeled attribute checks (cores, threads, tdp, vram, refresh_hz)
         for attr, patterns in _CATALOG_ATTR_PATTERNS.items():
             per_target = [_canonical_attr_values(p, attr) for p in targets]
@@ -1203,8 +1199,8 @@ def validate_answer(
             continue
 
     from .evidence_requirements import (
+        catalog_fields,
         requests_general_catalog_specs,
-        required_catalog_fields,
     )
 
     missing_specs = False
@@ -1247,58 +1243,9 @@ def validate_answer(
     if fallback_catalog_products and (catalog_only or bindings or candidate.specs):
         targets = {pid for task in required for pid in task.product_ids}
         for product in fallback_catalog_products:
-            # Separate user-required evidence obligations from optional supporting
-            # fields chosen by the model. Optional global specs render only where
-            # present on each product and never manufacture missing-spec failures.
-            required_fields = (
-                required_catalog_fields(task_message, candidate, product)
-                if catalog_only
-                else []
-            )
-            optional_fields: list[str] = []
-            for key in candidate.specs:
-                if key not in required_fields and key not in optional_fields:
-                    optional_fields.append(key)
-            explicit_missing = False
-            for binding in bindings:
-                if binding.ref != product.evidence_ref:
-                    continue
-                if binding.key is None:
-                    explicit_missing = True
-                    continue
-                if product.display_spec(binding.key) is None:
-                    raise AnswerValidationError(
-                        "Catalog field outside the selected snapshot",
-                        repair_code="MISSING_EVIDENCE",
-                        missing_fields=["submit_result.specs"],
-                    )
-                if (
-                    binding.key not in required_fields
-                    and binding.key not in optional_fields
-                ):
-                    optional_fields.append(binding.key)
-            missing_required = any(
-                product.display_spec(field) is None for field in required_fields
-            )
-            # Explicit missing_specs_for / N: markers only establish UNRESOLVED
-            # missing specs when the user actually asked for general specs or
-            # has a missing required attribute—never manufacturing obligations on
-            # open-ended recommendations or mixed catalog+web review attributes.
-            incomplete = (
-                missing_required
-                or (
-                    general_spec_request
-                    and (explicit_missing or not product.specifications)
-                )
-                if catalog_only
-                else (explicit_missing and general_spec_request)
-            )
-            present_fields = list(
-                dict.fromkeys(
-                    field
-                    for field in (*required_fields, *optional_fields)
-                    if product.display_spec(field) is not None
-                )
+            present_fields, incomplete = catalog_fields(
+                task_message, candidate, product,
+                catalog_only=catalog_only, general_spec_request=general_spec_request,
             )
             if not present_fields and not incomplete:
                 continue
@@ -1312,10 +1259,7 @@ def validate_answer(
                 )
             # Render verified canonical values directly from the catalog snapshot.
             lines = [_format_product_fallback_lines([product])]
-            for field in present_fields:
-                value = product.display_spec(field)
-                if value is None:
-                    continue
+            for field, value in present_fields.items():
                 if field not in TOP_LEVEL_CATALOG_KEYS:
                     lines.append(f"  - {field.replace('_', ' ')}: {value}")
             if incomplete:

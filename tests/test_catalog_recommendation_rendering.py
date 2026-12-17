@@ -1490,6 +1490,35 @@ def test_empty_search_projection_guides_concise_broadening_and_prunes_cleanly() 
     assert tight["result"]["returned_count"] == 0
 
 
+def test_mixed_evidence_does_not_transfer_price_to_an_unpriced_product():
+    from ai_service.capabilities.assistant.react.tools import (
+        _verify_catalog_explanation_grounding,
+    )
+
+    rkx = _five_headsets()[1]
+    g331 = _g331().model_copy(update={"price_vnd": None})
+    _verify_catalog_explanation_grounding(f"{rkx.name}: 290000 đồng", [rkx, g331])
+    with pytest.raises(AnswerValidationError):
+        _verify_catalog_explanation_grounding(f"{g331.name}: 290000 đồng", [rkx, g331])
+
+
+@pytest.mark.parametrize("amount", ["1.609.000", "2.189.000", "99.000"])
+@pytest.mark.parametrize("missing_price", [True, False])
+def test_comparison_does_not_authorize_derived_or_unverified_prices(amount, missing_price):
+    rkx = _five_headsets()[1]
+    g331 = _g331()
+    if missing_price:
+        g331 = g331.model_copy(update={"price_vnd": None})
+    msg = "So sánh hai tai nghe này"
+    ctx, records = _make_turn(msg, [rkx, g331])
+    with pytest.raises(AnswerValidationError) as exc:
+        _submit_native(
+            msg, ctx, records, explanation=f"RKX có giá {amount} đồng.",
+            refs=[rkx.evidence_ref, g331.evidence_ref], specs=["1:price_vnd"],
+        )
+    assert exc.value.missing_fields == ["submit_result.explanation"]
+
+
 def test_catalog_explanation_grounding_errors_report_actionable_explanation_feedback() -> None:
     """Commit 1 regression: price/attribute mismatches in submit_result.explanation must
     point repair feedback to submit_result.explanation with the exact static reason

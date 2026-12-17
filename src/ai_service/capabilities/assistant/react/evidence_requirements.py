@@ -140,22 +140,12 @@ _LEGACY_CATALOG_FIELDS = {
 }
 
 
-def required_catalog_fields(
-    message: str, candidate: AnswerCandidate, product: ProductEvidence,
+def _required_catalog_fields(
+    message: str, candidate: AnswerCandidate, product: ProductEvidence, selected: set[str],
 ) -> list[str]:
-    """Return catalog spec fields required to satisfy explicit user attribute obligations."""
+    """Keep user obligations independent of optional fields selected by the model."""
     from .outcomes import AnswerValidationError
 
-    selected: set[str] = set(candidate.specs)
-    for binding in candidate.catalog_bindings:
-        if binding.ref != product.evidence_ref or binding.key is None:
-            continue
-        if product.display_spec(binding.key) is None:
-            raise AnswerValidationError(
-                "Catalog field outside the selected snapshot", repair_code="MISSING_EVIDENCE",
-                missing_fields=["submit_result.specs"],
-            )
-        selected.add(binding.key)
     request = _fold(message)
     specs = product.specifications
     # Keep pre-existing attribute obligations as a floor when a model omits a
@@ -177,10 +167,9 @@ def required_catalog_fields(
             prose = _fold(candidate.explanation.text if candidate.explanation else candidate.text)
             standard = specs["form_factor"]
             if (
-                re.search(r"(?<![a-z])(?:mm|cm|inch(?:es)?)\b", request)
+                re.search(r"(?<![a-z])(?:mm|cm|inch(?:es)?)\b", f"{request} {prose}")
                 or ("form_factor" not in selected and (
                     not isinstance(standard, str) or not standard.strip()
-                    or re.search(r"(?<![a-z])(?:mm|cm|inch(?:es)?)\b", prose)
                     or not re.search(rf"(?<!\w){re.escape(_fold(standard))}(?!\w)", prose)
                 ))
             ):
@@ -206,15 +195,33 @@ def required_catalog_fields(
 
 def catalog_fields(
     message: str, candidate: AnswerCandidate, product: ProductEvidence,
-) -> list[str]:
-    fields = dict.fromkeys(candidate.specs)
-    for binding in candidate.catalog_bindings:
-        if binding.ref != product.evidence_ref or binding.key is None:
-            continue
-        fields[binding.key] = None
-    for key in required_catalog_fields(message, candidate, product):
-        fields[key] = None
-    return list(fields)
+    *, catalog_only: bool, general_spec_request: bool = False,
+) -> tuple[dict[str, str], bool]:
+    """Resolve one product's canonical fields and whether required evidence is missing."""
+    from .outcomes import AnswerValidationError
+
+    bound = [b.key for b in candidate.catalog_bindings if b.ref == product.evidence_ref]
+    scoped = [key for key in bound if key is not None]
+    selected = [*candidate.specs, *scoped]
+    required = (
+        _required_catalog_fields(message, candidate, product, set(selected))
+        if catalog_only else []
+    )
+    # Legacy unscoped keys are optional across products. A scoped key must exist
+    # on its exact ref, even in an answer that also cites web evidence.
+    fields = {
+        key: value for key in dict.fromkeys([*required, *selected])
+        if (value := product.display_spec(key)) is not None
+    }
+    if any(key not in fields for key in scoped):
+        raise AnswerValidationError(
+            "Catalog field outside the selected snapshot", repair_code="MISSING_EVIDENCE",
+            missing_fields=["submit_result.specs"],
+        )
+    missing = any(key not in fields for key in required) or (
+        general_spec_request and (None in bound or (catalog_only and not product.specifications))
+    )
+    return fields, missing
 
 
 def _os(text: str) -> set[str]:
@@ -522,15 +529,10 @@ def _catalog(
         has_web_evidence = bool(answer.web_excerpts) or any(
             ref.startswith(("web:", "fixed-web:")) for ref in answer.evidence_refs
         )
-        if (
-            not allow_missing_specs
-            and not has_web_evidence
-            and any(
-                product.display_spec(key) is None
-                for key in required_catalog_fields(need.clause, answer, product)
-            )
-        ):
-            continue
+        if not allow_missing_specs and not has_web_evidence:
+            _, missing = catalog_fields(need.clause, answer, product, catalog_only=True)
+            if missing:
+                continue
         return True
     return False
 
