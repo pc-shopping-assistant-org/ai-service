@@ -287,14 +287,31 @@ class FlexiblePublicationInput(Contract):
         return self.pending_build_continuation_task_id(side_read=side_read) is not None
 
     def build_mutation_allowed(self, *, side_read: bool = False) -> bool:
+        if self.dialogue_continuation:
+            return False
         return derive_build_mutation_authority(
             self.request_message,
-            read_only_turn=self.read_only_turn
-            or side_read
-            or is_read_request(self.request_message),
+            read_only_turn=self.read_only_turn or side_read,
             discard_pending=self.discard_pending,
             confirmation=self.confirmation is not None,
-            explicit_build_task=False,
+        )
+
+    def authorizes_build(
+        self, *, admitted_continuation: bool, resolution_reply: bool, side_read: bool,
+    ) -> bool:
+        """Builder authority, independent of compiler readiness and model task drafts."""
+        if self.read_only_turn or side_read or self.discard_pending:
+            return False
+        if self.build_mutation_allowed():
+            return True
+        if admitted_continuation and self.pending_build_continuation_available():
+            return True
+        pending = self.accepted.flexible
+        return bool(
+            (self.reference_reply or self.unit_reply or self.task_reply or resolution_reply)
+            and pending and pending.status == "WAITING_INPUT"
+            and any(item.task.kind == "BUILD" for item in pending.task_outcomes)
+            and requests_build(pending.task_message)
         )
 
     def is_side_answer(
@@ -809,6 +826,14 @@ class FlexiblePublicationInput(Contract):
                 build_mutation_allowed=mutation_allowed,
                 expected_continuation_task_id=expected_continuation_task_id,
             )
+            # Receipt replay above proves source, revision and continuation ID.
+            # A valid optimizer result by itself cannot authorize publication.
+            if prepared.answer.build_ref is not None and not self.authorizes_build(
+                admitted_continuation=bool(user_receipts),
+                resolution_reply=bool(values.get("free_resolution_reply")),
+                side_read=side_read,
+            ):
+                raise ValueError("Build publication is not authorized for this turn")
         return accepted_snapshot_for(
             prepared,
             conversation_id=context.conversation_id,

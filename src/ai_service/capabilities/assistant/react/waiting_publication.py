@@ -50,7 +50,6 @@ from ai_service.capabilities.assistant.stateful_contracts import (
 )
 
 from .action_policy import (
-    derive_build_mutation_authority,
     has_pending_build_continuation_authority,
     has_proposal_mutation_authority,
 )
@@ -256,18 +255,6 @@ def prepare_waiting_publication(
 ) -> PreparedWaitingPublication:
     accepted = AcceptedConversationSnapshot.model_validate(accepted.model_dump())
     context = ToolContext.model_validate(context.model_dump())
-    mutation_allowed = (not context.read_only_turn) and (
-        (
-            context.build_mutation_allowed
-            or derive_build_mutation_authority(
-                source_message,
-                read_only_turn=context.read_only_turn,
-                confirmation=confirmation is not None,
-            )
-        )
-        if build_mutation_allowed is None
-        else build_mutation_allowed
-    )
     tasks = [
         CompletionRequirement.model_validate(task.model_dump()) for task in required
     ]
@@ -301,9 +288,10 @@ def prepare_waiting_publication(
         conversation_revision=conversation_revision,
         user_receipts=user_receipts,
         user_message=source_message,
-        build_mutation_allowed=mutation_allowed,
+        build_mutation_allowed=build_mutation_allowed,
         expected_continuation_task_id=expected_continuation_task_id,
     )
+    mutation_allowed = context.build_mutation_allowed
     state = CanonicalRequirementState.model_validate(values.get("working_requirements"))
     if state != context.requirements:
         raise ValueError(
@@ -467,7 +455,6 @@ def prepare_waiting_publication(
         build_mutation_allowed=mutation_allowed,
         continuation_task_id=action.continuation_task_id,
         expected_continuation_task_id=expected_continuation_task_id,
-        confirmation=confirmation is not None,
     ):
         raise ValueError("Requirement proposal is not authorized for this turn")
     text = action.source_text if action.source_text is not None else source_message

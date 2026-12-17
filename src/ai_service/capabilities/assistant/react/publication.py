@@ -65,18 +65,16 @@ def bind_publication_context(
 ) -> tuple[ToolContext, list[CompletionRequirement]]:
     """Shared answer/waiting transition; inputs come from the accepted store/request."""
     context = ToolContext.model_validate(context.model_dump())
-    mutation_allowed = (not context.read_only_turn) and (
-        (
-            context.build_mutation_allowed
-            or derive_build_mutation_authority(
-                user_message or "",
-                read_only_turn=context.read_only_turn,
-                confirmation=confirmation is not None,
-            )
+    # Recompute from trusted inputs for both answer and waiting publication.
+    # Confirmation authorizes the immutable patch only, never another receipt.
+    mutation_allowed = (
+        not context.read_only_turn and confirmation is None
+        and (
+            derive_build_mutation_authority(user_message or "")
+            if build_mutation_allowed is None else build_mutation_allowed
         )
-        if build_mutation_allowed is None
-        else build_mutation_allowed
     )
+    context.build_mutation_allowed = mutation_allowed
     if (
         accepted.requirement_state is None
         or context.requirements != accepted.requirement_state
@@ -95,6 +93,8 @@ def bind_publication_context(
             accepted_proposal is None
             or confirmation is None
             or conversation_revision is None
+            or context.read_only_turn
+            or user_receipts
         ):
             raise ValueError(
                 "Confirmation publication requires exact accepted proposal and revision"
@@ -114,7 +114,6 @@ def bind_publication_context(
                 build_mutation_allowed=mutation_allowed,
                 continuation_task_id=receipt.proposed.continuation_task_id,
                 expected_continuation_task_id=expected_continuation_task_id,
-                confirmation=confirmation is not None,
             ):
                 raise ValueError(
                     "User requirement mutation is not authorized for this turn"

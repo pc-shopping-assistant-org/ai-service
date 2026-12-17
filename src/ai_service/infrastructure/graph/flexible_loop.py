@@ -606,12 +606,6 @@ def build_loop_nodes(
             for entry in entries
         )
         eligible_controls = allowed_controls(transcript, ctx, feedback, state["message"])
-        if not ctx.build_mutation_allowed and not ctx.pending_build_continuation_available:
-            eligible_controls = tuple(
-                name
-                for name in eligible_controls
-                if name != ControlName.PROPOSE_REQUIREMENTS
-            )
         if (
             state.get("unsupported_repair")
             or state.get("tool_calls", 0) >= runtime.limits.max_tool_calls
@@ -743,8 +737,9 @@ def build_loop_nodes(
             "INVALID_ACTION",
             [
                 (
-                    "propose_requirements is only allowed for PC build requests; "
-                    "use catalog/research tools or respond directly for standalone product shopping."
+                    "Use catalog/research for standalone shopping. If a whole PC or saved-build "
+                    "change is intended, ask for an explicit build request in a plain reply. "
+                    "Do not claim requirements were applied."
                 )
             ],
             next_actions=[

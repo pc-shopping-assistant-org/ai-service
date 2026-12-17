@@ -26,7 +26,10 @@ from ai_service.capabilities.assistant.react.contracts import (
     ReactLimits,
     ToolContext,
 )
-from ai_service.capabilities.assistant.react.control_actions import ControlName
+from ai_service.capabilities.assistant.react.control_actions import (
+    ControlName,
+    allowed_controls,
+)
 from ai_service.capabilities.assistant.react.phases import ReActPhase
 from ai_service.capabilities.assistant.react.proposal_resolution import (
     resolve_requirement_proposal,
@@ -40,6 +43,7 @@ from ai_service.capabilities.assistant.react.published_state import (
 from ai_service.capabilities.assistant.react.snapshot_publication import (
     FlexiblePublicationInput,
 )
+from ai_service.capabilities.assistant.react.turn_contracts import TurnRequestV2
 from ai_service.capabilities.assistant.react.waiting_publication import (
     prepare_waiting_publication,
 )
@@ -58,6 +62,9 @@ from ai_service.capabilities.assistant.requirements.resolver import (
     resolve_draft,
 )
 from ai_service.capabilities.assistant.requirements.units import QuantityValue
+from ai_service.capabilities.assistant.requirements.user_admission import (
+    admit_source_draft,
+)
 from ai_service.capabilities.pc_builder.application.service import (
     PCBuildApplicationService,
 )
@@ -128,6 +135,15 @@ def _budget_action(
 
 
 def test_has_proposal_mutation_authority_matrix() -> None:
+    # A fresh build grant cannot validate an unrelated or missing continuation.
+    pending_id = uuid4()
+    for supplied, expected in [(uuid4(), pending_id), (uuid4(), None), (None, pending_id)]:
+        assert not has_proposal_mutation_authority(
+            read_only_turn=False,
+            build_mutation_allowed=True,
+            continuation_task_id=supplied,
+            expected_continuation_task_id=expected,
+        )
     task_id = uuid4()
     other_id = uuid4()
     # Read-only always denies, regardless of flags or IDs.
@@ -291,19 +307,17 @@ def test_confirmed_proposal_grants_build_request_without_regex_dependency() -> N
         target_revision=admission.pending.target_revision,
         base_requirements_hash=admission.pending.base_requirements_hash,
     )
-    pub_input = FlexiblePublicationInput(
-        accepted=accepted,
-        request_message="OK",
-        task_message_id=task_id,
-        task_message=implicit_message,
-        confirmation=confirmation,
+    pub_input = FlexiblePublicationInput.for_request(
+        accepted, TurnRequestV2(
+            conversation_id=conv_id, request_id=uuid4(), expected_revision=1,
+            message="OK", confirmation=confirmation,
+        ), owner=owner,
     )
     ctx = _ctx(
         owner=owner,
         conversation_id=conv_id,
         run_id=run_id,
         state=state,
-        build_mutation_allowed=True,
     )
     runtime = FlexibleRuntime(
         trusted=ctx,
@@ -321,6 +335,8 @@ def test_confirmed_proposal_grants_build_request_without_regex_dependency() -> N
     graph_state = {"message": "OK", "working_requirements": state.model_dump(mode="json")}
     assert runtime.has_build_request(graph_state, ctx) is True
     assert runtime.may_start_build(graph_state, ctx) is True
+    current = runtime.current(graph_state)
+    assert ControlName.PROPOSE_REQUIREMENTS not in allowed_controls([], current, None, "OK")
 
     # Valid confirmation merges through bind_publication_context
     bound_ctx, _ = bind_publication_context(
@@ -332,6 +348,21 @@ def test_confirmed_proposal_grants_build_request_without_regex_dependency() -> N
         conversation_revision=1,
     )
     assert bound_ctx.requirements.revision == 1
+
+    # Replaying a second, source-valid edit alongside confirmation is forbidden.
+    edit = _budget_action(source_text=None)
+    edit.draft.items[0].target_id = next(iter(bound_ctx.requirements.goals))
+    extra = admit_source_draft(
+        bound_ctx.requirements, edit, run_id=ctx.run_id,
+        message="30 triệu", catalog=[],
+    )
+    assert extra is not None
+    with pytest.raises(ValueError, match="Confirmation publication"):
+        bind_publication_context(
+            accepted, ctx, [], accepted_proposal=admission.pending,
+            confirmation=confirmation, conversation_revision=1,
+            user_message="30 triệu", user_receipts=[extra],
+        )
 
     # Forged / mismatched confirmation fails closed
     bad_confirmation = confirmation.model_copy(

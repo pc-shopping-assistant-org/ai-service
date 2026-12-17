@@ -301,9 +301,8 @@ def derive_build_mutation_authority(
         return False
     if confirmation:
         return True
-    if requests_build(request_message):
-        return True
-    return bool(explicit_build_task)
+    read_only, requested = request_access(request_message)
+    return not read_only and (requested or explicit_build_task)
 
 
 def has_pending_build_continuation_authority(
@@ -328,13 +327,11 @@ def has_proposal_mutation_authority(
     """Single canonical authority check for staging or admitting requirement mutations."""
     if read_only_turn:
         return False
-    return (
-        build_mutation_allowed
-        or confirmation
-        or has_pending_build_continuation_authority(
+    if continuation_task_id is not None or expected_continuation_task_id is not None:
+        return has_pending_build_continuation_authority(
             continuation_task_id, expected_continuation_task_id
         )
-    )
+    return build_mutation_allowed or confirmation
 
 
 def official_request(clause: str) -> bool:

@@ -18,8 +18,6 @@ from ai_service.capabilities.assistant.react.action_policy import (
     derive_build_mutation_authority,
     has_pending_build_continuation_authority,
     is_read_request,
-    request_access,
-    requests_build,
     requests_build_from_saved_requirements,
 )
 from ai_service.capabilities.assistant.react.actions import (
@@ -173,10 +171,7 @@ class FlexibleRuntime:
         # history or a mutable working requirement. Recovery rebuilds it from
         # the same application-owned publication input.
         self._read_only_request: bool | None
-        self._requested_build: bool | None
-        self._read_only_request, self._requested_build = (
-            request_access(publication.request_message) if publication else (None, None)
-        )
+        self._read_only_request = is_read_request(publication.request_message) if publication else None
 
         self._cached_catalog: list[CatalogRowV1] | None = (
             list(trusted.catalog) if trusted.catalog_ready else None
@@ -312,7 +307,11 @@ class FlexibleRuntime:
             self._read_only_request if self._read_only_request is not None
             else is_read_request(state.get("message", ""))
         )
-        value.build_mutation_allowed = self.build_mutation_allowed(state, value)
+        # A confirmation admits the immutable patch and its follow-up task,
+        # never a second proposal from the model in the same turn.
+        value.build_mutation_allowed = self.build_mutation_allowed(state, value) and not (
+            self.publication and self.publication.confirmation is not None
+        )
         value.pending_build_continuation_available = (
             self.pending_build_continuation_task_id(state, value) is not None
         )
@@ -407,34 +406,15 @@ class FlexibleRuntime:
         )
 
     def has_build_request(self, state: FlexibleState, context: ToolContext) -> bool:
-        if context.read_only_turn:
+        if context.read_only_turn or state.get("side_read"):
             return False
-        # Fixed tasks come from the application or an accepted continuation.
-        # registered_tasks() may derive BUILD from a tool result or a model action.
-        fixed_build = any(task.kind == "BUILD" for task in self.tasks)
         if self.publication is None:
-            return fixed_build or requests_build(state["message"])
-        if self._requested_build:
-            return True
-        if self.publication.discard_pending:
-            return False
-        genuine_task_build = requests_build(self.publication.task_message)
-        typed_continued = any(
-            (
-                self.publication.confirmation,
-                self.publication.reference_reply,
-                self.publication.unit_reply,
-                self.publication.task_reply,
-            )
-        ) or bool(state.get("free_resolution_reply"))
-        admitted_continuation = self.has_admitted_build_continuation(state, context)
-        if self.publication.confirmation is not None:
-            return True
-        if self.publication.dialogue_continuation or typed_continued:
-            return (typed_continued or admitted_continuation) and (
-                fixed_build and genuine_task_build
-            )
-        return False
+            return self.build_mutation_allowed(state, context)
+        return self.publication.authorizes_build(
+            admitted_continuation=self.has_admitted_build_continuation(state, context),
+            resolution_reply=bool(state.get("free_resolution_reply")),
+            side_read=bool(state.get("side_read")),
+        )
 
     def may_start_build(self, state: FlexibleState, context: ToolContext) -> bool:
         if not self.has_build_request(state, context):
