@@ -18,7 +18,9 @@ from .actions import FinalAnswerAction, FinalOutcome
 from .contracts import (
     BuildResult,
     CatalogResult,
+    ComparisonResult,
     CompletionRequirement,
+    DetailsResult,
     ReadWebPageResult,
     ResearchResult,
     SearchWebResult,
@@ -30,7 +32,77 @@ from .contracts import (
     result_web_pages,
 )
 from .search_evidence import BuildSearchEvidence
-from .submissions import is_missing_comparison_result, only_other_models
+from .submissions import (
+    is_missing_comparison_result,
+    is_negative_lookup_result,
+    is_unavailable_tool_result,
+    only_other_models,
+)
+
+_WEB_RESEARCH_TOOLS = frozenset(
+    {
+        ToolName.RESEARCH_HARDWARE,
+        ToolName.RESEARCH_COMPATIBILITY,
+        ToolName.RESEARCH_WORKLOAD,
+        ToolName.RESEARCH_DRIVER,
+        ToolName.RESEARCH_PC_BUILD,
+        ToolName.SEARCH_WEB,
+        ToolName.READ_WEB_PAGE,
+    }
+)
+
+
+def _is_failed_web_result(item: ToolResult) -> bool:
+    if item.tool not in _WEB_RESEARCH_TOOLS:
+        return False
+    if item.status == "FAILED":
+        return True
+    return is_negative_lookup_result(item) or is_unavailable_tool_result(item)
+
+
+def _is_partial_evidence_negative(
+    action: FinalAnswerAction,
+    ledger: Sequence[ToolResult],
+    context: ToolContext,
+) -> bool:
+    if (
+        action.outcome != "INSUFFICIENT_EVIDENCE"
+        or not action.answer.evidence_refs
+        or not action.supporting_tool_call_ids
+    ):
+        return False
+    by_id = {item.tool_call_id: item for item in ledger}
+    if not set(action.supporting_tool_call_ids) <= by_id.keys():
+        return False
+    return all(
+        by_id[call_id].constraints_revision == context.requirements.revision
+        and _is_failed_web_result(by_id[call_id])
+        for call_id in action.supporting_tool_call_ids
+    )
+
+
+def _failed_research_limitation_note(items: Sequence[ToolResult]) -> str:
+    subjects: list[str] = []
+    for item in items:
+        if isinstance(item.result, ResearchResult):
+            for section in item.result.sections:
+                for subj in (
+                    section.missing_subjects
+                    if section.missing_subjects is not None
+                    else section.subjects
+                ):
+                    if subj not in subjects:
+                        subjects.append(subj)
+    if subjects:
+        return (
+            "Lưu ý: Hiện chưa truy xuất được nguồn web hoặc bài đánh giá độc lập cho: "
+            + ", ".join(subjects)
+            + ". Nội dung phía trên dựa trên dữ liệu đã xác minh tại shop."
+        )
+    return (
+        "Lưu ý: Hiện chưa truy xuất được nguồn web hoặc bài đánh giá độc lập. "
+        "Nội dung phía trên dựa trên dữ liệu đã xác minh tại shop."
+    )
 
 type AnswerReason = Literal[
     "NO_RESULTS",
@@ -251,6 +323,35 @@ def validate_negative_answer(
             repair_code="TASK_INCOMPLETE",
             missing_fields=["submit_result.build_ref"],
         )
+    if not action.answer.evidence_refs and all(_is_failed_web_result(item) for item in selected):
+        from .action_policy import requires_catalog
+
+        if any(
+            item.status == "COMPLETED"
+            and item.constraints_revision == context.requirements.revision
+            and item.evidence_refs
+            and (
+                (
+                    isinstance(item.result, ComparisonResult)
+                    and bool(item.result.products)
+                )
+                or (
+                    isinstance(item.result, (CatalogResult, DetailsResult))
+                    and (
+                        any(task.kind == "COMPARE" for task in tasks)
+                        or requires_catalog(context.task_message or "")
+                    )
+                )
+            )
+            for item in ledger
+        ):
+            raise AnswerValidationError(
+                "Verified catalog evidence cannot be discarded when web research is unavailable; submit the verified catalog refs alongside the failed research call and explain the missing web review.",
+                repair_code="TASK_INCOMPLETE",
+                missing_fields=[
+                    "submit_result.refs: cite verified catalog product refs alongside the failed research call instead of discarding catalog data"
+                ],
+            )
     if action.answer.evidence_refs:
         from .tools import validate_answer
 
@@ -514,16 +615,36 @@ def validate_final_answer(
     candidates = [part.answer for part in action.task_answers
                   if part.outcome in {"ANSWERED", "BUILT"}] if action.task_answers else [action.answer]
     unresolved_tools: set[ToolName] = set()
+    by_id = {item.tool_call_id: item for item in ledger}
+    partial_negative = _is_partial_evidence_negative(action, ledger, context)
     if action.task_answers:
-        by_id = {item.tool_call_id: item for item in ledger}
         for part in action.task_answers:
             if part.outcome in {"INSUFFICIENT_EVIDENCE", "DEPENDENCY_UNAVAILABLE"}:
                 for call_id in part.supporting_tool_call_ids:
                     item = by_id.get(call_id)
                     if item is not None:
                         unresolved_tools.add(ToolName(item.tool))
-    if candidates and (result.status == "COMPLETED" or action.task_answers
-                       or result.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING"):
+            elif part.outcome in {"ANSWERED", "BUILT"}:
+                for call_id in part.supporting_tool_call_ids:
+                    item = by_id.get(call_id)
+                    if item is not None and _is_failed_web_result(item):
+                        unresolved_tools.add(ToolName(item.tool))
+    elif (
+        action.outcome in {"ANSWERED", "BUILT"} or partial_negative
+    ) and action.supporting_tool_call_ids:
+        for call_id in action.supporting_tool_call_ids:
+            item = by_id.get(call_id)
+            if item is not None and _is_failed_web_result(item):
+                unresolved_tools.add(ToolName(item.tool))
+    if candidates and (
+        result.status == "COMPLETED"
+        or action.task_answers
+        or result.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING"
+        or (
+            result.reason == "SOURCE_UNAVAILABLE"
+            and (action.outcome in {"ANSWERED", "BUILT"} or partial_negative)
+        )
+    ):
         require_evidence(
             context.task_message or "", context, ledger, candidates,
             allow_missing_specs=result.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING",
@@ -548,7 +669,9 @@ def _validate_outcome(
         return validate_task_answers(action, ledger, context, required, service)
     if action.outcome in {"INFEASIBLE", "SEARCH_INCOMPLETE"}:
         return validate_search_answer(action, ledger, context, required, service)
-    if action.outcome in {"INSUFFICIENT_EVIDENCE", "DEPENDENCY_UNAVAILABLE"}:
+    if action.outcome in {"INSUFFICIENT_EVIDENCE", "DEPENDENCY_UNAVAILABLE"} and not _is_partial_evidence_negative(
+        action, ledger, context
+    ):
         return validate_negative_answer(action, ledger, context, required)
     selected = set(action.answer.evidence_refs)
     if any(
@@ -581,6 +704,14 @@ def _validate_outcome(
             missing_fields=["submit_result.build_ref"],
         )
     validated = validate_answer(action.answer, ledger, context, required)
+    by_id = {item.tool_call_id: item for item in ledger}
+    failed_web_calls = [
+        by_id[call_id]
+        for call_id in action.supporting_tool_call_ids
+        if call_id in by_id
+        and by_id[call_id].constraints_revision == context.requirements.revision
+        and _is_failed_web_result(by_id[call_id])
+    ]
     if validated.missing_specs:
         return FlexibleAnswer(
             text=validated.text,
@@ -588,8 +719,23 @@ def _validate_outcome(
             outcome="INSUFFICIENT_EVIDENCE",
             reason="PRODUCT_FOUND_BUT_SPEC_MISSING",
             evidence_refs=validated.evidence_refs,
+            supporting_tool_call_ids=action.supporting_tool_call_ids,
             task_outcomes=[TaskOutcome(task=task, status="UNRESOLVED") for task in required],
         )
+    if failed_web_calls:
+        note = _failed_research_limitation_note(failed_web_calls)
+        text = validated.text if note in validated.text else f"{validated.text}\n\n{note}"
+        if validated.build_ref is None:
+            return FlexibleAnswer(
+                text=text,
+                status="UNRESOLVED",
+                outcome="INSUFFICIENT_EVIDENCE",
+                reason="SOURCE_UNAVAILABLE",
+                evidence_refs=validated.evidence_refs,
+                supporting_tool_call_ids=action.supporting_tool_call_ids,
+                task_outcomes=[TaskOutcome(task=task, status="UNRESOLVED") for task in required],
+            )
+        validated = validated.model_copy(update={"text": text})
     if validated.partial_research:
         return FlexibleAnswer(
             text=validated.text,
@@ -597,6 +743,7 @@ def _validate_outcome(
             outcome="INSUFFICIENT_EVIDENCE",
             reason="SOURCE_UNAVAILABLE",
             evidence_refs=validated.evidence_refs,
+            supporting_tool_call_ids=action.supporting_tool_call_ids,
             task_outcomes=[TaskOutcome(task=task, status="UNRESOLVED") for task in required],
         )
     return completed_answer(validated, required)
