@@ -70,6 +70,7 @@ from ai_service.capabilities.assistant.react.submission_normalization import (
     grounded_submission_candidate,
 )
 from ai_service.capabilities.assistant.react.submissions import (
+    MAX_TASK_RESULTS,
     CatalogChoice,
     ResultSelection,
     catalog_choices,
@@ -443,9 +444,9 @@ def _build_turn_progress(
 def _compact_submission(
     schema: dict[str, Any], records: list[ToolRecord], context: ToolContext
 ) -> None:
-    """Expose only identifiers available for a single current task."""
+    """Limit fields to available evidence. An empty task list is not a single task."""
     results = schema["properties"]["results"]
-    results.update(minItems=1, maxItems=1)
+    results.update(minItems=1, maxItems=1 if context.completion_requirements else MAX_TASK_RESULTS)
     item = results["items"]
     fields = item["properties"]
     fields["explanation"]["description"] = "Answer in the user's language. No URLs."
@@ -460,7 +461,9 @@ def _compact_submission(
     if any(row.result and (not row.result.evidence_refs or is_negative_lookup_result(row.result)) for row in records) or any(
         choice.ref is None for choice in catalog_choices(records, context, context.task_message or "")
     ):
-        fields["calls"]["description"] = "Select supporting tool call IDs, especially for empty results."
+        fields["calls"]["description"] = (
+            "Cite empty or unavailable lookups by call ID. Keep verified product refs when research fails."
+        )
     else:
         fields.pop("calls")
     for node in (schema, item):
@@ -630,6 +633,7 @@ def _build_react_request_internal(
         schemas = [tool for tool in schemas if tool["name"] == ControlName.SUBMIT_RESULT]
         instruction += " For this submission only, return submit_result arguments as JSON with a results array. Do not emit tool calls."
         if choices:
+            schemas[0]["parameters"]["properties"]["results"]["maxItems"] = 1
             item = schemas[0]["parameters"]["properties"]["results"]["items"]
             has_products = any(c.ref is not None for c in choices)
             all_products = all(c.ref is not None for c in choices)
@@ -1000,6 +1004,24 @@ def _requires_single_tool_call(
     return repair.code == "MIXED_CONTROL_TOOL_BATCH"
 
 
+def _submission_error_hint(error: ValueError) -> str:
+    """Only expose contract field names and static guidance to the next call."""
+    if isinstance(error, ValidationError):
+        for issue in error.errors(include_input=False, include_context=False):
+            location = issue["loc"]
+            if len(location) >= 3 and location[0] == "results" and location[2] in ResultInput.model_fields:
+                field = location[2]
+                if issue["type"] == "extra_forbidden":
+                    return f"submit_result.{field}: omit this field. It is unavailable in the offered schema."
+                return f"submit_result.{field}: check the required type and limits in the offered schema."
+    if str(error).startswith("Select at least one field handle in specs"):
+        return (
+            "submit_result.specs: Select at least one field handle in specs "
+            "from the menu (N:key, e.g. 1:key) or report missing_specs_for."
+        )
+    return "submit_result.results: use the offered schema and only current evidence references."
+
+
 def parse_flexible_response(
     response: AIMessage,
     allowed: tuple[ToolName, ...],
@@ -1015,7 +1037,7 @@ def parse_flexible_response(
     """Reject malformed native protocol; plain text never asserts task completion."""
     if response.invalid_tool_calls:
         bad = [
-            str(item.get("name") or "tool")
+            str(item["name"]) if item.get("name") in (*CONTROL_SCHEMAS, *allowed) else "tool"
             for item in response.invalid_tool_calls
             if isinstance(item, dict)
         ]
@@ -1057,7 +1079,8 @@ def parse_flexible_response(
                 )
                 business_names = list(
                     dict.fromkeys(
-                        call.name for call in calls if call.name not in CONTROL_SCHEMAS
+                        call.name if call.name in TOOL_SCHEMAS else "unknown tool"
+                        for call in calls if call.name not in CONTROL_SCHEMAS
                     )
                 )
                 if len(calls) > 1 and business_names:
@@ -1162,14 +1185,22 @@ def parse_flexible_response(
             else []
         )
         call_names = [call.name for call in calls] if "calls" in locals() else []
-        reason = str(error)[:160]
+        if call_names == [ControlName.SUBMIT_RESULT] and isinstance(error, ValueError):
+            reason = _submission_error_hint(error)
+        elif str(error) == "Source quote not found":
+            reason = "Source quote not found"
+        elif isinstance(error, ValidationError):
+            reason = "Invalid arguments. Check the required fields and types in the offered schema."
+        else:
+            reason = "Invalid action. Use the offered schema and references from the current evidence."
         if rejection_out is not None:
             hint = (
                 " (copy exact words from the latest user message, never from saved_build)"
                 if "Source quote not found" in reason
                 else ""
             )
-            prefix = f"{','.join(call_names)}: " if call_names else ""
+            known_calls = [name for name in call_names if name in CONTROL_SCHEMAS or name in allowed]
+            prefix = f"{','.join(known_calls)}: " if known_calls and not reason.startswith("submit_result.") else ""
             rejection_out.append(f"{prefix}{reason}{hint}"[:240])
         logger.warning(
             "model.response_rejected calls=%s error_type=%s fields=%s reason=%s",
@@ -1328,7 +1359,8 @@ class NativeFlexibleModel:
                 if not isinstance(raw, dict) or set(raw) != {"results"}:
                     raise ValueError("Expected one submission")
                 results = raw["results"]
-                fields = schemas[0]["parameters"]["properties"]["results"]["items"]["properties"]
+                result_schema = schemas[0]["parameters"]["properties"]["results"]
+                fields = result_schema["items"]["properties"]
                 allowed_fields = set(fields.keys()) | (
                     {
                         key
@@ -1340,11 +1372,14 @@ class NativeFlexibleModel:
                     }
                 )
                 if (
-                    not isinstance(results, list) or len(results) != 1
-                    or not isinstance(results[0], dict) or not set(results[0]) <= allowed_fields
-                    or not isinstance(results[0].get("explanation"), str)
-                    or not results[0]["explanation"].strip()
-                    or not any(results[0].get(key) for key in ("refs", "calls", "build_ref", "quotes", "evidence"))
+                    not isinstance(results, list) or not 1 <= len(results) <= result_schema["maxItems"]
+                    or any(
+                        not isinstance(row, dict) or not set(row) <= allowed_fields
+                        or not isinstance(row.get("explanation"), str)
+                        or not row["explanation"].strip()
+                        or not any(row.get(key) for key in ("refs", "calls", "build_ref", "quotes", "evidence"))
+                        for row in results
+                    )
                 ):
                     raise ValueError("Invalid submission fields")
                 bindings: list[CatalogBinding] = []
@@ -1377,12 +1412,7 @@ class NativeFlexibleModel:
                         raise ValueError("Catalog fields require a final answer or response")
                 return submission.model_copy(update={"structured_submission": True})
             except ValueError as error:
-                detail = str(error).strip()
-                self.last_rejection_reason = (
-                    detail[:240]
-                    if detail
-                    else "Expected one valid submit_result with selected evidence."
-                )
+                self.last_rejection_reason = _submission_error_hint(error)
                 logger.warning(
                     "model.constrained_submission_rejected reason=%s",
                     self.last_rejection_reason,

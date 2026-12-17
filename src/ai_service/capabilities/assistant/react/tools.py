@@ -51,6 +51,7 @@ from ai_service.capabilities.web_search.source_policy import (
     SourceTier,
 )
 
+from .actions import SubmissionReason
 from .contracts import (
     MAX_SELECTED_PRODUCTS,
     TOOL_SCHEMAS,
@@ -801,9 +802,8 @@ def _verify_catalog_explanation_grounding(
                     raise AnswerValidationError(
                         "Catalog explanation states a price that does not match the cited product",
                         repair_code="MISSING_EVIDENCE",
-                        missing_fields=[
-                            "submit_result.explanation: stated price does not match the cited product's exact catalog price (quote each product's exact catalog price directly)"
-                        ],
+                        missing_fields=["submit_result.explanation"],
+                        reason=SubmissionReason.PRICE,
                     )
         # 2. Labeled attribute checks (cores, threads, tdp, vram, refresh_hz)
         for attr, patterns in _CATALOG_ATTR_PATTERNS.items():
@@ -817,9 +817,8 @@ def _verify_catalog_explanation_grounding(
                             raise AnswerValidationError(
                                 f"Catalog explanation states {attr}={stated} contradicting verified product specifications",
                                 repair_code="MISSING_EVIDENCE",
-                                missing_fields=[
-                                    f"submit_result.explanation: stated {attr}={stated} contradicts verified product specifications"
-                                ],
+                                missing_fields=["submit_result.explanation"],
+                                reason=SubmissionReason.SPEC,
                             )
             elif catalog_only and not any(per_target):
                 for pattern in patterns:
@@ -827,9 +826,8 @@ def _verify_catalog_explanation_grounding(
                         raise AnswerValidationError(
                             f"Catalog explanation states unsupported {attr} not present in product specifications",
                             repair_code="MISSING_EVIDENCE",
-                            missing_fields=[
-                                f"submit_result.explanation: stated {attr} is not present in product specifications"
-                            ],
+                            missing_fields=["submit_result.explanation"],
+                            reason=SubmissionReason.SPEC,
                         )
 
 
@@ -947,6 +945,7 @@ def validate_answer(
                     "Comparison completion requires all requested canonical products",
                     repair_code="TASK_INCOMPLETE",
                     missing_fields=["submit_result.refs"],
+                    reason=SubmissionReason.COMPARISON,
                 )
         elif task.kind == "EXPLAIN_SAVED_BUILD":
             if saved is None or task.saved_build_ref != saved.evidence_ref:
@@ -1112,12 +1111,14 @@ def validate_answer(
             raise AnswerValidationError(
                 "Product review requires read web page evidence",
                 repair_code="MISSING_EVIDENCE",
+                reason=SubmissionReason.REVIEW,
                 missing_fields=["submit_result.refs", "submit_result.quotes"],
             )
         if not candidate.web_excerpts:
             raise AnswerValidationError(
                 "Product review requires source excerpts",
                 repair_code="MISSING_EVIDENCE",
+                reason=SubmissionReason.REVIEW,
                 missing_fields=["submit_result.quotes"],
             )
         review_fields = [
@@ -1560,6 +1561,7 @@ def validate_answer(
                 "Comparison completion requires a grounded consultation comparing the selected products, not only a bare product listing",
                 repair_code="TASK_INCOMPLETE",
                 missing_fields=["submit_result.explanation"],
+                reason=SubmissionReason.COMPARISON,
             )
     if (
         explanation_text

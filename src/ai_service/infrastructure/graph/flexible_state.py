@@ -26,6 +26,7 @@ from ai_service.capabilities.assistant.react.actions import (
     ActionKind,
     FlexibleDecision,
     RepairFeedback,
+    SubmissionReason,
     decode_flexible_decision,
 )
 from ai_service.capabilities.assistant.react.contracts import (
@@ -503,6 +504,7 @@ class FlexibleRuntime:
         missing: list[str] | None = None,
         *,
         task_indices: list[int] | None = None,
+        reason: SubmissionReason | None = None,
         next_actions: list[ActionKind] | None = None,
     ) -> FlexibleState:
         count = state.get("repairs", 0) + 1
@@ -528,6 +530,7 @@ class FlexibleRuntime:
             raise ValueError("REACT_VALIDATION_EXHAUSTED")
         feedback = RepairFeedback(
             code=code,
+            reason=reason,
             missing_fields=missing or [],
             task_indices=task_indices or [],
             allowed_next_actions=next_actions

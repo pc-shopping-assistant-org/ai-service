@@ -1512,10 +1512,8 @@ def test_catalog_explanation_grounding_errors_report_actionable_explanation_feed
             specs=[],
         )
     assert price_exc.value.repair_code == "MISSING_EVIDENCE"
-    assert any(
-        "submit_result.explanation" in field and "exact catalog price" in field
-        for field in price_exc.value.missing_fields
-    )
+    assert price_exc.value.missing_fields == ["submit_result.explanation"]
+    assert "exact catalog price" in price_exc.value.reason
     assert "submit_result.specs" not in price_exc.value.missing_fields
 
     # Quoting each product's exact catalog price directly passes cleanly.

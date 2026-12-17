@@ -164,6 +164,11 @@ def catalog_choices(
     empty: list[CatalogChoice] = []
     for row in project_current_tools(records, context):
         result = row.result
+        # A catalog-only menu cannot express a failed web call alongside
+        # product refs. Keep the standard refs/calls submission in that case.
+        if (result and result.constraints_revision == context.requirements.revision
+                and result.status == "FAILED" and result.error == ToolError.WEB_SEARCH_UNAVAILABLE):
+            return ()
         if (
             not result
             or result.status != "COMPLETED"
@@ -172,8 +177,6 @@ def catalog_choices(
             continue
         payload = result.result
         if not isinstance(payload, (CatalogResult, DetailsResult, ComparisonResult)):
-            if isinstance(payload, ResearchResult) and is_negative_lookup_result(result):
-                continue
             return ()
         products = (
             [payload.product]

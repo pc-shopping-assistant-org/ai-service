@@ -14,7 +14,7 @@ from ai_service.capabilities.pc_builder.application.service import (
 )
 from ai_service.capabilities.web_search.research_contracts import ResearchSourceStatus
 
-from .actions import FinalAnswerAction, FinalOutcome
+from .actions import FinalAnswerAction, FinalOutcome, SubmissionReason
 from .contracts import (
     BuildResult,
     CatalogResult,
@@ -55,8 +55,6 @@ _WEB_RESEARCH_TOOLS = frozenset(
 def _is_failed_web_result(item: ToolResult) -> bool:
     if item.tool not in _WEB_RESEARCH_TOOLS:
         return False
-    if item.status == "FAILED":
-        return True
     return is_negative_lookup_result(item) or is_unavailable_tool_result(item)
 
 
@@ -119,9 +117,10 @@ type AnswerReason = Literal[
 class InvalidTaskAnswer(ValueError):
     """Static failure plus trusted task indices; no model/adapter exception prose."""
 
-    def __init__(self, task_indices: list[int]):
+    def __init__(self, task_indices: list[int], *, detail: "AnswerValidationError | None" = None):
         super().__init__("Invalid registered task answer")
         self.task_indices = task_indices
+        self.detail = detail
 
 
 type ValidationRepairCode = Literal[
@@ -141,10 +140,12 @@ class AnswerValidationError(ValueError):
         *,
         repair_code: ValidationRepairCode = "TASK_INCOMPLETE",
         missing_fields: Sequence[str] = (),
+        reason: SubmissionReason | None = None,
     ) -> None:
         super().__init__(message)
         self.repair_code = repair_code
         self.missing_fields = list(missing_fields)
+        self.reason = reason
 
 
 class TaskOutcome(Contract):
@@ -323,34 +324,19 @@ def validate_negative_answer(
             repair_code="TASK_INCOMPLETE",
             missing_fields=["submit_result.build_ref"],
         )
-    if not action.answer.evidence_refs and all(_is_failed_web_result(item) for item in selected):
-        from .action_policy import requires_catalog
-
-        if any(
+    for task in tasks:
+        if task.kind == "COMPARE" and any(
             item.status == "COMPLETED"
             and item.constraints_revision == context.requirements.revision
-            and item.evidence_refs
-            and (
-                (
-                    isinstance(item.result, ComparisonResult)
-                    and bool(item.result.products)
-                )
-                or (
-                    isinstance(item.result, (CatalogResult, DetailsResult))
-                    and (
-                        any(task.kind == "COMPARE" for task in tasks)
-                        or requires_catalog(context.task_message or "")
-                    )
-                )
-            )
+            and isinstance(item.result, ComparisonResult)
+            and {p.product_id for p in item.result.products} == set(task.product_ids)
+            and all(p.evidence_ref in item.evidence_refs for p in item.result.products)
             for item in ledger
         ):
             raise AnswerValidationError(
-                "Verified catalog evidence cannot be discarded when web research is unavailable; submit the verified catalog refs alongside the failed research call and explain the missing web review.",
-                repair_code="TASK_INCOMPLETE",
-                missing_fields=[
-                    "submit_result.refs: cite verified catalog product refs alongside the failed research call instead of discarding catalog data"
-                ],
+                "A verified comparison cannot be discarded by a negative lookup",
+                missing_fields=["submit_result.refs"],
+                reason=SubmissionReason.COMPARISON,
             )
     if action.answer.evidence_refs:
         from .tools import validate_answer
@@ -607,6 +593,7 @@ def validate_final_answer(
     user_message: str | None = None,
 ) -> FlexibleAnswer:
     """Canonical final-action policy shared by graph and publication preparation."""
+    from .action_policy import requires_catalog
     from .evidence_requirements import require_evidence
 
     if user_message:
@@ -616,6 +603,30 @@ def validate_final_answer(
                   if part.outcome in {"ANSWERED", "BUILT"}] if action.task_answers else [action.answer]
     unresolved_tools: set[ToolName] = set()
     by_id = {item.tool_call_id: item for item in ledger}
+    # Evaluate catalog coverage across the whole answer. A separate unresolved
+    # research part need not repeat the successful comparison's references.
+    if result.status == "UNRESOLVED" and any(
+        call_id in by_id and _is_failed_web_result(by_id[call_id])
+        for call_id in result.supporting_tool_call_ids
+    ):
+        catalog_required = requires_catalog(context.task_message or "") or any(
+            task.kind == "COMPARE" for task in required
+        )
+        catalog_refs = {
+            ref for item in ledger
+            if item.status == "COMPLETED"
+            and item.constraints_revision == context.requirements.revision
+            and (isinstance(item.result, ComparisonResult) or (
+                catalog_required and isinstance(item.result, (CatalogResult, DetailsResult))
+            ))
+            for ref in item.evidence_refs
+        }
+        if catalog_refs and catalog_refs.isdisjoint(result.evidence_refs):
+            raise AnswerValidationError(
+                "Verified catalog evidence omitted from partial answer",
+                missing_fields=["submit_result.refs"],
+                reason=SubmissionReason.CATALOG,
+            )
     partial_negative = _is_partial_evidence_negative(action, ledger, context)
     if action.task_answers:
         for part in action.task_answers:
@@ -712,36 +723,18 @@ def _validate_outcome(
         and by_id[call_id].constraints_revision == context.requirements.revision
         and _is_failed_web_result(by_id[call_id])
     ]
-    if validated.missing_specs:
-        return FlexibleAnswer(
-            text=validated.text,
-            status="UNRESOLVED",
-            outcome="INSUFFICIENT_EVIDENCE",
-            reason="PRODUCT_FOUND_BUT_SPEC_MISSING",
-            evidence_refs=validated.evidence_refs,
-            supporting_tool_call_ids=action.supporting_tool_call_ids,
-            task_outcomes=[TaskOutcome(task=task, status="UNRESOLVED") for task in required],
-        )
     if failed_web_calls:
         note = _failed_research_limitation_note(failed_web_calls)
         text = validated.text if note in validated.text else f"{validated.text}\n\n{note}"
-        if validated.build_ref is None:
-            return FlexibleAnswer(
-                text=text,
-                status="UNRESOLVED",
-                outcome="INSUFFICIENT_EVIDENCE",
-                reason="SOURCE_UNAVAILABLE",
-                evidence_refs=validated.evidence_refs,
-                supporting_tool_call_ids=action.supporting_tool_call_ids,
-                task_outcomes=[TaskOutcome(task=task, status="UNRESOLVED") for task in required],
-            )
         validated = validated.model_copy(update={"text": text})
-    if validated.partial_research:
+    if validated.missing_specs or validated.partial_research or (
+        failed_web_calls and validated.build_ref is None
+    ):
         return FlexibleAnswer(
             text=validated.text,
             status="UNRESOLVED",
             outcome="INSUFFICIENT_EVIDENCE",
-            reason="SOURCE_UNAVAILABLE",
+            reason="PRODUCT_FOUND_BUT_SPEC_MISSING" if validated.missing_specs else "SOURCE_UNAVAILABLE",
             evidence_refs=validated.evidence_refs,
             supporting_tool_call_ids=action.supporting_tool_call_ids,
             task_outcomes=[TaskOutcome(task=task, status="UNRESOLVED") for task in required],
@@ -800,6 +793,8 @@ def validate_task_answers(
                 "SOURCE_UNAVAILABLE",
             }:
                 raise ValueError("Task outcome differs from the proven result")
+        except AnswerValidationError as exc:
+            raise InvalidTaskAnswer([index], detail=exc if exc.reason else None) from exc
         except ValueError as exc:
             raise InvalidTaskAnswer([index]) from exc
         answers.append(result)

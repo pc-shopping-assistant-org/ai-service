@@ -34,6 +34,7 @@ from ai_service.capabilities.assistant.react.actions import (
     ProposeRequirementsAction,
     RepairFeedback,
     RespondAction,
+    SubmissionReason,
     action_calls,
     decode_flexible_decision,
 )
@@ -275,6 +276,7 @@ def build_loop_nodes(
         missing: list[str] | None = None,
         *,
         task_indices: list[int] | None = None,
+        reason: SubmissionReason | None = None,
         next_actions: list[ActionKind] | None = None,
     ) -> FlexibleState:
         if state.get("repairs", 0) >= runtime.limits.max_repairs:
@@ -286,6 +288,7 @@ def build_loop_nodes(
             code,
             missing,
             task_indices=task_indices,
+            reason=reason,
             next_actions=next_actions,
         )
 
@@ -1367,10 +1370,12 @@ def build_loop_nodes(
                 user_message=validation_message,
             )
         except InvalidTaskAnswer as exc:
+            detail = exc.detail
             return repair_or_fallback(
                 state,
-                "TASK_INCOMPLETE",
-                ["task_answers"],
+                detail.repair_code if detail else "TASK_INCOMPLETE",
+                detail.missing_fields if detail else ["task_answers"],
+                reason=detail.reason if detail else None,
                 task_indices=exc.task_indices,
                 next_actions=[a for a in ActionKind if a != ActionKind.RESPOND],
             )
@@ -1391,6 +1396,7 @@ def build_loop_nodes(
                 state,
                 exc.repair_code,
                 exc.missing_fields or None,
+                reason=exc.reason,
                 next_actions=non_respond,
             )
         except ValueError as exc:
@@ -1733,7 +1739,9 @@ def build_loop_nodes(
             )
             return runtime.bounded(
                 state,
-                loaded | repair_or_fallback(state, "INVALID_ACTION", [str(exc)[:160]]),
+                loaded | repair_or_fallback(
+                    state, "INVALID_ACTION", ["propose_requirements.items: check the proposal against the current request."]
+                ),
             )
         return runtime.bounded(
             state, loaded | runtime.acknowledge_control(state, update)

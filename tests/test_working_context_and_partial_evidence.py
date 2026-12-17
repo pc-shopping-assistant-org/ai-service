@@ -8,8 +8,14 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
+from langchain_core.messages import AIMessage
+from test_native_react_model import Provider
 
-from ai_service.capabilities.assistant.react.actions import FinalAnswerAction
+from ai_service.capabilities.assistant.react.actions import (
+    ActionKind,
+    FinalAnswerAction,
+    RepairFeedback,
+)
 from ai_service.capabilities.assistant.react.contracts import (
     CatalogResult,
     ComparisonResult,
@@ -17,11 +23,13 @@ from ai_service.capabilities.assistant.react.contracts import (
     DialogueProductRef,
     DialogueTurn,
     ProductEvidence,
+    ProductReview,
     ResearchResult,
     ResearchSearchStep,
     ResearchSection,
     ToolCall,
     ToolContext,
+    ToolError,
     ToolName,
     ToolRecord,
     ToolResult,
@@ -30,9 +38,11 @@ from ai_service.capabilities.assistant.react.contracts import (
 from ai_service.capabilities.assistant.react.control_actions import submission_decision
 from ai_service.capabilities.assistant.react.outcomes import (
     AnswerValidationError,
+    InvalidTaskAnswer,
     validate_final_answer,
 )
 from ai_service.capabilities.assistant.react.public_views import public_tool_products
+from ai_service.capabilities.assistant.react.submissions import catalog_choices
 from ai_service.capabilities.assistant.react.tools import call_hash
 from ai_service.capabilities.assistant.requirements.contracts import (
     CanonicalRequirementState,
@@ -45,7 +55,13 @@ from ai_service.capabilities.web_search.source_policy import (
     OfficialSourceStatus,
     SourceTier,
 )
-from ai_service.infrastructure.providers.react_model import build_react_request
+from ai_service.config.qwen import SubmissionMode
+from ai_service.infrastructure.providers.react_model import (
+    NativeFlexibleModel,
+    _build_react_request_internal,
+    build_react_request,
+    parse_flexible_response,
+)
 from ai_service.infrastructure.providers.tool_projection import observation_json
 
 
@@ -236,14 +252,9 @@ def test_observation_quality_filters_top_level_spec_keys_and_guides_failed_resea
     assert "verified catalog/build evidence is available" in progress["note"].casefold()
 
 
-def test_partial_evidence_g102_preserves_catalog_comparison_and_blocks_catalog_wipeout() -> None:
-    """Commit 5 (Logitech G102 regression): when Catalog comparison succeeds and Web
-    Research fails (UNAVAILABLE / 0 readable pages):
-    1. Submitting verified catalog refs + failed web call preserves comparison prose,
-       canonical product data, AND both product cards while honestly disclosing missing web review.
-    2. Submitting only the failed web call (trying to wipe out catalog data) is rejected.
-    3. Grounding still rejects hallucinated FPS/prices when web research failed.
-    4. Pure web-only official lookup with incidental catalog search still allows negative answer."""
+@pytest.fixture
+def comparison_with_failed_web():
+    """Verified comparison and a failed review lookup in the same revision."""
     run_id = uuid4()
     g102 = ProductEvidence(
         product_id=uuid4(),
@@ -342,6 +353,114 @@ def test_partial_evidence_g102_preserves_catalog_comparison_and_blocks_catalog_w
         ToolRecord(call=cmp_call, result=cmp_res, origin_run_id=run_id),
         ToolRecord(call=web_call, result=web_res, origin_run_id=run_id),
     ]
+    return ctx, records, g102, viper
+
+
+@pytest.mark.parametrize("mode", [SubmissionMode.COMPACT, SubmissionMode.CONSTRAINED])
+def test_mixed_submission_allows_independent_results_and_failed_call(comparison_with_failed_web, mode):
+    ctx, records, _, _ = comparison_with_failed_web
+    ctx = ctx.model_copy(update={"completion_requirements": []})
+    choices = catalog_choices(records, ctx, ctx.task_message)
+    _, schemas, _ = _build_react_request_internal(
+        ctx.task_message, records, (),
+        RepairFeedback(code="TASK_INCOMPLETE", allowed_next_actions=[ActionKind.FINAL_ANSWER]),
+        ctx, submission_mode=mode, choices=choices,
+    )
+    results = schemas[0]["parameters"]["properties"]["results"]
+    assert results["maxItems"] >= 2
+    assert {"refs", "calls"} <= results["items"]["properties"].keys()
+
+
+@pytest.mark.asyncio
+async def test_constrained_mixed_answer_keeps_successful_task_and_scoped_price_error(comparison_with_failed_web):
+    ctx, records, first, second = comparison_with_failed_web
+    tasks = [*ctx.completion_requirements, CompletionRequirement(kind="ANSWER")]
+    ctx = ctx.model_copy(update={"completion_requirements": []})
+    payload = {"results": [
+        {"explanation": f"{first.name} có giá 420.000 VND.\n{second.name} có giá 690.000 VND.",
+         "refs": [first.evidence_ref, second.evidence_ref]},
+        {"explanation": "Chưa đọc được review.", "calls": ["web_1"]},
+    ]}
+    provider = Provider(AIMessage(content=json.dumps(payload)), name="qwen")
+    provider.submission_mode = SubmissionMode.CONSTRAINED
+    model = NativeFlexibleModel(provider)
+    repair = RepairFeedback(code="TASK_INCOMPLETE", allowed_next_actions=[ActionKind.FINAL_ANSWER])
+    decision = await model.decide(ctx.task_message, records, (), repair, ctx)
+    assert decision is not None and decision.structured_submission
+    assert provider.model.options["response_format"]["type"] == "json_schema"
+    ledger = [r.result for r in records]
+    answer = validate_final_answer(decision.action, ledger, ctx, tasks, PCBuildApplicationService())
+    assert [t.status for t in answer.task_outcomes] == ["COMPLETED", "UNRESOLVED"]
+    assert [p.id for p in public_tool_products(records, answer.evidence_refs)] == [
+        first.product_id, second.product_id,
+    ]
+    bad = decision.action.model_copy(deep=True)
+    bad.task_answers[0].answer.explanation.text = "G102 giá 9.999.999 VND."
+    with pytest.raises(InvalidTaskAnswer) as error:
+        validate_final_answer(bad, ledger, ctx, tasks, PCBuildApplicationService())
+    assert error.value.task_indices == [0]
+    assert error.value.detail.missing_fields == ["submit_result.explanation"]
+    assert "exact catalog price" in error.value.detail.reason
+
+
+def test_failed_adapter_keeps_catalog_without_a_fabricated_review(comparison_with_failed_web):
+    ctx, records, first, second = comparison_with_failed_web
+    failed = ToolResult(
+        tool_call_id="web_1", tool=ToolName.RESEARCH_HARDWARE,
+        input_hash=records[1].result.input_hash, constraints_revision=0,
+        status="FAILED", error=ToolError.WEB_SEARCH_UNAVAILABLE,
+    )
+    records[1] = records[1].model_copy(update={"result": failed})
+    assert not catalog_choices(records, ctx, ctx.task_message)
+    action = submission_decision({"results": [{
+        "refs": [first.evidence_ref, second.evidence_ref],
+        "calls": ["web_1"],
+        "explanation": f"{first.name} rẻ hơn {second.name} theo giá tại shop.",
+    }]}, records, ctx).action
+    answer = validate_final_answer(
+        action, [records[0].result, failed], ctx, ctx.completion_requirements,
+        PCBuildApplicationService(),
+    )
+    assert answer.reason == "SOURCE_UNAVAILABLE"
+    assert "rẻ hơn" in answer.text
+    assert [p.id for p in public_tool_products(records, answer.evidence_refs)] == [
+        first.product_id, second.product_id,
+    ]
+
+
+def test_submission_schema_feedback_does_not_echo_invalid_input(comparison_with_failed_web):
+    ctx, records, _, _ = comparison_with_failed_web
+    reasons = []
+    response = AIMessage(content="", tool_calls=[{
+        "name": "submit_result", "id": "bad",
+        "args": {"results": [{"refs": "private-input-value"}]},
+    }])
+    assert parse_flexible_response(
+        response, (), context=ctx, transcript=records, rejection_out=reasons
+    ) is None
+    assert "submit_result.refs" in reasons[0]
+    assert "private-input-value" not in reasons[0]
+
+
+def test_empty_search_cannot_override_verified_comparison(comparison_with_failed_web):
+    ctx, records, _, _ = comparison_with_failed_web
+    empty = ToolResult(
+        tool_call_id="empty", tool=ToolName.SEARCH_CATALOG, status="COMPLETED",
+        input_hash="d" * 64, constraints_revision=0, result=CatalogResult(products=[]),
+    )
+    action = submission_decision(
+        {"results": [{"calls": ["web_1"], "explanation": "Không đủ nguồn."}]},
+        records, ctx,
+    ).action.model_copy(update={"supporting_tool_call_ids": ["empty"]})
+    with pytest.raises(AnswerValidationError, match="comparison"):
+        validate_final_answer(action, [records[0].result, empty], ctx,
+                              ctx.completion_requirements, PCBuildApplicationService())
+
+
+def test_partial_evidence_g102_preserves_catalog_comparison_and_blocks_catalog_wipeout(comparison_with_failed_web) -> None:
+    ctx, records, g102, viper = comparison_with_failed_web
+    msg, run_id = ctx.task_message, ctx.run_id
+    cmp_res, web_res = [r.result for r in records]
     service = PCBuildApplicationService()
 
     # 1. Partial evidence submission preserves verified catalog comparison + product cards + honest note
@@ -381,6 +500,14 @@ def test_partial_evidence_g102_preserves_catalog_comparison_and_blocks_catalog_w
     assert "chưa truy xuất được nguồn web" in ans.text.casefold()
     cards = public_tool_products(records, ans.evidence_refs)
     assert [c.id for c in cards] == [g102.product_id, viper.product_id]
+
+    fabricated = partial_decision.action.model_copy(deep=True)
+    fabricated.answer.review = ProductReview(
+        product_name=g102.name, summary="Bài đánh giá độc lập.", verdict="Rất tốt."
+    )
+    with pytest.raises(AnswerValidationError) as review_error:
+        validate_final_answer(fabricated, [cmp_res, web_res], ctx, ctx.completion_requirements, service)
+    assert "submit_result.quotes" in review_error.value.missing_fields
 
     # 1b. Direct INSUFFICIENT_EVIDENCE action with catalog refs + failed web call follows same path
     direct_partial = partial_decision.action.model_copy(
@@ -475,7 +602,7 @@ def test_partial_evidence_g102_preserves_catalog_comparison_and_blocks_catalog_w
     )
     web_only_records = [
         ToolRecord(call=incidental_cat_call, result=incidental_cat_res, origin_run_id=run_id),
-        ToolRecord(call=web_call, result=web_res, origin_run_id=run_id),
+        records[1],
     ]
     neg_decision = submission_decision(
         {
