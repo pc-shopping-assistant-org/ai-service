@@ -178,7 +178,7 @@ async def test_followup_preserves_verbatim_slots_in_native_provider():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("mode", ["off", "rule_based", "llm"])
+@pytest.mark.parametrize("mode", ["off", "llm"])
 async def test_wrong_general_route_cannot_publish_a_business_claim(mode):
     ctx, agent, router = context(), Agent(claim=True), Router(route("GENERAL"))
     message = "Theo Intel thì i5-12400 có bao nhiêu luồng?"

@@ -183,7 +183,7 @@ async def test_user_admission_updates_working_state_and_rederives_before_publish
         conversation_id=ctx.conversation_id,
         request_id=uuid4(),
         expected_revision=0,
-        message="RAM 32GB; build PC" if mode == "WAITING" else "RAM 32GB",
+        message="RAM 32GB; build PC",
     )
     binding = FlexiblePublicationInput.for_request(accepted, request)
 

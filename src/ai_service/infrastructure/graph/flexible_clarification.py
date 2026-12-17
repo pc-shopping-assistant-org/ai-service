@@ -5,7 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ai_service.capabilities.assistant.provenance import canonical_hash
-from ai_service.capabilities.assistant.react.actions import decode_flexible_decision
+from ai_service.capabilities.assistant.react.actions import (
+    ActionKind,
+    decode_flexible_decision,
+)
 from ai_service.capabilities.assistant.react.contracts import ControlRecord
 from ai_service.capabilities.assistant.react.phases import ReActPhase
 from ai_service.capabilities.assistant.react.public_views import (
@@ -41,7 +44,10 @@ from ai_service.capabilities.assistant.requirements.pending_resolution import (
     PendingResolution,
 )
 from ai_service.capabilities.assistant.requirements.resolver import RequirementDraft
-from ai_service.capabilities.assistant.requirements.tasks import TaskDraftBatch
+from ai_service.capabilities.assistant.requirements.tasks import (
+    TaskDraftBatch,
+    validate_multi_task_spans,
+)
 from ai_service.infrastructure.graph.flexible_state import (
     AsyncNode,
     FlexibleRuntime,
@@ -203,13 +209,40 @@ def build_clarification_nodes(
         if pending and pending.pending_task_resolution:
             draft = TaskDraftBatch(tasks=pending.pending_task_resolution.tasks)
         else:
+            ctx = runtime.current(state)
             decision = decode_flexible_decision(state.get("decision"))
-            if (
-                not runtime.current(state).task_registration_open
-                or decision.registration is None
-            ):
+            if not ctx.task_registration_open or decision.registration is None:
                 raise ValueError("Task registration is not available")
             draft = decision.registration
+            if any(task.kind == "BUILD" for task in draft.tasks) and not ctx.build_mutation_allowed:
+                return runtime.repair(
+                    state,
+                    "INVALID_ACTION",
+                    [
+                        (
+                            "BUILD task registration requires a PC build request; "
+                            "register ANSWER/COMPARE or answer directly for standalone product shopping."
+                        )
+                    ],
+                    next_actions=[
+                        a
+                        for a in ActionKind
+                        if a not in {ActionKind.PROPOSE_REQUIREMENTS, ActionKind.ASK_CLARIFICATION}
+                    ],
+                ) | {"decision": None}
+            try:
+                validate_multi_task_spans(draft)
+            except ValueError as exc:
+                return runtime.repair(
+                    state,
+                    "INVALID_ACTION",
+                    [str(exc)],
+                    next_actions=[
+                        a
+                        for a in ActionKind
+                        if a not in {ActionKind.ASK_CLARIFICATION}
+                    ],
+                ) | {"decision": None}
         draft.validate_source(runtime.publication.task_message)
         return runtime.bounded(state, {"task_draft": draft.model_dump(mode="json")})
 

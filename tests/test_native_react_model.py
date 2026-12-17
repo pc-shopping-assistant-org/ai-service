@@ -273,5 +273,6 @@ async def test_native_model_forces_required_tool_choice_when_respond_disallowed(
     assert decision is None
     assert provider.model.options["tool_choice"] == "required"
     assert adapter.last_rejection_reason is not None
-    assert "RESPOND" in adapter.last_rejection_reason
+    assert "Plain text" in adapter.last_rejection_reason
+    assert "search_catalog" in adapter.last_rejection_reason
 

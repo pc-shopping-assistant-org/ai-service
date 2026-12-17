@@ -91,6 +91,10 @@ class Compare:
                 "kind": "FINAL_ANSWER",
                 "answer": {
                     "text": "Ignored prose",
+                    "explanation": {
+                        "text": "So sánh hai GPU dựa trên dữ liệu catalog đã đối chiếu để chọn mẫu phù hợp nhu cầu.",
+                        "evidence_refs": transcript[-1].result.evidence_refs,
+                    },
                     "evidence_refs": transcript[-1].result.evidence_refs,
                 },
             }

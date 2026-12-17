@@ -32,11 +32,12 @@ async def test_terminal_checkpoint_contains_revalidated_snapshot(waiting):
         if waiting
         else [CompletionRequirement(kind="ANSWER")]
     )
+    task_text = "Build PC" if waiting else "Original task"
     binding = FlexiblePublicationInput(
         accepted=base_snapshot(ctx),
         task_message_id=task_id,
-        task_message="Original task",
-        request_message="Original task",
+        task_message=task_text,
+        request_message=task_text,
     )
     graph = build_flexible_graph(
         Proposer() if waiting else ReadModel(),
@@ -49,11 +50,11 @@ async def test_terminal_checkpoint_contains_revalidated_snapshot(waiting):
         checkpointer=saver,
     )
     config = {"configurable": {"thread_id": str(ctx.conversation_id)}}
-    result = await graph.ainvoke({"message": "Original task"}, config)
+    result = await graph.ainvoke({"message": task_text}, config)
     snapshot = AcceptedConversationSnapshot.model_validate(result["accepted_snapshot"])
     assert snapshot.flexible.status == ("WAITING_INPUT" if waiting else "COMPLETED")
     assert snapshot.flexible.task_message_id == task_id
-    assert snapshot.flexible.task_message == "Original task"
+    assert snapshot.flexible.task_message == task_text
     saved = await graph.aget_state(config)
     assert not saved.next
     assert saved.values["accepted_snapshot"] == result["accepted_snapshot"]

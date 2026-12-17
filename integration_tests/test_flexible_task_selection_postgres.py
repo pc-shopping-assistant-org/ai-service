@@ -145,6 +145,10 @@ async def test_task_selection_reopen_preserves_source_and_selected_identity(
                     "kind": "FINAL_ANSWER",
                     "answer": {
                         "text": "untrusted",
+                        "explanation": {
+                            "text": "So sánh hai GPU dựa trên dữ liệu catalog đã kiểm chứng.",
+                            "evidence_refs": transcript[-1].result.evidence_refs,
+                        },
                         "evidence_refs": transcript[-1].result.evidence_refs,
                     },
                 }

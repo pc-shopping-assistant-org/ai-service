@@ -24,6 +24,7 @@ from .contracts import (
     SearchWebResult,
     ToolContext,
     ToolError,
+    ToolName,
     ToolResult,
     ValidatedAnswer,
     result_web_pages,
@@ -191,7 +192,9 @@ def completed_answer(
     return FlexibleAnswer(
         text=answer.text,
         status="COMPLETED",
-        outcome="BUILT" if answer.build_ref else "ANSWERED",
+        outcome="BUILT"
+        if (answer.build_ref and any(task.kind == "BUILD" for task in required))
+        else "ANSWERED",
         evidence_refs=answer.evidence_refs,
         build_ref=answer.build_ref,
         task_outcomes=[TaskOutcome(task=task, status="COMPLETED") for task in required],
@@ -236,6 +239,18 @@ def validate_negative_answer(
         item.constraints_revision != context.requirements.revision for item in selected
     ):
         raise ValueError("Negative answer uses stale requirements")
+    if any(task.kind == "BUILD" for task in tasks) and any(
+        item.status == "COMPLETED"
+        and item.constraints_revision == context.requirements.revision
+        and isinstance(item.result, BuildResult)
+        and item.result.receipt.outcome == "BUILT"
+        for item in ledger
+    ):
+        raise AnswerValidationError(
+            "A completed build cannot be discarded by a negative lookup; submit the build alongside any unresolved lookup.",
+            repair_code="TASK_INCOMPLETE",
+            missing_fields=["submit_result.build_ref"],
+        )
     if action.answer.evidence_refs:
         from .tools import validate_answer
 
@@ -498,11 +513,21 @@ def validate_final_answer(
     result = _validate_outcome(action, ledger, context, required, service)
     candidates = [part.answer for part in action.task_answers
                   if part.outcome in {"ANSWERED", "BUILT"}] if action.task_answers else [action.answer]
+    unresolved_tools: set[ToolName] = set()
+    if action.task_answers:
+        by_id = {item.tool_call_id: item for item in ledger}
+        for part in action.task_answers:
+            if part.outcome in {"INSUFFICIENT_EVIDENCE", "DEPENDENCY_UNAVAILABLE"}:
+                for call_id in part.supporting_tool_call_ids:
+                    item = by_id.get(call_id)
+                    if item is not None:
+                        unresolved_tools.add(ToolName(item.tool))
     if candidates and (result.status == "COMPLETED" or action.task_answers
                        or result.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING"):
         require_evidence(
             context.task_message or "", context, ledger, candidates,
             allow_missing_specs=result.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING",
+            unresolved_tools=unresolved_tools or None,
         )
     return result
 
@@ -565,6 +590,15 @@ def _validate_outcome(
             evidence_refs=validated.evidence_refs,
             task_outcomes=[TaskOutcome(task=task, status="UNRESOLVED") for task in required],
         )
+    if validated.partial_research:
+        return FlexibleAnswer(
+            text=validated.text,
+            status="UNRESOLVED",
+            outcome="INSUFFICIENT_EVIDENCE",
+            reason="SOURCE_UNAVAILABLE",
+            evidence_refs=validated.evidence_refs,
+            task_outcomes=[TaskOutcome(task=task, status="UNRESOLVED") for task in required],
+        )
     return completed_answer(validated, required)
 
 
@@ -595,14 +629,29 @@ def validate_task_answers(
     answers = []
     for index, task in enumerate(tasks):
         part = parts[index]
+        task_context = context
+        if (
+            context.requested_tasks is not None
+            and len(context.requested_tasks.tasks) == len(tasks)
+            and context.requested_tasks.tasks[index].kind == task.kind
+            and context.requested_tasks.tasks[index].quote
+        ):
+            task_context = context.model_copy(
+                update={
+                    "task_message": context.requested_tasks.tasks[index].quote
+                }
+            )
         try:
             if part.outcome == "BUILT" and task.kind != "BUILD":
                 raise ValueError(
                     "BUILT candidate must target the registered BUILD task"
                 )
             single = FinalAnswerAction(**part.model_dump(exclude={"task_index"}))
-            result = _validate_outcome(single, ledger, context, [task], service)
-            if result.outcome != part.outcome and result.reason != "PRODUCT_FOUND_BUT_SPEC_MISSING":
+            result = _validate_outcome(single, ledger, task_context, [task], service)
+            if result.outcome != part.outcome and result.reason not in {
+                "PRODUCT_FOUND_BUT_SPEC_MISSING",
+                "SOURCE_UNAVAILABLE",
+            }:
                 raise ValueError("Task outcome differs from the proven result")
         except ValueError as exc:
             raise InvalidTaskAnswer([index]) from exc
@@ -635,7 +684,8 @@ def validate_task_answers(
                 task=tasks[index],
                 status=answer.status,
                 outcome="INSUFFICIENT_EVIDENCE"
-                if answer.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING"
+                if answer.reason
+                in {"PRODUCT_FOUND_BUT_SPEC_MISSING", "SOURCE_UNAVAILABLE"}
                 else parts[index].outcome,
                 reason=answer.reason,
             )

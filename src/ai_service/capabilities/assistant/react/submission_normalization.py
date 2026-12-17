@@ -145,15 +145,23 @@ def normalize_plain_text_submission(
         )
     ):
         return None
+    cleaned_text = text.strip()
+    if not excerpts and len(cleaned_text) > 4000:
+        return None
     return SubmitResults(
         results=[
             ResultSelection(
                 task_index=0,
-                text=text.strip(),
+                text=cleaned_text,
                 evidence_refs=list(dict.fromkeys(refs)),
                 build_ref=builds[0].build_ref if len(builds) == 1 else None,
                 supporting_tool_call_ids=list(dict.fromkeys(call_ids)),
                 web_excerpts=excerpts,
+                # Preserve valid consultation prose through the exact same
+                # grounding, URL/ref sanitization, and publication gates as
+                # structured submit_result. Omit for verbatim web excerpts so
+                # canonical quote rendering does not duplicate the text.
+                explanation=cleaned_text if not excerpts else None,
             )
         ]
     )

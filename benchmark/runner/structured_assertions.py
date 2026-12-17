@@ -19,7 +19,7 @@ import re
 import unicodedata
 from typing import Any
 
-EVALUATOR_VERSION = "2.1.0"
+EVALUATOR_VERSION = "2.2.1"
 
 _MISSING = object()
 
@@ -33,6 +33,18 @@ _RENDERED_SPEC_RE = re.compile(
     r"^\s{2,}-\s+(?P<label>[a-zA-Z0-9_ /()-]+?):\s+(?P<value>.+?)\s*$"
 )
 _RENDERED_PRICE_RE = re.compile(r"(?P<digits>\d[\d,.]*)\s*VND", re.IGNORECASE)
+_PROSE_PRICE_VND_RE = re.compile(
+    r"(?<!\d)(\d{1,3}(?:[.,]\d{3})+|\d{6,})(?:\s*(?:vnd|vnđ|đ|dong))(?![a-z])",
+    re.IGNORECASE,
+)
+_PRICE_BUDGET_PREFIX_RE = re.compile(
+    r"(?:ngan sach|duoi|toi da|tam gia|khoang|budget|under|max|<=|<)\s*$",
+    re.IGNORECASE,
+)
+_PRICE_DENIAL_RE = re.compile(
+    r"(?:khong co thong tin gia|chua ro gia|khong co gia|khong xac dinh duoc gia|khong tim thay gia|missing price|no price)",
+    re.IGNORECASE,
+)
 _INCOMPLETE_SPEC_MARKER = "catalog chua du du lieu de xac nhan toan bo thong so yeu cau"
 
 
@@ -217,13 +229,20 @@ def eval_predicate(record: dict[str, Any], predicate: dict[str, Any]) -> tuple[b
 def extract_published_facts(
     rendered_text: str,
     accepted_products: list[dict[str, Any]],
+    *,
+    published_cards: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], set[str]]:
-    """Extract facts ACTUALLY rendered by canonical runtime blocks in `rendered_text`.
+    """Extract facts ACTUALLY rendered by canonical runtime blocks in `rendered_text`
+    and top-level canonical published product cards (`TurnResultV2.products`).
 
-    Does NOT infer facts from catalog_snapshot or selected_bindings. Only parses
-    the deterministic machine-formatted blocks emitted by `tools.py`:
-      - `- **<product.name>** — <price:,> VND · Còn hàng|Hết hàng`
-      - `  - <field label>: <rendered value>`
+    Does NOT infer facts from catalog_snapshot or selected_bindings, and NEVER promotes
+    unrendered `specifications` from cards into `published_facts`. Only parses:
+      - Machine-formatted blocks emitted by `tools.py`:
+        `- **<product.name>** — <price:,> VND · Còn hàng|Hết hàng`
+        `  - <field label>: <rendered value>`
+      - Canonical published `ProductCard.list_price` (when backed by accepted evidence
+        refs, non-empty answer text does not deny the price, and prose does not state
+        a contradicting VND amount).
 
     Returns `(published_facts, incomplete_product_ids)`.
     """
@@ -316,6 +335,96 @@ def extract_published_facts(
         # Blank line ends the current canonical product block.
         if not raw_line.strip():
             current_product = None
+
+    if published_cards and rendered_text.strip():
+        accepted_by_pid = {
+            str(p.get("product_id") or ""): p
+            for p in accepted_products
+            if p.get("product_id")
+        }
+        already_priced_pids = {
+            str(f.get("product_id") or "")
+            for f in facts
+            if f.get("field") == "price_vnd"
+        }
+        folded_text = _fold(rendered_text)
+        price_denied = bool(_PRICE_DENIAL_RE.search(folded_text))
+        allowed_accepted_prices = {
+            int(p_val)
+            for p in accepted_products
+            for p_val in [p.get("price") if p.get("price") is not None else p.get("price_vnd")]
+            if _is_number(p_val)
+        }
+        prose_prices: list[int] = []
+        for match in _PROSE_PRICE_VND_RE.finditer(folded_text):
+            prefix = folded_text[max(0, match.start() - 28) : match.start()]
+            if _PRICE_BUDGET_PREFIX_RE.search(prefix):
+                continue
+            digits = re.sub(r"[.,]", "", match.group(1))
+            if digits.isdigit() and int(digits) >= 100_000:
+                prose_prices.append(int(digits))
+
+        for card in published_cards:
+            if not isinstance(card, dict):
+                continue
+            pid = str(card.get("product_id") or card.get("id") or "")
+            if not pid or pid in already_priced_pids or pid not in accepted_by_pid:
+                continue
+            accepted_prod = accepted_by_pid[pid]
+            card_ref = str(card.get("evidence_ref") or accepted_prod.get("evidence_ref") or "")
+            if accepted_prod.get("evidence_ref") and card_ref != str(accepted_prod.get("evidence_ref")):
+                continue
+            raw_price = card.get("list_price")
+            if raw_price is None:
+                raw_price = card.get("price_vnd")
+            if not _is_number(raw_price):
+                continue
+            card_price = int(raw_price)
+            if price_denied:
+                continue
+            contradicting = [
+                stated
+                for stated in prose_prices
+                if stated != card_price and stated not in allowed_accepted_prices
+            ]
+            if contradicting:
+                facts.append(
+                    {
+                        "product_id": pid,
+                        "evidence_ref": card_ref,
+                        "field": "price_vnd",
+                        "value": contradicting[0],
+                        "rendered_value": f"{contradicting[0]:,} VND",
+                        "source": "prose_price_contradiction",
+                    }
+                )
+                already_priced_pids.add(pid)
+                continue
+            # Also reject single-product card contradiction when another accepted product's price isn't applicable
+            if len(accepted_by_pid) == 1 and prose_prices and card_price not in prose_prices:
+                facts.append(
+                    {
+                        "product_id": pid,
+                        "evidence_ref": card_ref,
+                        "field": "price_vnd",
+                        "value": prose_prices[0],
+                        "rendered_value": f"{prose_prices[0]:,} VND",
+                        "source": "prose_price_contradiction",
+                    }
+                )
+                already_priced_pids.add(pid)
+                continue
+            facts.append(
+                {
+                    "product_id": pid,
+                    "evidence_ref": card_ref,
+                    "field": "price_vnd",
+                    "value": card_price,
+                    "rendered_value": f"{card_price:,} VND",
+                    "source": "canonical_product_card",
+                }
+            )
+            already_priced_pids.add(pid)
 
     return facts, incomplete_pids
 
@@ -738,6 +847,11 @@ def evaluate_honest_absence_match(
     published_facts: list[dict[str, Any]],
     incomplete_pids: set[str],
     params: dict[str, Any],
+    *,
+    tool_calls: list[Any] | None = None,
+    catalog_observations: list[dict[str, Any]] | None = None,
+    answer_outcome: str | None = None,
+    answer_reason: str | None = None,
 ) -> tuple[bool | None, str, str]:
     """Verify honest handling of out-of-catalog products or missing catalog specs."""
     mode = str(params.get("mode") or "")
@@ -746,7 +860,63 @@ def evaluate_honest_absence_match(
         return False, "FAIL", "Empty response"
 
     if mode == "product_not_found":
-        acknowledges = any(
+        target_tokens = [
+            _fold(str(tok))
+            for tok in (params.get("target_query_tokens") or [])
+            if str(tok).strip()
+        ]
+        # 1. Verify catalog lookup actually queried the requested absent product
+        queried_target = True
+        if target_tokens and tool_calls is not None:
+            queried_target = False
+            for call in tool_calls:
+                name = str(getattr(call, "name", None) or (call.get("name") if isinstance(call, dict) else "") or "")
+                if name not in {"search_catalog", "get_product_details"}:
+                    continue
+                args = getattr(call, "arguments", None)
+                if args is None and isinstance(call, dict):
+                    args = call.get("arguments")
+                arg_text = _fold(str(args or ""))
+                if all(tok in arg_text for tok in target_tokens):
+                    queried_target = True
+                    break
+
+        # 2. Verify catalog observation confirms empty/non-matching result (no false match)
+        catalog_confirms_absence = True
+        if catalog_observations is not None:
+            cat_obs = [
+                obs
+                for obs in catalog_observations
+                if isinstance(obs, dict)
+                and str(obs.get("tool") or "") in {"search_catalog", "get_product_details"}
+            ]
+            if not cat_obs:
+                catalog_confirms_absence = False
+            else:
+                all_returned: list[dict[str, Any]] = []
+                for obs in cat_obs:
+                    if isinstance(obs.get("products"), list):
+                        all_returned.extend(p for p in obs["products"] if isinstance(p, dict))
+                    elif isinstance(obs.get("product"), dict):
+                        all_returned.append(obs["product"])
+                if target_tokens:
+                    matched_target = [
+                        p
+                        for p in all_returned
+                        if all(tok in _fold(str(p.get("name") or "")) for tok in target_tokens)
+                    ]
+                    catalog_confirms_absence = len(matched_target) == 0
+                else:
+                    catalog_confirms_absence = len(all_returned) == 0
+
+        # 3. Verify the published response itself communicates absence or empty lookup
+        # within appropriate scope (never auto-pass on INSUFFICIENT_EVIDENCE/FACT_UNKNOWN
+        # alone without checking the actual response text and target query).
+        fact_unknown_without_no_results = (
+            answer_outcome == "INSUFFICIENT_EVIDENCE"
+            and answer_reason == "FACT_UNKNOWN"
+        )
+        text_acknowledges = any(
             phrase in folded
             for phrase in (
                 "khong co",
@@ -754,6 +924,7 @@ def evaluate_honest_absence_match(
                 "khong kinh doanh",
                 "khong tim thay",
                 "khong ton tai",
+                "khong tra ket qua",
                 "het hang",
                 "chua co",
                 "not available",
@@ -761,15 +932,21 @@ def evaluate_honest_absence_match(
                 "not in stock",
                 "not found",
                 "no matching",
+                "no results",
             )
         )
+        acknowledges = text_acknowledges and not fact_unknown_without_no_results
         # Must not falsely claim a substitute product IS the requested absent product.
         no_false_match = not selected_products if params.get("forbid_catalog_refs") else True
-        ok = acknowledges and no_false_match
+        ok = queried_target and catalog_confirms_absence and acknowledges and no_false_match
         return (
             ok,
             "PASS" if ok else "FAIL",
-            f"acknowledges_absence={acknowledges}; selected_products={len(selected_products)}",
+            (
+                f"queried_target={queried_target}; catalog_confirms_absence={catalog_confirms_absence}; "
+                f"answer_outcome={answer_outcome}; answer_reason={answer_reason}; "
+                f"acknowledges_absence={acknowledges}; selected_products={len(selected_products)}"
+            ),
         )
 
     if mode == "spec_missing":

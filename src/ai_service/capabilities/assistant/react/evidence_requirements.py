@@ -26,6 +26,7 @@ from .action_policy import (
     _MANUFACTURER,
     _PART,
     _SOFTWARE,
+    _build_clause,
     _independent_software_request,
     _shop_lookup,
     catalog_repair_hint,
@@ -39,9 +40,11 @@ from .contracts import (
     DetailsResult,
     ProductEvidence,
     ResearchResult,
+    SearchCatalogArgs,
     ToolContext,
     ToolName,
     ToolResult,
+    WebExcerpt,
     result_web_pages,
 )
 from .submissions import matches_lookup
@@ -54,6 +57,11 @@ _MODEL = re.compile(
 )
 _OS = re.compile(
     r"\b(?:windows|win|ubuntu|linux|macos|debian|fedora)\s*(?:\d+(?:\.\d+)?)?\b"
+)
+_WORKLOAD_REQ = re.compile(
+    r"\b(?:steam|system requirements|benchmark|recommended|minimum|"
+    r"cau hinh (?:de nghi|khuyen nghi|toi thieu|chinh thuc)|"
+    r"(?:bao nhieu|dat bao nhieu|duoc bao nhieu|muc)\s+fps|\d+\s*fps)\b"
 )
 _ATTRIBUTES = {
     "threads": r"(?<!dung )(?<!khoi )\b(?:luong|threads?)\b",
@@ -132,12 +140,13 @@ _LEGACY_CATALOG_FIELDS = {
 }
 
 
-def catalog_fields(
+def required_catalog_fields(
     message: str, candidate: AnswerCandidate, product: ProductEvidence,
 ) -> list[str]:
+    """Return catalog spec fields required to satisfy explicit user attribute obligations."""
     from .outcomes import AnswerValidationError
 
-    fields = dict.fromkeys(candidate.specs)
+    selected: set[str] = set(candidate.specs)
     for binding in candidate.catalog_bindings:
         if binding.ref != product.evidence_ref or binding.key is None:
             continue
@@ -146,12 +155,12 @@ def catalog_fields(
                 "Catalog field outside the selected snapshot", repair_code="MISSING_EVIDENCE",
                 missing_fields=["submit_result.specs"],
             )
-        fields[binding.key] = None
+        selected.add(binding.key)
     request = _fold(message)
     specs = product.specifications
-    # Explicit selectors can request any catalog key. Keep the pre-existing
-    # obligations as a floor when a model omits a field or a checkpoint predates
-    # spec selection. Do not select a field by substring of a different key.
+    # Keep pre-existing attribute obligations as a floor when a model omits a
+    # requested field or a checkpoint predates spec selection. Do not select a
+    # field by substring of a different key.
     obligations = {
         key: _ATTRIBUTES[key] for key in sorted(_attributes(request) - {"nvme"})
     }
@@ -159,6 +168,7 @@ def catalog_fields(
         key: field for key, (ask, field) in _LEGACY_CATALOG_FIELDS.items()
         if re.search(ask, request)
     })
+    required: dict[str, None] = {}
     for name, pattern in obligations.items():
         keys = [key for key in specs if re.match(pattern, _fold(key))]
         if name == "dimensions" and not keys and "form_factor" in specs:
@@ -168,7 +178,7 @@ def catalog_fields(
             standard = specs["form_factor"]
             if (
                 re.search(r"(?<![a-z])(?:mm|cm|inch(?:es)?)\b", request)
-                or ("form_factor" not in fields and (
+                or ("form_factor" not in selected and (
                     not isinstance(standard, str) or not standard.strip()
                     or re.search(r"(?<![a-z])(?:mm|cm|inch(?:es)?)\b", prose)
                     or not re.search(rf"(?<!\w){re.escape(_fold(standard))}(?!\w)", prose)
@@ -179,14 +189,31 @@ def catalog_fields(
                     missing_fields=["submit_result.specs"],
                 )
             keys = ["form_factor"]
-        if not fields.keys() & set(keys):
-            fields[keys[0] if len(keys) == 1 else name] = None
+        matched_selected = [key for key in keys if key in selected]
+        if matched_selected:
+            for key in matched_selected:
+                required[key] = None
+        else:
+            required[keys[0] if len(keys) == 1 else name] = None
     models = _models(request)
-    if fields and models and _models(_fold(product.name)).isdisjoint(models):
+    if (required or selected) and models and _models(_fold(product.name)).isdisjoint(models):
         raise AnswerValidationError(
             "search_catalog: selected product does not match a requested model",
             repair_code="MISSING_EVIDENCE", missing_fields=["submit_result.refs"],
         )
+    return list(required)
+
+
+def catalog_fields(
+    message: str, candidate: AnswerCandidate, product: ProductEvidence,
+) -> list[str]:
+    fields = dict.fromkeys(candidate.specs)
+    for binding in candidate.catalog_bindings:
+        if binding.ref != product.evidence_ref or binding.key is None:
+            continue
+        fields[binding.key] = None
+    for key in required_catalog_fields(message, candidate, product):
+        fields[key] = None
     return list(fields)
 
 
@@ -253,7 +280,115 @@ def _driver_version_conflict(version: str | None, clauses: tuple[str, ...]) -> s
     return "Copy the requested driver release, use latest for the newest release or omit version."
 
 
+_COMPOUND_BRAND_RE = re.compile(r"[,;/&|]|\b(?:or|hoac|and|va)\b")
+_EXPLICIT_UPPER_PRICE_RE = re.compile(
+    r"\b(?:duoi|khong qua|toi da|<=|under|below|max)\s*(\d+(?:[.,]\d+)?)\s*(trieu|tr|cu|k|nghin|ngan|vnd|dong)?\b"
+)
+_EXPLICIT_LOWER_PRICE_RE = re.compile(
+    r"\b(?:tren|tu|toi thieu|>=|over|above|min)\s*(\d+(?:[.,]\d+)?)\s*(trieu|tr|cu|k|nghin|ngan|vnd|dong)?\b"
+)
+
+
+def _parse_vnd_amount(raw: str, unit: str | None) -> int | None:
+    try:
+        val = float(raw.replace(",", "."))
+    except ValueError:
+        return None
+    u = (unit or "").casefold()
+    if u in {"trieu", "tr", "cu"}:
+        return round(val * 1_000_000)
+    if u in {"k", "nghin", "ngan"}:
+        return round(val * 1_000)
+    if val >= 100_000:
+        return round(val)
+    return None
+
+
+def _confirmed_price_bounds(
+    message: str, context: ToolContext
+) -> tuple[int | None, int | None]:
+    """Return confirmed (lower_bound_vnd, upper_bound_vnd) from user constraints.
+    Does NOT trigger on exploratory queries without explicit user price bounds."""
+    from ai_service.capabilities.assistant.requirements.contracts import QuantityValue
+
+    lower: int | None = None
+    upper: int | None = None
+    for goal in context.requirements.goals.values():
+        if (
+            goal.predicate == "budget"
+            and goal.strength == "HARD"
+            and isinstance(goal.value, QuantityValue)
+            and goal.value.unit == "VND"
+        ):
+            if goal.operator in {"LTE", "EQ"}:
+                upper = min(upper, goal.value.amount) if upper is not None else goal.value.amount
+            elif goal.operator == "GTE":
+                lower = max(lower, goal.value.amount) if lower is not None else goal.value.amount
+    folded_msg = _fold(message)
+    for match in _EXPLICIT_UPPER_PRICE_RE.finditer(folded_msg):
+        amt = _parse_vnd_amount(match.group(1), match.group(2))
+        if amt is not None:
+            upper = min(upper, amt) if upper is not None else amt
+    for match in _EXPLICIT_LOWER_PRICE_RE.finditer(folded_msg):
+        amt = _parse_vnd_amount(match.group(1), match.group(2))
+        if amt is not None:
+            lower = max(lower, amt) if lower is not None else amt
+    return lower, upper
+
+
 def argument_conflict(args: Contract, message: str, context: ToolContext) -> str | None:
+    if isinstance(args, SearchCatalogArgs):
+        from ai_service.capabilities.assistant.requirements.contracts import TextValue
+
+        if args.brand:
+            folded_brand = _fold(args.brand)
+            if _COMPOUND_BRAND_RE.search(folded_brand):
+                return (
+                    "Use one brand per search_catalog call; for multiple brands (OR), "
+                    "make separate calls or omit brand."
+                )
+            # Distinguish exploration vs confirmed user constraints: allow exploratory
+            # single brands, but block a brand that directly contradicts an explicit
+            # HARD brand requirement for the same subject/category.
+            for req in context.requirements.requirements.values():
+                if (
+                    req.strength != "HARD"
+                    or req.predicate != "brand"
+                    or not isinstance(req.value, TextValue)
+                ):
+                    continue
+                if args.category is not None and str(req.subject) != str(args.category):
+                    continue
+                req_brand = _fold(req.value.text)
+                if req.operator == "NEQ" and folded_brand == req_brand:
+                    return (
+                        f"brand='{args.brand}' contradicts the user's exclusion "
+                        f"constraint ({req.subject}.brand != {req.value.text})."
+                    )
+                if req.operator == "EQ" and args.category is not None and folded_brand != req_brand:
+                    return (
+                        f"brand='{args.brand}' contradicts the user's required brand "
+                        f"({req.subject}.brand == {req.value.text})."
+                    )
+        if (
+            args.min_price is not None
+            and args.max_price is not None
+            and args.min_price > args.max_price
+        ):
+            return "Invalid price filter: min_price cannot exceed max_price."
+        if args.min_price is not None or args.max_price is not None:
+            lower_bound, upper_bound = _confirmed_price_bounds(message, context)
+            if upper_bound is not None and args.min_price is not None and args.min_price > upper_bound:
+                return (
+                    f"min_price={args.min_price} contradicts the user's upper price "
+                    f"constraint ({upper_bound} VND)."
+                )
+            if lower_bound is not None and args.max_price is not None and args.max_price < lower_bound:
+                return (
+                    f"max_price={args.max_price} contradicts the user's lower price "
+                    f"constraint ({lower_bound} VND)."
+                )
+        return None
     clauses = request_clauses(message)
     if isinstance(args, ResearchDriverArgs):
         clauses = (
@@ -273,7 +408,7 @@ def argument_conflict(args: Contract, message: str, context: ToolContext) -> str
             return conflict
     elif isinstance(args, ResearchHardwareArgs):
         clauses = tuple(c for c in clauses if official_request(c)) or clauses
-        supplied = args.model
+        supplied = " ".join(args.subjects)
     elif isinstance(args, ResearchCompatibilityArgs):
         clauses = tuple(c for c in clauses if _FIT.search(c)) or clauses
         supplied = args.part_a + " " + args.part_b
@@ -307,7 +442,16 @@ def evidence_needs(message: str, context: ToolContext) -> list[EvidenceNeed]:
             needs.append(EvidenceNeed(ToolName.RESEARCH_DRIVER, clause, subject))
         if fit:
             needs.append(EvidenceNeed(ToolName.RESEARCH_COMPATIBILITY, clause, subject))
-        if official_request(clause) and not driver and not fit:
+        workload = bool(
+            not _build_clause(clause)
+            and not driver
+            and not fit
+            and not _models(subject)
+            and _WORKLOAD_REQ.search(clause)
+        )
+        if workload:
+            needs.append(EvidenceNeed(ToolName.RESEARCH_WORKLOAD, clause, subject))
+        elif official_request(clause) and not driver and not fit:
             needs.append(EvidenceNeed(ToolName.RESEARCH_HARDWARE, clause, subject))
     return needs
 
@@ -375,9 +519,16 @@ def _catalog(
         requested = _models(need.subject)
         if requested and requested.isdisjoint(_models(_fold(product.name))):
             continue
-        if not allow_missing_specs and any(
-            product.display_spec(key) is None
-            for key in catalog_fields(need.clause, answer, product)
+        has_web_evidence = bool(answer.web_excerpts) or any(
+            ref.startswith(("web:", "fixed-web:")) for ref in answer.evidence_refs
+        )
+        if (
+            not allow_missing_specs
+            and not has_web_evidence
+            and any(
+                product.display_spec(key) is None
+                for key in required_catalog_fields(need.clause, answer, product)
+            )
         ):
             continue
         return True
@@ -410,7 +561,10 @@ def _supports(
             domains = _SOURCES.official_domains("Radeon")
         elif any(model.startswith("i") for model in models):
             domains = _SOURCES.official_domains("Intel")
-    official = official_request(need.clause) or need.tool == ToolName.RESEARCH_DRIVER
+    official = (
+        (official_request(need.clause) and need.tool != ToolName.RESEARCH_WORKLOAD)
+        or need.tool == ToolName.RESEARCH_DRIVER
+    )
     for page in result_web_pages(payload):
         if page.status != WebPageReadStatus.READABLE or (
             official and not within_domains(page.final_url, domains)
@@ -447,6 +601,84 @@ def _supports(
     return False
 
 
+def requests_general_catalog_specs(message: str) -> bool:
+    """Return True when the user explicitly asks for general technical specs/specifications."""
+    folded = _fold(message)
+    return bool(
+        re.search(
+            r"\b(?:thong so|chi tiet ky thuat|specs?|specifications?)\b",
+            folded,
+        )
+    )
+
+
+def requests_catalog_specs(
+    message: str, context: ToolContext | None = None
+) -> bool:
+    """Return True only when the user explicitly asks for technical specs/attributes,
+    not general product listing, price/availability, or open-ended comparisons."""
+    del context
+    folded = _fold(message)
+    if _attributes(folded) - {"nvme"}:
+        return True
+    if any(re.search(ask, folded) for ask, _ in _LEGACY_CATALOG_FIELDS.values()):
+        return True
+    return requests_general_catalog_specs(message)
+
+
+def ledger_supports_evidence_needs(
+    message: str, context: ToolContext, ledger: list[ToolResult]
+) -> bool:
+    """Verify whether already-completed current-revision ledger records actually contain
+    canonical content satisfying EVERY EvidenceNeed (never treating READABLE alone as sufficient)."""
+    needs = evidence_needs(message, context)
+    if not needs:
+        return False
+    current = [
+        item
+        for item in ledger
+        if item.status == "COMPLETED"
+        and item.constraints_revision == context.requirements.revision
+        and item.evidence_refs
+    ]
+    if not current:
+        return False
+    for need in needs:
+        supported = False
+        for item in current:
+            if need.tool == ToolName.SEARCH_CATALOG:
+                candidate = AnswerCandidate(
+                    text="probe",
+                    evidence_refs=list(item.evidence_refs),
+                )
+                if _supports(need, item, candidate, context, allow_missing_specs=False):
+                    supported = True
+                    break
+            else:
+                excerpts = [
+                    WebExcerpt(
+                        evidence_ref=page.evidence_ref,
+                        quote=page.content.strip()[:1800],
+                    )
+                    for page in result_web_pages(item.result)
+                    if page.status == WebPageReadStatus.READABLE
+                    and page.evidence_ref
+                    and page.content
+                    and page.content.strip()
+                ][:8]
+                candidate = AnswerCandidate(
+                    text="probe",
+                    evidence_refs=list(item.evidence_refs),
+                    web_excerpts=excerpts,
+                )
+                if _supports(need, item, candidate, context, allow_missing_specs=False):
+                    supported = True
+                    break
+        if not supported:
+            return False
+    return True
+
+
 def require_evidence(
     message: str,
     context: ToolContext,
@@ -454,10 +686,13 @@ def require_evidence(
     answers: list[AnswerCandidate],
     *,
     allow_missing_specs: bool = False,
+    unresolved_tools: set[ToolName] | None = None,
 ) -> None:
     from .outcomes import AnswerValidationError
 
     for need in evidence_needs(message, context):
+        if unresolved_tools and need.tool in unresolved_tools:
+            continue
         if not any(
             _supports(need, item, answer, context, allow_missing_specs)
             for item in ledger

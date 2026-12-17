@@ -327,6 +327,7 @@ def _synthetic_pass_turn(
         elif atype == "honest_absence_match":
             mode = params.get("mode")
             if mode == "product_not_found":
+                obs_list.append({"tool": "search_catalog", "status": "COMPLETED", "products": []})
                 text_parts.append("Hiện tại cửa hàng không có bán sản phẩm này trong danh mục.")
             elif mode == "spec_missing":
                 for p in turn_products:
@@ -347,7 +348,11 @@ def _synthetic_pass_turn(
         elif atype == "game_spec_recommendation_grounding":
             target = params.get("target_game", "")
             res = params.get("resolution", "1080p")
-            text_parts.append(f"Cấu hình đề nghị {target} ở độ phân giải {res}: CPU, GPU và RAM từ nguồn Steam chính thức.")
+            docs = scenario_web_docs.get(cid, [])
+            grounded_excerpt = " ".join(d.get("content", "") for d in docs)
+            text_parts.append(
+                f"Cấu hình đề nghị {target} ở độ phân giải {res} từ nguồn chính thức: {grounded_excerpt}"
+            )
         elif a["metric"] == "M9":
             agent_state["waiting_input"] = True
             text_parts.append(

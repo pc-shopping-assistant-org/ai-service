@@ -111,12 +111,18 @@ class SearchCatalogArgs(Contract):
     query: Text | None = Field(
         default=None,
         max_length=MAX_CATALOG_KEYWORD_CHARS,
-        description="Relevant product keywords. Extra terms can narrow matches. '*' lists products.",
+        description=(
+            "Concise product or category keywords in the user's/catalog language "
+            "(avoid long descriptive phrases; extra terms narrow matches; '*' lists products)."
+        ),
     )
     semantic_query: Text | None = Field(
         default=None,
         max_length=1000,
-        description="Natural-language needs for discovery. Relevance does not guarantee a spec match.",
+        description=(
+            "Natural-language needs for discovery; pair with concise keywords or category "
+            "when browsing available stock. Relevance does not guarantee a spec match."
+        ),
     )
     brand: Text | None = Field(
         default=None,
@@ -379,6 +385,25 @@ class WebFactEvidence(Contract):
         return self
 
 
+WEB_PASSAGE_SEGMENTATION_VERSION = "web-passage-v2"
+MAX_WEB_PASSAGE_CHARS = 2_000
+
+
+class WebPassageRecord(Contract):
+    """Immutable selected canonical passage persisted in the Ledger."""
+
+    passage_id: Annotated[str, Field(pattern=r"^p[1-9]\d*$")]
+    evidence_ref: Text = Field(max_length=256)
+    source_url: Text = Field(max_length=2000)
+    document_hash: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
+    segmentation_version: Text = Field(
+        default=WEB_PASSAGE_SEGMENTATION_VERSION, max_length=64
+    )
+    heading: str = Field(default="", max_length=300)
+    text: Annotated[str, Field(strict=True, min_length=1, max_length=MAX_WEB_PASSAGE_CHARS)]
+    relevance_score: float = 0.0
+
+
 class ReadWebPageResult(Contract):
     tool: Literal["read_web_page"] = "read_web_page"
     url: Text = Field(max_length=2000)
@@ -396,6 +421,9 @@ class ReadWebPageResult(Contract):
     total_chars: NonNegativeInt | None = None
     extraction_status: WebExtractionStatus | None = None
     document_hash: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
+    segmentation_version: Text | None = Field(default=None, max_length=64)
+    total_passages: NonNegativeInt | None = None
+    passages: list[WebPassageRecord] = Field(default_factory=list, max_length=12)
     facts: list[WebFactEvidence] = Field(default_factory=list, max_length=20)
 
     @model_validator(mode="after")
@@ -417,6 +445,26 @@ class ReadWebPageResult(Contract):
             for f in self.facts
         ):
             raise ValueError("Web fact belongs to a different source document")
+        if self.passages:
+            if self.status != WebPageReadStatus.READABLE:
+                raise ValueError("Non-readable page cannot contain passages")
+            seen_ids: set[str] = set()
+            for passage in self.passages:
+                if passage.passage_id in seen_ids:
+                    raise ValueError("Duplicate passage_id on web page")
+                seen_ids.add(passage.passage_id)
+                if (
+                    passage.source_url != self.final_url
+                    or passage.document_hash != self.document_hash
+                ):
+                    raise ValueError("Web passage belongs to a different source document")
+                if self.evidence_ref and passage.evidence_ref != f"{self.evidence_ref}#{passage.passage_id}":
+                    raise ValueError("Web passage evidence_ref does not match page evidence_ref")
+                if (
+                    self.segmentation_version is not None
+                    and passage.segmentation_version != self.segmentation_version
+                ):
+                    raise ValueError("Web passage segmentation_version mismatch")
         return self
 
 
@@ -435,7 +483,8 @@ class ResearchSection(Contract):
     status: ResearchSourceStatus
     official_source_status: OfficialSourceStatus = OfficialSourceStatus.UNKNOWN
     search_steps: list[ResearchSearchStep] = Field(
-        default_factory=list, max_length=MAX_RESEARCH_SOURCE_TIERS
+        default_factory=list,
+        max_length=MAX_RESEARCH_SOURCE_TIERS * (MAX_RESEARCH_SUBJECTS + 1),
     )
     results: list[SearchWebItem] = Field(
         default_factory=list,
@@ -444,6 +493,28 @@ class ResearchSection(Contract):
     pages: list[ReadWebPageResult] = Field(
         default_factory=list,
         max_length=MAX_RESEARCH_SOURCES * MAX_RESEARCH_SOURCE_TIERS,
+    )
+    covered_subjects: list[Text] | None = Field(
+        default=None,
+        max_length=MAX_RESEARCH_SUBJECTS,
+        exclude_if=lambda value: value is None,
+    )
+    missing_subjects: list[Text] | None = Field(
+        default=None,
+        max_length=MAX_RESEARCH_SUBJECTS,
+        exclude_if=lambda value: value is None,
+    )
+    covered_tiers: dict[Text, list[Text]] | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
+    page_subjects: dict[Text, list[Text]] | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
+    page_tiers: dict[Text, Text] | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
     )
 
     @model_validator(mode="after")
@@ -656,6 +727,14 @@ class ControlRecord(Contract):
 class PendingConversationContext(Contract):
     """Model-facing pending data; never a confirmation or mutation command."""
 
+    task_message_id: UUID | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    task_message: Text | None = Field(
+        default=None,
+        max_length=MAX_TURN_MESSAGE_CHARS,
+        exclude_if=lambda value: value is None,
+    )
     question: Text
     missing_fields: list[CompilationReason] = Field(
         default_factory=list,
@@ -684,6 +763,12 @@ class ToolContext(Contract):
     read_catalog_allowed: bool
     execution_allowed: bool
     read_only_turn: bool = Field(default=False, exclude_if=lambda value: not value)
+    build_mutation_allowed: bool = Field(
+        default=False, exclude_if=lambda value: not value
+    )
+    pending_build_continuation_available: bool = Field(
+        default=False, exclude_if=lambda value: not value
+    )
     catalog_ready: bool = True
     saved_build: SavedBuildEvidence | None = None
     history: list[DialogueTurn] = Field(
@@ -731,7 +816,7 @@ class ToolContext(Contract):
 
 class WebExcerpt(Contract):
     evidence_ref: Text
-    quote: Annotated[str, Field(strict=True, min_length=1, max_length=2000)]
+    quote: Annotated[str, Field(strict=True, min_length=1, max_length=MAX_WEB_PASSAGE_CHARS)]
 
 
 class ProductReview(Contract):
@@ -789,6 +874,7 @@ class ConversationResponse(Contract):
 
 class ValidatedAnswer(Contract):
     missing_specs: bool = False
+    partial_research: bool = False
     text: Text
     status: Literal["COMPLETED", "WAITING_INPUT"]
     evidence_refs: list[Text]

@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import BeforeValidator, Field, StrictInt
 
 from ai_service.capabilities.assistant.requirements.compiler import (
-    SUPPORTED_PROPOSAL_PREDICATES,
+    SUBJECT_PREDICATE_REGISTRY,
 )
 from ai_service.capabilities.assistant.requirements.contracts import (
     QuantityValue,
@@ -30,6 +30,7 @@ from .submissions import ResultSelection, SubmitResults
 _QUANTITY_PREDICATES = frozenset(
     {"capacity", "wattage", "vram", "vram_gb", "budget", "accessory_budget", "fps"}
 )
+_GOAL_PREDICATES = frozenset({"budget", "accessory_budget", "use_case", "objective"})
 _COMPACT_UNIT_MAP: dict[str, QuantityUnit] = {
     "gb": "GB",
     "tb": "TB",
@@ -63,34 +64,40 @@ OptionalText = Annotated[Text | None, BeforeValidator(_empty_text_to_none)]
 OptionalQuantityUnit = Annotated[
     QuantityUnit | None, BeforeValidator(_empty_uuid_to_none)
 ]
+OptionalTarget = Annotated[
+    Literal["REQUIREMENT", "GOAL", "RESOURCE"] | None,
+    BeforeValidator(_empty_uuid_to_none),
+]
 
 
 class RequirementInput(Contract):
     subject: Subject = Field(
-        description="Scope of the requirement: SETUP, WORKLOAD, component category, or accessory.",
+        description="SETUP (budget/objective), WORKLOAD (use_case), component, or accessory.",
     )
     predicate: str = Field(
         pattern=r"^[a-z][a-z0-9_]{0,63}$",
         description=(
-            "Property only: "
-            + ", ".join(SUPPORTED_PROPOSAL_PREDICATES)
-            + ". Never include the subject or spaces."
+            "Valid predicates by subject: "
+            f"SETUP=[{', '.join(SUBJECT_PREDICATE_REGISTRY['SETUP'])}]; "
+            f"WORKLOAD=[{', '.join(SUBJECT_PREDICATE_REGISTRY['WORKLOAD'])}]; "
+            f"Accessory=[{', '.join(SUBJECT_PREDICATE_REGISTRY['ACCESSORY'])}]; "
+            f"Component=[{', '.join(SUBJECT_PREDICATE_REGISTRY['COMPONENT'])}]."
         ),
     )
     value: StrictInt | str | None = None
     unit: OptionalQuantityUnit = None
     quote: Text = Field(
-        description="Copy exact words from the latest user message (never from saved_build). For a short reply, copy the reply verbatim without expanding it."
+        description="Verbatim span from the latest user message (never from saved_build)."
     )
-    target: Literal["REQUIREMENT", "GOAL", "RESOURCE"] = "REQUIREMENT"
+    target: OptionalTarget = None
     operation: Literal["SET", "CLEAR"] = "SET"
     target_id: OptionalUUID = Field(
         default=None,
-        description="For an update or CLEAR, copy the existing matching requirement ID from application context. Omit only for a new requirement.",
+        description="Existing requirement ID from context when updating or clearing.",
     )
     operator: Literal["EQ", "GTE", "LTE", "NEQ"] = Field(
         default="EQ",
-        description="EQ (match), GTE (at least), LTE (at most), NEQ (exclude/avoid a brand, model, spec, or current saved_build part).",
+        description="EQ, GTE, LTE, or NEQ (exclude/swap).",
     )
     strength: Literal["HARD", "SOFT"] = "HARD"
 
@@ -128,6 +135,40 @@ class RequirementInput(Contract):
             if value is not None
             else None
         )
+        if (
+            self.subject == "SETUP"
+            and self.predicate in (
+                *SUBJECT_PREDICATE_REGISTRY["WORKLOAD"],
+                *SUBJECT_PREDICATE_REGISTRY["COMPONENT"],
+            )
+            and self.predicate not in SUBJECT_PREDICATE_REGISTRY["SETUP"]
+        ):
+            hint = (
+                ' Use subject="WORKLOAD" for predicate="use_case".'
+                if self.predicate == "use_case"
+                else ""
+            )
+            raise ValueError(
+                f"Invalid subject/predicate pair SETUP.{self.predicate}; "
+                f"SETUP accepts [{', '.join(SUBJECT_PREDICATE_REGISTRY['SETUP'])}].{hint}"
+            )
+        if (
+            self.subject == "WORKLOAD"
+            and self.predicate in (
+                *SUBJECT_PREDICATE_REGISTRY["SETUP"],
+                *SUBJECT_PREDICATE_REGISTRY["COMPONENT"],
+            )
+            and self.predicate not in SUBJECT_PREDICATE_REGISTRY["WORKLOAD"]
+        ):
+            hint = (
+                ' Use subject="SETUP" for budget/accessory_budget.'
+                if self.predicate in ("budget", "accessory_budget")
+                else ""
+            )
+            raise ValueError(
+                f"Invalid subject/predicate pair WORKLOAD.{self.predicate}; "
+                f"WORKLOAD accepts [{', '.join(SUBJECT_PREDICATE_REGISTRY['WORKLOAD'])}].{hint}"
+            )
         operator = (
             "LTE"
             if "operator" not in self.model_fields_set
@@ -135,9 +176,14 @@ class RequirementInput(Contract):
             and self.predicate in ("budget", "accessory_budget")
             else self.operator
         )
+        target: Literal["REQUIREMENT", "GOAL", "RESOURCE"] = (
+            self.target
+            if self.target is not None
+            else ("GOAL" if self.predicate in _GOAL_PREDICATES else "REQUIREMENT")
+        )
         return QuotedDraftItem.model_validate(
             self.model_dump(exclude={"value", "unit"})
-            | {"operator": operator, "value": projected}
+            | {"operator": operator, "target": target, "value": projected}
         )
 
     @classmethod
@@ -159,6 +205,10 @@ class RequirementInput(Contract):
 class RequirementProposalInput(Contract):
     items: list[RequirementInput] = Field(min_length=1, max_length=100)
     source_text: OptionalText = Field(default=None, max_length=4000)
+    continuation_task_id: OptionalUUID = Field(
+        default=None,
+        description="pending.task_message_id if continuing pending PC build.",
+    )
 
     def quoted(self) -> QuotedRequirementDraft:
         return QuotedRequirementDraft(items=[item.quoted() for item in self.items])
@@ -169,21 +219,32 @@ class EvidenceResultInput(Contract):
         default=None,
         max_length=4000,
         description=(
-            "REQUIRED user-facing consultation answer in the user's language: directly answer "
-            "the question, explain why each recommended product or build fits, highlight key "
-            "strengths/tradeoffs, and suggest clear next steps. Mention products naturally by "
-            "exact catalog name (the UI renders verified product cards, prices, and build "
-            "tables automatically—do not dump a bare price list or include raw URLs)."
+            "REQUIRED user-facing consultation answer in clean Markdown in the user's language: "
+            "directly answer the question, explain why each recommended product or build fits, "
+            "highlight verified strengths/tradeoffs, and suggest clear next steps. Mention products "
+            "naturally by exact catalog name (the UI renders verified product cards, prices, and build "
+            "tables automatically—do not dump a bare price list, emit HTML tags, write raw internal "
+            "field names like refresh_hz/in_stock, speculate unverified features from price, compare "
+            "incompatible units like hours vs mAh, or include raw URLs)."
         ),
     )
     specs: CatalogFields = Field(
         default_factory=list,
-        description="Select exact specification keys for all refs, or use N:key per product (N is 1-based in refs; N: for missing data). Server renders values instead of prose.",
+        description=(
+            "Optional technical specification keys to display for cited products "
+            "(use N:key per product where N is 1-based in refs; use N: only when a "
+            "user-requested spec is missing). Leave [] for recommendations, general "
+            "consultations, or when only price/stock are needed."
+        ),
     )
     refs: list[Text] = Field(
         default_factory=list,
         max_length=100,
-        description="Selected evidence_ref strings from tool outputs or build_result.",
+        description=(
+            "Selected evidence_ref strings for products/sources actually relevant to "
+            "your answer (avoid citing unrelated search candidates; for web sources, "
+            "pass passage refs like 'web:...#p1')."
+        ),
     )
     build_ref: OptionalUUID = Field(
         default=None,
@@ -203,7 +264,7 @@ class ResultInput(EvidenceResultInput):
     quotes: list[WebExcerpt] = Field(
         default_factory=list,
         max_length=8,
-        description="Verbatim substrings copied from selected readable web sources.",
+        description="Optional verbatim substrings; prefer passing 'web:...#p1' passage refs in `refs` instead.",
     )
     review: ProductReview | None = None
 
@@ -241,7 +302,17 @@ class ResultSubmissionInput(Contract):
     results: list[ResultInput] = Field(min_length=1, max_length=8)
 
     def submission(self) -> SubmitResults:
-        return SubmitResults(results=[item.selection() for item in self.results])
+        auto_index = len(self.results) > 1 and all(
+            "task_index" not in item.model_fields_set for item in self.results
+        )
+        return SubmitResults(
+            results=[
+                item.selection().model_copy(update={"task_index": idx})
+                if auto_index
+                else item.selection()
+                for idx, item in enumerate(self.results)
+            ]
+        )
 
 
 class EvidenceSubmissionInput(Contract):

@@ -19,6 +19,7 @@ from .actions import (
     decode_flexible_decision,
 )
 from .contracts import (
+    WEB_PASSAGE_SEGMENTATION_VERSION,
     AnswerCandidate,
     BuildResult,
     CatalogBinding,
@@ -287,6 +288,8 @@ def evidence_requirements(
         return [build_task] if started_build else []
     action = decode_flexible_decision(value).action
     if isinstance(action, AskClarificationAction):
+        if not context.build_mutation_allowed:
+            return []
         return [
             CompletionRequirement(
                 kind="BUILD", constraints_revision=context.requirements.revision
@@ -381,19 +384,44 @@ def selected_answer(
         else selection.evidence_refs
     )
     bindings = _scoped_specs(selection)
-    if selection.specs and not bindings:
-        keys: set[str] = set()
+    if selection.specs:
+        products_by_ref: dict[str, ProductEvidence] = {}
         for record in records:
             payload = record.result.result if record.result else None
             if isinstance(payload, (CatalogResult, ComparisonResult, DetailsResult)):
-                products = [payload.product] if isinstance(payload, DetailsResult) else payload.products
+                products = (
+                    [payload.product]
+                    if isinstance(payload, DetailsResult)
+                    else payload.products
+                )
                 for product in products:
                     if product.evidence_ref in selection.evidence_refs:
-                        keys.update(product.selectable_catalog_keys())
-        if keys and not set(selection.specs) <= keys:
-            raise ValueError(
-                "Unknown specification key. Copy an exact key or use N: for missing data."
-            )
+                        products_by_ref[product.evidence_ref] = product
+        if bindings:
+            if products_by_ref:
+                for binding in bindings:
+                    bound_product = products_by_ref.get(binding.ref)
+                    if bound_product is None:
+                        raise ValueError(
+                            "Scoped spec position N:key must reference a catalog product in refs."
+                        )
+                    if binding.key is not None:
+                        valid_keys = bound_product.selectable_catalog_keys()
+                        if binding.key not in valid_keys:
+                            valid_hint = ", ".join(valid_keys[:20])
+                            raise ValueError(
+                                f"Unknown specification key '{binding.key}' for {bound_product.name}. "
+                                f"Copy an exact key from [{valid_hint}] or use N: for missing data."
+                            )
+        else:
+            keys: set[str] = set()
+            for product in products_by_ref.values():
+                keys.update(product.selectable_catalog_keys())
+            if keys and not set(selection.specs) <= keys:
+                valid_hint = ", ".join(sorted(keys)[:20])
+                raise ValueError(
+                    f"Unknown specification key. Copy an exact key from [{valid_hint}] or use N:key / N: for missing data."
+                )
     return AnswerCandidate(
         specs=[] if bindings else selection.specs,
         catalog_bindings=bindings,
@@ -412,9 +440,13 @@ def selected_answer(
 
 
 def resolve_result_selection(
-    selection: ResultSelection, records: list[ToolRecord]
+    selection: ResultSelection,
+    records: list[ToolRecord],
+    *,
+    context: ToolContext | None = None,
 ) -> tuple[ResultSelection, list[ToolRecord]]:
     """Resolve model-selected calls into canonical evidence for every answer lane."""
+    from .tools import matches_source_content, project_current_tools
     by_id = {record.call.call_id: record for record in records}
     by_name: dict[str, list[ToolRecord]] = {}
     for record in records:
@@ -461,18 +493,122 @@ def resolve_result_selection(
                         f"catalog:variant:{part_id}", canonical_ref
                     )
 
-    def _normalize_ref(ref: str) -> str:
+    # Map each readable page's evidence_ref to (page_content, segmentation_version, passages_by_id, has_passages).
+    # NEVER re-chunk legacy pages with the current chunker when original segmentation is unknown:
+    # pages without immutable stored `passages` reject `#pN` explicitly (model must cite verbatim `quotes`).
+    web_passages_by_ref: dict[str, tuple[str, str | None, dict[str, str], bool]] = {}
+    passage_records = (
+        project_current_tools(records, context) if context is not None else records
+    )
+    for record in passage_records:
+        if not record.result or record.result.status != "COMPLETED":
+            continue
+        if (
+            context is not None
+            and record.result.constraints_revision != context.requirements.revision
+        ):
+            continue
+        for page in result_web_pages(record.result.result):
+            if (
+                page.status == WebPageReadStatus.READABLE
+                and page.evidence_ref
+                and page.evidence_ref in known_refs
+                and page.evidence_ref in record.result.evidence_refs
+                and page.content
+            ):
+                if page.passages:
+                    by_pid = {
+                        p.passage_id: p.text
+                        for p in page.passages
+                        if p.source_url == page.final_url
+                        and p.document_hash == page.document_hash
+                        and p.evidence_ref == f"{page.evidence_ref}#{p.passage_id}"
+                    }
+                    web_passages_by_ref.setdefault(
+                        page.evidence_ref,
+                        (page.content, page.segmentation_version, by_pid, True),
+                    )
+                else:
+                    web_passages_by_ref.setdefault(
+                        page.evidence_ref,
+                        (page.content, page.segmentation_version, {}, False),
+                    )
+
+    resolved_excerpts: list[WebExcerpt] = []
+    seen_excerpts: set[tuple[str, str]] = set()
+
+    def _add_excerpt(base_ref: str, quote: str) -> None:
+        key = (base_ref, quote)
+        if key not in seen_excerpts and len(resolved_excerpts) < 8:
+            seen_excerpts.add(key)
+            resolved_excerpts.append(WebExcerpt(evidence_ref=base_ref, quote=quote))
+
+    def _resolve_passage_ref(ref: str) -> tuple[str, str] | None:
+        base, sep, suffix = ref.partition("#p")
+        if not sep or not base.startswith("web:") or not suffix.isdecimal():
+            return None
+        entry = web_passages_by_ref.get(base)
+        if not entry:
+            raise ValueError("Unknown web passage reference")
+        page_content, seg_version, passages_by_id, has_passages = entry
+        if (
+            seg_version is not None
+            and seg_version != WEB_PASSAGE_SEGMENTATION_VERSION
+        ):
+            raise ValueError("Incompatible web passage segmentation version")
+        if not has_passages:
+            raise ValueError(
+                "Legacy web page lacks immutable passage records; cite verbatim quote instead"
+            )
+        pid = f"p{int(suffix)}"
+        quote = passages_by_id.get(pid)
+        if quote is None:
+            raise ValueError("Unknown web passage reference")
+        if not matches_source_content(quote, page_content):
+            raise ValueError("Web passage reference failed source integrity verification")
+        return base, quote
+
+    for excerpt in selection.web_excerpts:
+        resolved = _resolve_passage_ref(excerpt.evidence_ref)
+        if resolved is not None:
+            _add_excerpt(resolved[0], resolved[1])
+        else:
+            _add_excerpt(excerpt.evidence_ref, excerpt.quote)
+
+    def _normalize_ref(ref: str, *, collect_excerpt: bool = True) -> str:
+        resolved = _resolve_passage_ref(ref)
+        if resolved is not None:
+            if collect_excerpt:
+                _add_excerpt(resolved[0], resolved[1])
+            return resolved[0]
         if ref in known_refs:
             return ref
         return build_alias_to_ref.get(ref, ref)
 
-    normalized_refs = list(
-        dict.fromkeys(_normalize_ref(ref) for ref in selection.evidence_refs)
-    )
+    raw_normalized_refs = [_normalize_ref(ref) for ref in selection.evidence_refs]
+    normalized_refs = list(dict.fromkeys(raw_normalized_refs))
+    # Preserve 1-based N:key catalog bindings against the pre-deduplication `selection.evidence_refs`
+    # order so multiple passage refs from the same web page never shift catalog positions!
+    remapped_specs = list(selection.specs)
+    if selection.specs and raw_normalized_refs != normalized_refs:
+        ref_to_norm_pos = {ref: idx for idx, ref in enumerate(normalized_refs, 1)}
+        remapped_specs = []
+        for field in selection.specs:
+            index_str, sep, key = field.partition(":")
+            if sep and index_str.isdecimal():
+                orig_pos = int(index_str)
+                if not 1 <= orig_pos <= len(raw_normalized_refs):
+                    raise ValueError("Use a 1-based position in submit_result.refs")
+                target_ref = raw_normalized_refs[orig_pos - 1]
+                new_pos = ref_to_norm_pos[target_ref]
+                remapped_specs.append(f"{new_pos}:{key}")
+            else:
+                remapped_specs.append(field)
     normalized_explanation_refs = (
         list(
             dict.fromkeys(
-                _normalize_ref(ref) for ref in selection.explanation_evidence_refs
+                _normalize_ref(ref, collect_excerpt=False)
+                for ref in selection.explanation_evidence_refs
             )
         )
         if selection.explanation_evidence_refs is not None
@@ -585,22 +721,22 @@ def resolve_result_selection(
         updates["supporting_tool_call_ids"] = ids
     if normalized_refs != selection.evidence_refs:
         updates["evidence_refs"] = normalized_refs
+    if remapped_specs != selection.specs:
+        updates["specs"] = remapped_specs
     if normalized_explanation_refs != selection.explanation_evidence_refs:
         updates["explanation_evidence_refs"] = normalized_explanation_refs
     if resolved_build_ref != selection.build_ref:
         updates["build_ref"] = resolved_build_ref
+    if resolved_excerpts != selection.web_excerpts:
+        updates["web_excerpts"] = resolved_excerpts
     resolved_selection = selection.model_copy(update=updates) if updates else selection
+    def _is_auto_expandable(payload: object) -> bool:
+        if isinstance(payload, (BuildResult, DetailsResult, ComparisonResult)):
+            return True
+        return isinstance(payload, CatalogResult) and len(payload.products) <= 1
+
     if not resolved_selection.evidence_refs and any(
-        record.result
-        and isinstance(
-            record.result.result,
-            (
-                BuildResult,
-                CatalogResult,
-                DetailsResult,
-                ComparisonResult,
-            ),
-        )
+        record.result and _is_auto_expandable(record.result.result)
         for record in selected
     ):
         resolved_selection = resolved_selection.model_copy(
@@ -609,16 +745,7 @@ def resolve_result_selection(
                     dict.fromkeys(
                         ref
                         for record in selected
-                        if record.result
-                        and isinstance(
-                            record.result.result,
-                            (
-                                BuildResult,
-                                CatalogResult,
-                                DetailsResult,
-                                ComparisonResult,
-                            ),
-                        )
+                        if record.result and _is_auto_expandable(record.result.result)
                         for ref in record.result.evidence_refs
                     )
                 )
@@ -628,11 +755,16 @@ def resolve_result_selection(
 
 
 def _derive_part(
-    selection: ResultSelection, records: list[ToolRecord]
+    selection: ResultSelection,
+    records: list[ToolRecord],
+    *,
+    context: ToolContext | None = None,
 ) -> TaskFinalCandidate:
     if selection.task_index is None:
         raise ValueError("Conversation response is not a business-task outcome")
-    resolved_selection, selected = resolve_result_selection(selection, records)
+    resolved_selection, selected = resolve_result_selection(
+        selection, records, context=context
+    )
     outcome: FinalOutcome = "ANSWERED"
     refs = set(resolved_selection.evidence_refs)
     supporting = list(resolved_selection.supporting_tool_call_ids)
@@ -688,10 +820,16 @@ def _derive_part(
 
 
 def derive_final_action(
-    submission: SubmitResults, records: list[ToolRecord]
+    submission: SubmitResults,
+    records: list[ToolRecord],
+    *,
+    context: ToolContext | None = None,
 ) -> FinalAnswerAction:
     submission = SubmitResults.model_validate(submission.model_dump())
-    parts = [_derive_part(selection, records) for selection in submission.results]
+    parts = [
+        _derive_part(selection, records, context=context)
+        for selection in submission.results
+    ]
     if len(parts) == 1:
         if parts[0].task_index != 0:
             raise ValueError("A single result must target the first requested task")

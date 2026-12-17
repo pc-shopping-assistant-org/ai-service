@@ -10,6 +10,7 @@ from pydantic import JsonValue, ValidationError
 
 from ai_service.application.activity import ActivitySink
 from ai_service.application.call_attempts import AttemptBoundary, AttemptKind
+from ai_service.application.ports.web_search import WebPageReadStatus
 from ai_service.capabilities.assistant.provenance import canonical_hash
 from ai_service.capabilities.assistant.public_contracts import AgentActivityStage
 from ai_service.capabilities.assistant.react.action_policy import (
@@ -17,11 +18,11 @@ from ai_service.capabilities.assistant.react.action_policy import (
     RequestIntent,
     TurnRoute,
     catalog_feedback,
+    has_proposal_mutation_authority,
     relevant_offer,
     required_read,
     requires_catalog,
     semantic_feedback,
-    turn_intents,
 )
 from ai_service.capabilities.assistant.react.actions import (
     ActionKind,
@@ -49,6 +50,7 @@ from ai_service.capabilities.assistant.react.contracts import (
     BuildResult,
     CatalogResult,
     ComparisonResult,
+    DetailsResult,
     ReadWebPageResult,
     ResearchResult,
     SearchCatalogArgs,
@@ -58,6 +60,7 @@ from ai_service.capabilities.assistant.react.contracts import (
     ToolName,
     ToolRecord,
     ToolResult,
+    result_web_pages,
 )
 from ai_service.capabilities.assistant.react.control_actions import (
     ControlName,
@@ -66,6 +69,7 @@ from ai_service.capabilities.assistant.react.control_actions import (
 from ai_service.capabilities.assistant.react.dialogue import validate_response
 from ai_service.capabilities.assistant.react.evidence_requirements import (
     evidence_needs,
+    ledger_supports_evidence_needs,
     non_claim,
 )
 from ai_service.capabilities.assistant.react.outcomes import (
@@ -82,6 +86,7 @@ from ai_service.capabilities.assistant.react.submission_normalization import (
 )
 from ai_service.capabilities.assistant.react.submissions import (
     catalog_choices,
+    evidence_requirements,
     is_negative_lookup_result,
     is_unavailable_tool_result,
 )
@@ -107,6 +112,10 @@ from ai_service.capabilities.assistant.requirements.pending_resolution import (
     PendingResolution,
 )
 from ai_service.capabilities.assistant.requirements.resolver import DraftItem
+from ai_service.capabilities.assistant.requirements.tasks import (
+    TaskDraftBatch,
+    validate_requirement_build_spans,
+)
 from ai_service.capabilities.assistant.requirements.units import verify_quantity
 from ai_service.capabilities.assistant.requirements.user_admission import (
     UserRequirementReceipt,
@@ -567,9 +576,7 @@ def build_loop_nodes(
         )
         policy = runtime.policy(state)
         intents: frozenset[RequestIntent] = frozenset()
-        if policy.mode == RoutingMode.RULE_BASED:
-            intents = turn_intents(state["message"], ctx, transcript)
-        elif policy.mode == RoutingMode.LLM and state.get("turn_route"):
+        if policy.mode == RoutingMode.LLM and state.get("turn_route"):
             intents = TurnRoute.model_validate(state["turn_route"]).relevant()
             if feedback and feedback.code == "MISSING_EVIDENCE" and policy.routing_recovery:
                 # Independent validation can contradict even a well-formed route.
@@ -595,7 +602,22 @@ def build_loop_nodes(
             and entry.result.result.receipt.outcome == "BUILT"
             for entry in entries
         )
-        if state.get("unsupported_repair") or state.get("tool_calls", 0) >= runtime.limits.max_tool_calls:
+        eligible_controls = allowed_controls(transcript, ctx, feedback, state["message"])
+        if not ctx.build_mutation_allowed and not ctx.pending_build_continuation_available:
+            eligible_controls = tuple(
+                name
+                for name in eligible_controls
+                if name != ControlName.PROPOSE_REQUIREMENTS
+            )
+        if (
+            state.get("unsupported_repair")
+            or state.get("tool_calls", 0) >= runtime.limits.max_tool_calls
+            or (
+                feedback is not None
+                and feedback.code == "MIXED_CONTROL_TOOL_BATCH"
+                and bool(eligible_controls)
+            )
+        ):
             exposed: tuple[ToolName, ...] = ()
         elif has_completed_build and explicit_build_only:
             exposed = (
@@ -608,7 +630,7 @@ def build_loop_nodes(
         eligible = ActionOffer(
             step=count + 1,
             tools=exposed,
-            controls=allowed_controls(transcript, ctx, feedback, state["message"]),
+            controls=eligible_controls,
         )
         relevant = relevant_offer(eligible, intents)
         if (policy.mode == RoutingMode.LLM and eligible.tools and not relevant.tools
@@ -673,24 +695,96 @@ def build_loop_nodes(
                 "last_rejection_reason": getattr(model, "last_rejection_reason", None)
                 if decision is None
                 else None,
+                "last_rejection_code": getattr(model, "last_rejection_code", None)
+                if decision is None
+                else None,
                 "phase": ReActPhase.REGISTER_REQUEST.code
                 if decision and decision.registration is not None
                 else ReActPhase.DECIDED.code,
             },
         )
 
+    def _propose_authorized(
+        state: FlexibleState, ctx: ToolContext, action: ProposeRequirementsAction
+    ) -> bool:
+        expected_id = runtime.pending_build_continuation_task_id(state, ctx)
+        return has_proposal_mutation_authority(
+            read_only_turn=ctx.read_only_turn,
+            build_mutation_allowed=ctx.build_mutation_allowed,
+            continuation_task_id=action.continuation_task_id,
+            expected_continuation_task_id=expected_id,
+        )
+
+    def _reject_unauthorized_propose(
+        state: FlexibleState, ctx: ToolContext
+    ) -> FlexibleState:
+        observe_action("action_rejected", reason="BUILD_MUTATION_NOT_AUTHORIZED")
+        expected_id = runtime.pending_build_continuation_task_id(state, ctx)
+        if expected_id is not None:
+            return repair_or_fallback(
+                state,
+                "INVALID_ACTION",
+                [
+                    (
+                        f"propose_requirements requires continuation_task_id='{expected_id}' "
+                        "ONLY when the user is answering the pending PC build clarification; "
+                        "for standalone product shopping or another topic, use catalog/research tools or respond directly."
+                    )
+                ],
+                next_actions=[
+                    a for a in ActionKind if a != ActionKind.ASK_CLARIFICATION
+                ],
+            )
+        return repair_or_fallback(
+            state,
+            "INVALID_ACTION",
+            [
+                (
+                    "propose_requirements is only allowed for PC build requests; "
+                    "use catalog/research tools or respond directly for standalone product shopping."
+                )
+            ],
+            next_actions=[
+                a
+                for a in ActionKind
+                if a not in {ActionKind.PROPOSE_REQUIREMENTS, ActionKind.ASK_CLARIFICATION}
+            ],
+        )
+
     async def validate(state: FlexibleState) -> FlexibleState:
         if state.get("decision") is None:
+            if pending := state.get("unsupported_repair"):
+                ctx_check = runtime.current(state)
+                original_prop = ProposeRequirementsAction.model_validate(
+                    pending["receipt"]["proposed"]
+                )
+                if _propose_authorized(state, ctx_check, original_prop):
+                    return ask_unsupported(state)
             reason = state.get("last_rejection_reason")
+            rejection_code = state.get("last_rejection_code") or "INVALID_ACTION"
             prev_feedback = (
                 RepairFeedback.model_validate(state["repair_feedback"])
                 if state.get("repair_feedback")
                 else None
             )
+            missing_items: list[str] = (
+                [reason] if isinstance(reason, str) and reason else []
+            )
+            if rejection_code == "PLAIN_TEXT_NOT_ALLOWED":
+                if prev_feedback and prev_feedback.code in {
+                    "MISSING_EVIDENCE",
+                    "TASK_INCOMPLETE",
+                }:
+                    rejection_code = prev_feedback.code
+                    for prior_item in prev_feedback.missing_fields:
+                        if prior_item not in missing_items:
+                            missing_items.append(prior_item)
+                else:
+                    rejection_code = "INVALID_ACTION"
             return repair_or_fallback(
                 state,
-                "INVALID_ACTION",
-                [reason] if isinstance(reason, str) and reason else None,
+                rejection_code,
+                missing_items[:6] or None,
                 next_actions=prev_feedback.allowed_next_actions
                 if prev_feedback
                 and prev_feedback.allowed_next_actions != list(ActionKind)
@@ -698,10 +792,15 @@ def build_loop_nodes(
             )
         decision = decode_flexible_decision(state["decision"])
         action = decision.action
+        ctx = runtime.current(state)
         if pending := state.get("unsupported_repair"):
+            original = ProposeRequirementsAction.model_validate(pending["receipt"]["proposed"])
+            if not _propose_authorized(state, ctx, original):
+                return _reject_unauthorized_propose(state, ctx)
             if not isinstance(action, ProposeRequirementsAction) or action.source_text:
                 return ask_unsupported(state)
-            original = ProposeRequirementsAction.model_validate(pending["receipt"]["proposed"])
+            if not _propose_authorized(state, ctx, action):
+                return ask_unsupported(state)
             remaining = list(action.draft.items)
             for item in original.draft.items:
                 if item in remaining:
@@ -713,7 +812,10 @@ def build_loop_nodes(
                     (
                         candidate
                         for candidate in remaining
-                        if candidate.model_copy(update={"predicate": item.predicate}) == item
+                        if candidate.model_copy(
+                            update={"subject": item.subject, "predicate": item.predicate}
+                        )
+                        == item
                     ),
                     None,
                 )
@@ -722,7 +824,6 @@ def build_loop_nodes(
                 remaining.remove(replacement)
             if remaining:
                 return ask_unsupported(state)
-        ctx = runtime.current(state)
         entries = runtime.records(state)
         offer = runtime.offer(state)
         control_name = decision.control_call.name if decision.control_call else None
@@ -744,8 +845,10 @@ def build_loop_nodes(
             ):
                 observe_action("action_rejected", reason="CONTROL_NOT_ELIGIBLE")
                 return repair_or_fallback(state, "INVALID_ACTION")
-        if isinstance(action, ProposeRequirementsAction) and ctx.read_only_turn:
-            return repair_or_fallback(state, "INVALID_ACTION")
+        if isinstance(action, ProposeRequirementsAction) and not _propose_authorized(
+            state, ctx, action
+        ):
+            return _reject_unauthorized_propose(state, ctx)
         if decision.control_call and decision.control_call.call_id in {
             entry.call.call_id for entry in entries
         } | {entry.call.call_id for entry in ctx.control_history}:
@@ -802,8 +905,19 @@ def build_loop_nodes(
                     else:
                         try:
                             args = TOOL_SCHEMAS[name].model_validate(call.arguments)
-                        except ValidationError:
+                        except ValidationError as exc:
                             error = ToolError.BAD_ARGUMENTS
+                            bad_fields = [
+                                ".".join(str(part) for part in (e.get("loc") or ()))
+                                or str(e.get("type") or "schema")
+                                for e in exc.errors(include_url=False, include_input=False)[:6]
+                            ]
+                            logger.warning(
+                                "[%s] tool.bad_arguments tool=%s fields=%s",
+                                str(ctx.run_id)[:8],
+                                name.value,
+                                bad_fields,
+                            )
                         else:
                             if offer and name not in offer.tools:
                                 error = ToolError.PREREQUISITE_MISSING
@@ -888,12 +1002,16 @@ def build_loop_nodes(
                 else action.answer.evidence_refs
                 + [ref for task in action.task_answers for ref in task.answer.evidence_refs]
             )
-            negative_calls = (
-                tuple(action.supporting_tool_call_ids)
-                if isinstance(action, FinalAnswerAction)
-                and action.outcome in {"INSUFFICIENT_EVIDENCE", "DEPENDENCY_UNAVAILABLE"}
-                else ()
-            )
+            if isinstance(action, FinalAnswerAction):
+                neg_list: list[str] = []
+                if action.outcome in {"INSUFFICIENT_EVIDENCE", "DEPENDENCY_UNAVAILABLE"}:
+                    neg_list.extend(action.supporting_tool_call_ids)
+                for part in action.task_answers:
+                    if part.outcome in {"INSUFFICIENT_EVIDENCE", "DEPENDENCY_UNAVAILABLE"}:
+                        neg_list.extend(part.supporting_tool_call_ids)
+                negative_calls = tuple(dict.fromkeys(neg_list))
+            else:
+                negative_calls = ()
             hint = catalog_feedback(state["message"], transcript, refs, negative_calls)
             if hint:
                 if (
@@ -971,7 +1089,47 @@ def build_loop_nodes(
                     user_message=runtime.publication.request_message if runtime.publication else state["message"],
                 )
             except AnswerValidationError as exc:
-                return repair_or_fallback(state, exc.repair_code, exc.missing_fields)
+                transcript = project_current_tools(entries, ctx)
+                user_msg = (
+                    runtime.publication.request_message
+                    if runtime.publication
+                    else state["message"]
+                )
+                completed_results = [
+                    entry.result
+                    for entry in transcript
+                    if entry.result and entry.result.status == "COMPLETED"
+                ]
+                can_finalize = (
+                    len(ctx.completion_requirements) <= 1
+                    and ledger_supports_evidence_needs(user_msg, ctx, completed_results)
+                )
+                missing_hints = list(exc.missing_fields or [])
+                if can_finalize:
+                    passage_refs = [
+                        page.passages[0].evidence_ref
+                        for item in completed_results
+                        for page in result_web_pages(item.result)
+                        if page.status == WebPageReadStatus.READABLE
+                        and page.evidence_ref
+                        and page.passages
+                    ]
+                    if passage_refs:
+                        missing_hints.append(
+                            f"submit_result.refs: pass {passage_refs[0]} in refs"
+                        )
+                return repair_or_fallback(
+                    state,
+                    exc.repair_code,
+                    missing_hints or None,
+                    next_actions=[ActionKind.FINAL_ANSWER]
+                    if can_finalize
+                    else [
+                        ActionKind.CALL_TOOL,
+                        ActionKind.CALL_TOOLS,
+                        ActionKind.FINAL_ANSWER,
+                    ],
+                )
             except ValueError:
                 transcript = project_current_tools(entries, ctx)
                 if any(
@@ -982,7 +1140,13 @@ def build_loop_nodes(
                         ctx.completion_requirements
                         or isinstance(
                             entry.result.result,
-                            (ResearchResult, ReadWebPageResult, ComparisonResult),
+                            (
+                                CatalogResult,
+                                DetailsResult,
+                                ResearchResult,
+                                ReadWebPageResult,
+                                ComparisonResult,
+                            ),
                         )
                     )
                     for entry in transcript
@@ -1098,8 +1262,13 @@ def build_loop_nodes(
                     ),
                     decision,
                 )
-            if not runtime.has_build_request(state, ctx) or not any(
-                task.kind == "BUILD" for task in ctx.completion_requirements
+            if (
+                not (
+                    ctx.build_mutation_allowed
+                    or runtime.has_admitted_build_continuation(state, ctx)
+                )
+                or not runtime.has_build_request(state, ctx)
+                or not any(task.kind == "BUILD" for task in ctx.completion_requirements)
             ):
                 return repair_or_fallback(state, "INVALID_ACTION")
             loaded = (
@@ -1140,15 +1309,62 @@ def build_loop_nodes(
                 unresolved,
                 next_actions=[a for a in ActionKind if a != ActionKind.RESPOND],
             )
+        if (
+            runtime.has_build_request(state, ctx)
+            and ctx.execution_allowed
+            and ctx.read_catalog_allowed
+            and not state.get("side_read")
+            and not state.get("pending_proposal")
+            and not state.get("pending_draft")
+            and not state.get("user_receipts")
+            and action.outcome
+            not in {"BUILT", "INFEASIBLE", "SEARCH_INCOMPLETE", "DEPENDENCY_UNAVAILABLE"}
+            and not any(task.kind == "BUILD" for task in ctx.completion_requirements)
+            and not any(
+                entry.call.name == ToolName.BUILD_PC
+                and entry.origin_run_id == ctx.run_id
+                and entry.result is not None
+                and entry.result.status == "COMPLETED"
+                for entry in entries
+            )
+        ):
+            return repair_or_fallback(
+                state,
+                "TASK_INCOMPLETE",
+                [
+                    "propose_requirements: user requested a PC build; call propose_requirements before submitting final answer"
+                ],
+                next_actions=[
+                    ActionKind.PROPOSE_REQUIREMENTS,
+                    ActionKind.ASK_CLARIFICATION,
+                ],
+            )
         transcript = project_current_tools(entries, ctx)
+        validation_ctx = ctx
+        validation_tasks = ctx.completion_requirements
+        validation_message = evidence_message(state)
+        if runtime.publication is not None and runtime.publication.is_side_answer(
+            state,
+            ctx,
+            side_read=bool(state.get("side_read", False)),
+            require_ready=False,
+        ):
+            side_ctx = ctx.model_copy(
+                update={"read_only_turn": True, "build_mutation_allowed": False}
+            )
+            side_tasks = evidence_requirements(state.get("decision"), entries, side_ctx)
+            if side_tasks and not any(task.kind == "BUILD" for task in side_tasks):
+                validation_ctx = side_ctx
+                validation_tasks = side_tasks
+                validation_message = state["message"]
         try:
             answer = validate_final_answer(
                 action,
                 [entry.result for entry in transcript if entry.result],
-                ctx,
-                ctx.completion_requirements,
+                validation_ctx,
+                validation_tasks,
                 dispatcher.service,
-                user_message=evidence_message(state),
+                user_message=validation_message,
             )
         except InvalidTaskAnswer as exc:
             return repair_or_fallback(
@@ -1271,21 +1487,45 @@ def build_loop_nodes(
         assert isinstance(action, ProposeRequirementsAction)
         ctx = runtime.current(state)
         if (
-            ctx.read_only_turn
+            not _propose_authorized(state, ctx, action)
             or not ctx.execution_allowed
             or not ctx.read_catalog_allowed
         ):
-            return repair_or_fallback(state, "INVALID_ACTION")
+            return _reject_unauthorized_propose(state, ctx)
+        raw_task_draft = state.get("task_draft")
+        if (
+            action.source_text is None
+            and raw_task_draft is not None
+            and (raw_task_draft.get("tasks") or [])
+        ):
+            try:
+                validate_requirement_build_spans(
+                    TaskDraftBatch.model_validate(raw_task_draft),
+                    list(action.draft.items),
+                )
+            except ValueError as exc:
+                observe_action("action_rejected", reason="REQUIREMENT_OUTSIDE_BUILD_SPAN")
+                return repair_or_fallback(
+                    state,
+                    "INVALID_ACTION",
+                    [
+                        (
+                            f"propose_requirements: {exc}. "
+                            "Only quote requirements from the PC build part of the message, "
+                            "not from standalone product shopping clauses."
+                        )
+                    ],
+                )
+        if state.get("pending_proposal"):
+            return repair_or_fallback(state, "PROPOSAL_CONFIRMATION_REQUIRED")
+        if state.get("pending_draft"):
+            return repair_or_fallback(state, "INVALID_ACTION", ["pending_draft"])
         loaded: FlexibleState = {}
         if draft_needs_catalog(action.draft):
             loaded = await runtime.load_catalog(state)
             if loaded:
                 state = state | loaded
         ctx = runtime.current(state)
-        if state.get("pending_proposal"):
-            return repair_or_fallback(state, "PROPOSAL_CONFIRMATION_REQUIRED")
-        if state.get("pending_draft"):
-            return repair_or_fallback(state, "INVALID_ACTION", ["pending_draft"])
         source = action.source_text or state["message"]
         budget_hints = []
         for index, item in enumerate(action.draft.items):

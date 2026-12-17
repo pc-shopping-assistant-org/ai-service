@@ -1375,7 +1375,7 @@ def main() -> None:
     parser.add_argument("--preflight", action="store_true")
     parser.add_argument("--repetitions", type=int)
     parser.add_argument("--qwen-submission-mode", choices=["native", "compact", "constrained"], default="native")
-    parser.add_argument("--routing-mode", choices=["off", "rule_based", "llm"])
+    parser.add_argument("--routing-mode", choices=["off", "llm"])
     parser.add_argument("--action-policy", choices=["A", "B", "C", "D"], default="B",
                         help="Use the observer-only source for A. B–D use the current source.")
     parser.add_argument("--output-dir", type=Path)

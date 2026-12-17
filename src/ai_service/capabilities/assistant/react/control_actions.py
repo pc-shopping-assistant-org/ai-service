@@ -88,27 +88,17 @@ def control_input(name: ControlName, records: list[ToolRecord]) -> type[Contract
 
 CONTROL_DESCRIPTIONS = {
     ControlName.PROPOSE_REQUIREMENTS: (
-        "Extract only new or changed requirements with exact quotes. Keep unchanged requirements in state. "
-        "Numeric value + unit; missing unit stays unresolved. "
-        'Budget: subject="SETUP", predicate="budget", target="GOAL", operator="LTE", numeric value in VND. '
-        'Workload: subject="WORKLOAD", predicate="use_case", target="GOAL", operator="EQ", value one of '
+        "Extract ONLY whole-PC build/modification requirements (never standalone shopping) with verbatim `quote`. "
+        "Call ALONE. Set `continuation_task_id=pending.task_message_id` only when answering a pending build. "
+        'Goals (target="GOAL"): '
+        'SETUP.budget (LTE, VND); '
+        'WORKLOAD.use_case in ['
         + ", ".join(profile.value for profile in UseCaseProfile)
-        + "; never guess a profile. "
-        'Optimization priority (only when user explicitly states one; never guess): subject="SETUP", '
-        'predicate="objective", target="GOAL", operator="EQ", value one of PERFORMANCE, BALANCED, UPGRADE_FRIENDLY. '
-        'RAM/storage: subject="RAM"/"STORAGE", predicate="capacity", numeric value with GB/TB; '
-        'SSD/HDD: subject="STORAGE", predicate="media", text value; '
-        'PSU wattage: subject="PSU", predicate="wattage", unit="W"; GPU VRAM: subject="GPU", predicate="vram_gb", unit="GB"; '
-        "also supports brand, model, socket, ram_type, form_factor, cooler_type, efficiency_rating, modular, chipset, wifi, color, interface. "
-        'Use operator="NEQ" to exclude/avoid a brand, model, spec, or use predicate="identity", operator="NEQ", value="CURRENT" '
-        "to swap/exclude the current part of that slot in saved_build. "
-        "To modify, swap, upgrade, exclude, or add constraints to an existing saved_build, ALWAYS call propose_requirements first; "
-        "search_catalog only inspects products and never updates saved_build. "
-        "Capacity/hard constraints are HARD; preferences SOFT. Exact identity text resolves through catalog. "
-        "Owned uses RESOURCE; paid pins use identity requirements. "
-        "If subject/predicate already exists, SET/CLEAR must copy its target_id from context; do not add a second budget. "
-        "source_text is only your own suggestion (requires consent). "
-        "Always call propose_requirements alone in its own step; never combine it with search or research tools in the same batch."
+        + "] (never guess); "
+        'SETUP.objective in [PERFORMANCE, BALANCED, UPGRADE_FRIENDLY]. '
+        'Parts/accessories (target="REQUIREMENT"; owned="RESOURCE"): numeric+unit (GB/TB/W); '
+        'operator="NEQ" excludes or swaps saved_build slot (predicate="identity", value="CURRENT"). '
+        "Call first to edit saved_build; copy existing `target_id` when updating/clearing."
     ),
     ControlName.ASK_CLARIFICATION: (
         "Ask for missing OS and version if needed for driver lookup. Never guess the OS."
@@ -116,12 +106,15 @@ CONTROL_DESCRIPTIONS = {
     ControlName.SUBMIT_RESULT: (
         "For an unresolved lookup, select its call ID in calls without citing unrelated products. "
         "Submit final verified answers with supporting evidence citations (refs/build_ref/calls) "
-        "after research or catalog lookup. One comparison is one result covering all selected products. "
-        "ALWAYS provide a clear, helpful user-facing consultation in `explanation` (directly answer the user, "
-        "explain why recommended items fit, compare key differences/tradeoffs, and mention products naturally "
-        "by exact catalog name so the UI links them; do not dump a bare product/price list because the UI "
-        "renders verified product cards and build tables automatically; never invent URLs, prices, or specs). "
-        "Use `quotes` for exact web excerpts."
+        "for the products/sources actually relevant to your answer after research or catalog lookup. "
+        "One comparison is one result covering all selected products. "
+        "ALWAYS provide a clear, helpful user-facing consultation in clean Markdown in `explanation` "
+        "(directly answer the user, explain why recommended items fit, compare verified differences/tradeoffs "
+        "only across compatible units, state data limits instead of speculating features from price, "
+        "cite exact prices/differences, and mention products naturally by exact catalog name so the UI "
+        "links them; never emit HTML tags, raw internal field names, bare price lists, or raw URLs). "
+        "For web/research sources, prefer passing returned passage refs like 'web:...#p1' directly in `refs` "
+        "(the server attaches the exact source excerpt automatically); `quotes` is only needed for custom verbatim substrings."
     ),
 }
 
@@ -132,14 +125,33 @@ def allowed_controls(
     repair: RepairFeedback | None,
     message: str = "",
 ) -> tuple[ControlName, ...]:
+    from .action_policy import requests_build
     from .dialogue import lookup_clarification
 
     controls = []
     if context and not records and lookup_clarification(message or context.task_message or "", context):
         controls.append(ControlName.ASK_CLARIFICATION)
-    if (context is None or not context.read_only_turn) and (
-        context is None or context.pending is None or context.pending.proposal is None
-    ):
+    can_propose_build = (
+        requests_build(message)
+        if context is None
+        else (
+            not context.read_only_turn
+            and (
+                context.build_mutation_allowed
+                or context.pending_build_continuation_available
+                or requests_build(message)
+            )
+            and (
+                context.pending is None
+                or (
+                    context.pending.proposal is None
+                    and context.pending.resolution is None
+                    and context.pending.task_selection is None
+                )
+            )
+        )
+    )
+    if can_propose_build:
         controls.append(ControlName.PROPOSE_REQUIREMENTS)
     if records or (context and context.saved_build):
         controls.append(ControlName.SUBMIT_RESULT)
@@ -260,6 +272,7 @@ def normalize_control(
         action = ProposeRequirementsAction(
             draft=draft,
             source_text=bound_source_text,
+            continuation_task_id=quoted.continuation_task_id,
         )
         return FlexibleDecision(action=action, control_call=call)
     if name == ControlName.ASK_CLARIFICATION:
@@ -280,12 +293,12 @@ def submission_decision(
     """Both native and constrained responses enter the same validation path."""
     validated = control_input(ControlName.SUBMIT_RESULT, records).model_validate(arguments)
     submitted = ResultSubmissionInput.model_validate(
-        validated.model_dump()
+        validated.model_dump(exclude_unset=True)
     ).submission()
     if (context and context.task_message and len(submitted.results) == 1
             and all(task.kind == "ANSWER" for task in context.completion_requirements)):
         for selection in submitted.results:
-            _, selected = resolve_result_selection(selection, records)
+            _, selected = resolve_result_selection(selection, records, context=context)
             for row in selected:
                 if row.call.name != ToolName.SEARCH_CATALOG or not row.result:
                     continue
@@ -361,9 +374,11 @@ def submission_decision(
                             if selection.explanation:
                                 selection.explanation = link.sub(r"\1", selection.explanation)
     if len(submitted.results) == 1 and submitted.results[0].task_index is None:
-        selection, rows = resolve_result_selection(submitted.results[0], records)
+        selection, rows = resolve_result_selection(
+            submitted.results[0], records, context=context
+        )
         response = RespondAction.model_validate(selected_answer(selection, rows).model_dump())
         return FlexibleDecision(action=response, control_call=call)
     return FlexibleDecision(
-        action=derive_final_action(submitted, records), control_call=call
+        action=derive_final_action(submitted, records, context=context), control_call=call
     )

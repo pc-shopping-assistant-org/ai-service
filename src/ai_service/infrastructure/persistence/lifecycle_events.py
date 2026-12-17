@@ -107,12 +107,7 @@ async def emit_terminal(
             flexible=to_public_flexible(snapshot.flexible, snapshot.requirement_state),
             products=public_tool_products(
                 [ToolRecord.model_validate(row) for row in values.get("ledger", [])],
-                None
-                if snapshot.flexible.response is not None
-                and not snapshot.flexible.response.evidence_refs
-                else selected.evidence_refs
-                if selected
-                else [],
+                list(selected.evidence_refs) if selected is not None else [],
                 answer_text=values["answer"],
                 run_id=run["id"],
             ),

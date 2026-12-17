@@ -32,6 +32,7 @@ from ai_service.capabilities.assistant.react.contracts import (
     MAX_CATALOG_FIELDS,
     MAX_NATIVE_TOOL_CALLS,
     TOOL_SCHEMAS,
+    TOP_LEVEL_CATALOG_KEYS,
     AnswerCandidate,
     BuildResult,
     CatalogBinding,
@@ -54,6 +55,9 @@ from ai_service.capabilities.assistant.react.control_actions import (
     control_input,
     normalize_control,
     submission_decision,
+)
+from ai_service.capabilities.assistant.react.evidence_requirements import (
+    requests_catalog_specs,
 )
 from ai_service.capabilities.assistant.react.model_contracts import (
     RequirementInput,
@@ -102,7 +106,9 @@ REACT_PROTOCOL_VERSION = "compact-native-tools-v9"
 logger = logging.getLogger(__name__)
 
 REACT_SYSTEM_PROMPT = (
-    "You are the gearPC assistant. Respond naturally in the user's language. "
+    "You are the gearPC assistant. Respond naturally in the user's language—always "
+    "write replies and submit_result's explanation in the user's conversation language "
+    "even when retrieved web sources or product specs are in another language. "
     "Use accepted requirements, saved build, pending context and published history "
     "to understand follow-ups such as 'that part' or 'the proposed change'. "
     "Answer brief greetings, questions about pending work, and general PC/hardware/gear "
@@ -110,11 +116,23 @@ REACT_SYSTEM_PROMPT = (
     "For requested catalog, comparison or build results, use the appropriate tools "
     "and submit_result with selected evidence. Always write a clear, helpful consultation "
     "in submit_result's explanation field (direct recommendation, key tradeoffs/fit analysis, "
-    "natural exact catalog names; never a bare product/price dump or raw URLs). "
+    "natural exact catalog names; clean Markdown prose only—never HTML tags like <br>, "
+    "internal schema field names like refresh_hz or in_stock, bare product/price dumps, or raw URLs). "
+    "Only compare values with the same meaning and compatible units (never compare runtime hours "
+    "against battery capacity in mAh as battery life). Never speculate unverified quality, features, "
+    "EQ, microphone clarity, or compatibility from price or product name when specs are missing—"
+    "state the missing data honestly (or research if needed), avoid absolute 'best' claims without "
+    "sufficient evidence, and cite exact prices or exact price differences rather than rough multipliers. "
     "If build_result is already in context, "
     "submit it with submit_result. Do not substitute generic advice "
-    "for a requested build. If new requirements are present, call propose_requirements first; "
-    "otherwise reply in plain text to ask for missing required input. "
+    "for a requested build. Use propose_requirements ONLY for whole-system PC builds, "
+    "valid PC-build modifications, or answering a pending PC build "
+    "(set continuation_task_id to pending.task_message_id). "
+    "Do not treat standalone product preferences (budget, specs, features) as PC-build requirements—"
+    "use catalog or research tools directly for standalone products. "
+    "A pending PC build in context is a waiting task, not the default goal if the user asks about "
+    "a separate product. After a control action or repair, continue fulfilling all remaining obligations. "
+    "If required input is missing, reply in plain text to ask for it. "
     "A core build requires budget and workload. Brand, appearance and paid accessories "
     "are optional; do not delay a requested build to ask about them. "
     "Do not end with a promise to search or build later: work stops when you reply. "
@@ -126,7 +144,14 @@ REACT_SYSTEM_PROMPT = (
     "Catalog tools establish current prices/stock/identity. Saved build prices are "
     "historical. UNRANKED builds establish budget/compatibility only; do not claim "
     "optimal performance, benchmark scores or FPS for them. For research tools, "
-    "preserve exact quotes and select returned fact refs. Strictly refuse out-of-scope, "
+    "preserve exact quotes and select returned fact or passage refs covering every "
+    "researched product. You have no personal hands-on product experience: never claim "
+    "you personally used or tested a product, clearly distinguish official manufacturer "
+    "claims from independent reviews and your own interpretation, and when research "
+    "covers only some requested products or lacks independent reviews, summarize only "
+    "verified sources and state the missing products or evidence explicitly. Never write "
+    "internal evidence or passage reference IDs (such as web:...#pN or catalog:...) in "
+    "user-facing prose; the system renders source citations automatically. Strictly refuse out-of-scope, "
     "inappropriate, or non-PC/non-store requests (unrelated trivia, coding, writing, NSFW/profanity, "
     "politics, medical, etc.) with a brief polite refusal redirecting to PC/gear shopping—never "
     "call tools or fulfill the off-topic request. Missing benchmark conditions remain "
@@ -271,6 +296,24 @@ def _tool_description(name: ToolName) -> str:
     return f"Execute {name.value} using validated arguments."
 
 
+def _available_catalog_spec_keys(records: list[ToolRecord], limit: int) -> list[str]:
+    """Collect unique canonical technical spec keys across current catalog results."""
+    keys: dict[str, None] = {}
+    for row in records:
+        payload = row.result.result if row.result and row.result.status == "COMPLETED" else None
+        if not isinstance(payload, (CatalogResult, DetailsResult, ComparisonResult)):
+            continue
+        products = [payload.product] if isinstance(payload, DetailsResult) else payload.products
+        for product in products:
+            for key in product.selectable_catalog_keys():
+                if key in TOP_LEVEL_CATALOG_KEYS:
+                    continue
+                keys[key] = None
+                if len(keys) >= limit:
+                    return list(keys)
+    return list(keys)
+
+
 def _has_catalog_evidence(records: list[ToolRecord]) -> bool:
     return any(
         row.result and row.result.status == "COMPLETED" and row.result.evidence_refs
@@ -348,6 +391,8 @@ def _resolve_catalog_selection(
     result: dict[str, Any],
     choices: tuple[CatalogChoice, ...],
     menu: dict[str, tuple[int, str]],
+    *,
+    require_specs: bool = True,
 ) -> list[CatalogBinding]:
     indices = _handles(result.pop("evidence", None), len(choices), required=True)
     selected = [choices[i - 1] for i in indices]
@@ -360,9 +405,20 @@ def _resolve_catalog_selection(
         if product not in indices or not choices[product - 1].ref:
             raise ValueError("Missing-spec marker outside selected products")
     spec_handles = _spec_handles(result.pop("specs", []), menu)
-    has_selected_product = any(c.ref and c.keys for c in selected)
-    if has_selected_product and not spec_handles and not missing_for:
-        raise ValueError("Select at least one field handle or report missing_specs_for")
+    has_selected_technical_specs = any(
+        c.ref and any(k not in TOP_LEVEL_CATALOG_KEYS for k in c.keys)
+        for c in selected
+    )
+    if require_specs and has_selected_technical_specs and not spec_handles and not missing_for:
+        sample = [
+            handle
+            for handle, (product, key) in menu.items()
+            if product in indices and key not in TOP_LEVEL_CATALOG_KEYS
+        ][:6]
+        sample_hint = f" (e.g. {', '.join(sample)})" if sample else ""
+        raise ValueError(
+            f"Select at least one field handle in specs{sample_hint} or report missing_specs_for"
+        )
     if len(spec_handles) + len(missing_for) > MAX_CATALOG_FIELDS:
         raise ValueError("Too many selected fields")
     bindings: list[CatalogBinding] = []
@@ -418,8 +474,25 @@ def _build_react_request_internal(
                 field for field in schema["required"] if field != "kind"
             ]
         description = CONTROL_DESCRIPTIONS[name]
-        if name == ControlName.SUBMIT_RESULT and not _has_catalog_evidence(records):
-            schema["properties"]["results"]["items"]["properties"].pop("specs", None)
+        if name == ControlName.SUBMIT_RESULT:
+            avail_keys = (
+                _available_catalog_spec_keys(
+                    records, limits.max_catalog_field_handles
+                )
+                if _has_catalog_evidence(records)
+                else []
+            )
+            if not avail_keys:
+                schema["properties"]["results"]["items"]["properties"].pop("specs", None)
+            elif not choices:
+                spec_prop = schema["properties"]["results"]["items"]["properties"].get("specs")
+                if isinstance(spec_prop, dict):
+                    spec_prop["description"] = (
+                        "Optional technical specification keys to display (leave [] for recommendations, "
+                        "general consultations, or when only price/stock are needed; use N:key per product "
+                        "where N is 1-based in refs; use N: only when a user-requested spec is missing). "
+                        f"Available keys: {', '.join(avail_keys)}."
+                    )
         if compact and context is not None and name == ControlName.SUBMIT_RESULT:
             _compact_submission(schema, records, context)
             description = "Submit one grounded answer. Use refs for facts, calls for missing data, exact quotes for web sources."
@@ -455,11 +528,22 @@ def _build_react_request_internal(
             item["required"] = ["explanation", "evidence"]
             menu = {i: c.label for i, c in enumerate(choices, 1)}
             instruction += (
-                " Use explanation and evidence (array of relevant menu numbers) in results[0]. "
-                "If requested specs are missing, identify the products and state the limitation. "
+                " Use explanation and evidence (array of menu numbers for products actually relevant to your answer) in results[0]. "
+                "If user-requested specs are missing, identify the products and state the limitation. "
                 "Catalog evidence menu: " + json.dumps(menu, ensure_ascii=False)
             )
-            if field_menu and has_products:
+            spec_required = requests_catalog_specs(
+                (context.task_message if context else None) or message, context
+            )
+            has_technical_specs = (
+                any(key not in TOP_LEVEL_CATALOG_KEYS for _, key in field_menu.values())
+                if field_menu
+                else any(
+                    c.ref and any(k not in TOP_LEVEL_CATALOG_KEYS for k in c.keys)
+                    for c in choices
+                )
+            )
+            if field_menu and has_products and has_technical_specs:
                 product_indices = [i for i, c in enumerate(choices, 1) if c.ref is not None]
                 item["properties"]["specs"] = {
                     "type": "array",
@@ -470,20 +554,34 @@ def _build_react_request_internal(
                     "type": "array",
                     "maxItems": len(product_indices),
                     "items": {"type": "integer", "enum": product_indices},
-                    "description": "Product numbers from evidence missing a requested catalog spec. Leave [] if all requested specs are present.",
+                    "description": "Product numbers from evidence missing a user-requested catalog spec. Leave [] if no specific spec was requested or all requested specs are present.",
                 }
-                if all_products:
+                if all_products and spec_required:
                     item["required"] = ["explanation", "evidence", "specs"]
                 instruction += (
-                    " In specs, select ONLY the specific requested 'N:key' handles for products in evidence"
-                    " (do not select unrelated keys). If a requested spec is absent from catalog for product N,"
-                    " include N in missing_specs_for (otherwise omit or []). Available handles: "
+                    " In specs, optionally select only the 'N:key' handles relevant to each product in evidence"
+                    " (leave [] for general recommendations/consultations or when only price/stock are needed; do not select unrelated keys)."
+                    " Include N in missing_specs_for ONLY when a user-requested spec is absent from catalog for product N"
+                    " (otherwise omit or []). Available handles: "
                     + json.dumps(list(field_menu), ensure_ascii=False, separators=(",", ":"))
                 )
+            elif has_products and not has_technical_specs:
+                item["properties"].pop("specs", None)
+                if spec_required:
+                    product_indices = [
+                        i for i, c in enumerate(choices, 1) if c.ref is not None
+                    ]
+                    item["properties"]["missing_specs_for"] = {
+                        "type": "array",
+                        "maxItems": len(product_indices),
+                        "items": {"type": "integer", "enum": product_indices},
+                        "description": "Product numbers from evidence missing a user-requested catalog spec.",
+                    }
             elif has_products and "specs" in item["properties"]:
                 item["properties"]["specs"]["description"] = (
-                    "Use exact specification keys or N:key where N is the position "
-                    "in your evidence array starting at 1. Use N: for missing data."
+                    "Optional technical specification keys per product (use N:key where N is the "
+                    "1-based position in your evidence array; use N: only when a user-requested spec is missing; "
+                    "leave [] for recommendations/general consultations)."
                 )
     system_prompt_only = REACT_SYSTEM_PROMPT
     repair_feedback_text = ""
@@ -507,20 +605,77 @@ def _build_react_request_internal(
     if context is not None:
         context = ToolContext.model_validate(context.model_dump())
         controls = context.control_history
+        raw_requirements = context.requirements.model_dump(mode="json")
+        compact_requirements = {
+            key: value
+            for key, value in raw_requirements.items()
+            if key == "revision" or (key != "schema_version" and value not in ({}, [], None))
+        }
+        active_build_turn = (
+            context.build_mutation_allowed
+            or latest_build is not None
+            or (
+                context.pending is None
+                and any(task.kind == "BUILD" for task in context.completion_requirements)
+            )
+        )
+        projected_requirements = (
+            compact_requirements
+            if active_build_turn
+            else {"revision": context.requirements.revision}
+        )
         context_payload: dict[str, Any] = {
-            "requirements": context.requirements.model_dump(mode="json"),
+            "requirements": projected_requirements,
         }
         req_state_sections["requirements"] = context_payload["requirements"]
+        waiting_build_only = (
+            context.pending is not None
+            and not active_build_turn
+            and bool(context.completion_requirements)
+            and all(task.kind == "BUILD" for task in context.completion_requirements)
+        )
+        if context.completion_requirements and not waiting_build_only:
+            obligations = [
+                {
+                    "index": index,
+                    "kind": task.kind,
+                    **(
+                        {"product_ids": [str(pid) for pid in task.product_ids]}
+                        if task.product_ids
+                        else {}
+                    ),
+                }
+                for index, task in enumerate(context.completion_requirements)
+            ]
+            context_payload["obligations"] = obligations
+            req_state_sections["obligations"] = obligations
         if context.pending is not None:
-            context_payload["pending"] = context.pending.model_dump(mode="json")
+            pending_payload = context.pending.model_dump(mode="json")
+            if not active_build_turn and len(compact_requirements) > 1:
+                pending_payload["waiting_requirements"] = compact_requirements
+            context_payload["pending"] = pending_payload
             req_state_sections["pending"] = context_payload["pending"]
-            if context.pending.missing_fields and not context.read_only_turn:
+            if (
+                context.pending.missing_fields
+                and (
+                    context.build_mutation_allowed
+                    or context.pending_build_continuation_available
+                )
+                and not context.read_only_turn
+            ):
+                cont_id_hint = (
+                    f" (set continuation_task_id='{context.pending.task_message_id}')"
+                    if context.pending.task_message_id is not None
+                    else ""
+                )
                 pending_instr = (
-                    " If the latest user message supplies or changes a requirement for the pending build, "
-                    "call propose_requirements before replying. A short budget or workload answer "
-                    "to the pending question counts as user input. Copy a short reply verbatim into quote. "
-                    "Side questions can be answered "
-                    "while preserving the pending build."
+                    " Pending context represents a waiting PC build task, NOT the default goal for a new topic. "
+                    "If the latest user message supplies or changes a requirement for the pending build, "
+                    f"call propose_requirements before replying{cont_id_hint}. "
+                    "A short budget or workload answer to the pending question counts as user input; "
+                    "copy it verbatim into quote. "
+                    "Side questions or standalone product shopping can be answered with catalog/research tools "
+                    "or plain text without calling propose_requirements while preserving the pending build."
                 )
                 instruction += pending_instr
                 system_prompt_only += pending_instr
@@ -553,6 +708,7 @@ def _build_react_request_internal(
         instruction += " Application context (data): " + json.dumps(
             context_payload,
             ensure_ascii=False,
+            separators=(",", ":"),
         )
     elif latest_build is not None:
         projected_build = project_build_result(latest_build)
@@ -560,6 +716,7 @@ def _build_react_request_internal(
         instruction += " Application context (data): " + json.dumps(
             {"build_result": projected_build},
             ensure_ascii=False,
+            separators=(",", ":"),
         )
     messages: list[BaseMessage] = [SystemMessage(instruction), HumanMessage(message)]
     pairs: list[tuple[int, ToolCall, str]] = []
@@ -718,10 +875,7 @@ def _requires_single_tool_call(
     tool_actions = {ActionKind.CALL_TOOL, ActionKind.CALL_TOOLS}
     if not tool_actions.intersection(repair.allowed_next_actions):
         return True
-    return repair.code == "INVALID_ACTION" and any(
-        "cannot be combined with" in item or "Only one control action" in item
-        for item in repair.missing_fields
-    )
+    return repair.code == "MIXED_CONTROL_TOOL_BATCH"
 
 
 def parse_flexible_response(
@@ -734,6 +888,7 @@ def parse_flexible_response(
     context: ToolContext | None = None,
     transcript: list[ToolRecord] | None = None,
     rejection_out: list[str] | None = None,
+    rejection_code_out: list[str] | None = None,
 ) -> FlexibleDecision | None:
     """Reject malformed native protocol; plain text never asserts task completion."""
     if response.invalid_tool_calls:
@@ -784,6 +939,8 @@ def parse_flexible_response(
                     )
                 )
                 if len(calls) > 1 and business_names:
+                    if rejection_code_out is not None:
+                        rejection_code_out.append("MIXED_CONTROL_TOOL_BATCH")
                     reason = (
                         f"Control action ({', '.join(control_names)}) cannot be combined with "
                         f"business tools ({', '.join(business_names)}) in the same step because "
@@ -791,6 +948,8 @@ def parse_flexible_response(
                         "in its own step first, or call only read/business tools together."
                     )
                 elif len(calls) > 1:
+                    if rejection_code_out is not None:
+                        rejection_code_out.append("MIXED_CONTROL_TOOL_BATCH")
                     reason = (
                         f"Only one control action may be called per step "
                         f"(got: {', '.join(control_names)}). Call one control action alone."
@@ -831,14 +990,44 @@ def parse_flexible_response(
             and kind not in repair.allowed_next_actions
             and decision.action.kind not in repair.allowed_next_actions
         ):
-            if rejection_out is not None:
-                allowed_names = ", ".join(
-                    a.value if hasattr(a, "value") else str(a)
-                    for a in repair.allowed_next_actions
-                )
+            elig_controls = allowed_controls(records, context, repair, message)
+            offered_actions: list[str] = []
+            if (
+                ActionKind.FINAL_ANSWER in repair.allowed_next_actions
+                and ControlName.SUBMIT_RESULT in elig_controls
+            ):
+                offered_actions.append(ControlName.SUBMIT_RESULT.value)
+            if (
+                ActionKind.PROPOSE_REQUIREMENTS in repair.allowed_next_actions
+                and ControlName.PROPOSE_REQUIREMENTS in elig_controls
+            ):
+                offered_actions.append(ControlName.PROPOSE_REQUIREMENTS.value)
+            if (
+                ActionKind.ASK_CLARIFICATION in repair.allowed_next_actions
+                and ControlName.ASK_CLARIFICATION in elig_controls
+            ):
+                offered_actions.append(ControlName.ASK_CLARIFICATION.value)
+            if {ActionKind.CALL_TOOL, ActionKind.CALL_TOOLS}.intersection(
+                repair.allowed_next_actions
+            ):
+                offered_actions.extend(name.value for name in allowed)
+            offered_text = ", ".join(dict.fromkeys(offered_actions)) or ", ".join(
+                a.value if hasattr(a, "value") else str(a)
+                for a in repair.allowed_next_actions
+            )
+            if isinstance(decision.action, RespondAction):
+                if rejection_code_out is not None:
+                    rejection_code_out.append("PLAIN_TEXT_NOT_ALLOWED")
+                if rejection_out is not None:
+                    rejection_out.append(
+                        f"Plain text reply is not allowed here; call one of the available tools/controls: {offered_text}."[
+                            :240
+                        ]
+                    )
+            elif rejection_out is not None:
                 action_name = str(decision.action.kind)
                 rejection_out.append(
-                    f"Action {action_name} is not allowed; expected one of: {allowed_names}"[
+                    f"Action {action_name} is not allowed; call one of: {offered_text}."[
                         :240
                     ]
                 )
@@ -885,6 +1074,7 @@ class NativeFlexibleModel:
         self._model: ToolCallingModel | None = None
         self.text_sink = text_sink
         self.last_rejection_reason: str | None = None
+        self.last_rejection_code: str | None = None
 
     async def decide(
         self,
@@ -895,6 +1085,7 @@ class NativeFlexibleModel:
         context: ToolContext | None = None,
     ) -> FlexibleDecision | None:
         self.last_rejection_reason = None
+        self.last_rejection_code = None
         mode = SubmissionMode(getattr(self.provider, "submission_mode", SubmissionMode.NATIVE))
         choices: tuple[CatalogChoice, ...] = ()
         choice_scope = None
@@ -1016,9 +1207,19 @@ class NativeFlexibleModel:
                     raise ValueError("Expected one submission")
                 results = raw["results"]
                 fields = schemas[0]["parameters"]["properties"]["results"]["items"]["properties"]
+                allowed_fields = set(fields.keys()) | (
+                    {
+                        key
+                        for key in ("specs", "missing_specs_for")
+                        if isinstance(results, list)
+                        and len(results) == 1
+                        and isinstance(results[0], dict)
+                        and results[0].get(key) == []
+                    }
+                )
                 if (
                     not isinstance(results, list) or len(results) != 1
-                    or not isinstance(results[0], dict) or not set(results[0]) <= fields.keys()
+                    or not isinstance(results[0], dict) or not set(results[0]) <= allowed_fields
                     or not isinstance(results[0].get("explanation"), str)
                     or not results[0]["explanation"].strip()
                     or not any(results[0].get(key) for key in ("refs", "calls", "build_ref", "quotes", "evidence"))
@@ -1033,7 +1234,15 @@ class NativeFlexibleModel:
                         transcript, context, context.task_message or message
                     ):
                         raise ValueError("Catalog evidence scope changed")
-                    bindings = _resolve_catalog_selection(results[0], choices, field_menu)
+                    bindings = _resolve_catalog_selection(
+                        results[0],
+                        choices,
+                        field_menu,
+                        require_specs=requests_catalog_specs(
+                            (context.task_message if context else None) or message,
+                            context,
+                        ),
+                    )
                 submission = submission_decision(raw, transcript, context)
                 if bindings:
                     if isinstance(submission.action, FinalAnswerAction):
@@ -1045,10 +1254,20 @@ class NativeFlexibleModel:
                     else:
                         raise ValueError("Catalog fields require a final answer or response")
                 return submission.model_copy(update={"structured_submission": True})
-            except ValueError:
-                self.last_rejection_reason = "Expected one valid submit_result with selected evidence."
+            except ValueError as error:
+                detail = str(error).strip()
+                self.last_rejection_reason = (
+                    detail[:240]
+                    if detail
+                    else "Expected one valid submit_result with selected evidence."
+                )
+                logger.warning(
+                    "model.constrained_submission_rejected reason=%s",
+                    self.last_rejection_reason,
+                )
                 return None
         rejections: list[str] = []
+        rejection_codes: list[str] = []
         decision = parse_flexible_response(
             response,
             allowed,
@@ -1058,7 +1277,10 @@ class NativeFlexibleModel:
             context=context,
             transcript=transcript,
             rejection_out=rejections,
+            rejection_code_out=rejection_codes,
         )
         if decision is None and rejections:
             self.last_rejection_reason = rejections[0]
+        if decision is None and rejection_codes:
+            self.last_rejection_code = rejection_codes[0]
         return decision

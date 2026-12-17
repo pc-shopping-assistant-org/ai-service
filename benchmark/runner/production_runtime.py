@@ -44,7 +44,9 @@ from ai_service.capabilities.assistant.react.contracts import (
     ReactLimits,
     SavedBuildEvidence,
     ToolContext,
+    ToolRecord,
 )
+from ai_service.capabilities.assistant.react.public_views import public_tool_products
 from ai_service.capabilities.assistant.react.snapshot_publication import (
     FlexiblePublicationInput,
 )
@@ -90,6 +92,41 @@ from .structured_assertions import extract_published_facts
 from .adapters.openai_compatible import OpenAICompatibleAdapter
 from .mock_engine import MockToolEngine
 from .production_contract import canonical_tool_name
+
+def extract_published_product_cards(
+    ledger: list[dict[str, Any]],
+    accepted: AcceptedConversationSnapshot,
+    *,
+    answer_text: str,
+    run_id: UUID | None,
+) -> list[dict[str, Any]]:
+    """Derive published ProductCards via the exact production TurnResultV2 publication path.
+
+    Mirrors ``lifecycle_events.emit_terminal``: calls ``public_tool_products()``
+    with validated ``ToolRecord`` rows and the accepted flexible evidence refs
+    instead of inferring cards from raw tool observations.
+    """
+    flexible = accepted.flexible
+    if flexible is None:
+        return []
+    selected = flexible.response or flexible.answer
+    evidence_refs: list[str] = (
+        list(selected.evidence_refs) if selected is not None else []
+    )
+    records = [ToolRecord.model_validate(row) for row in ledger]
+    cards = public_tool_products(
+        records,
+        evidence_refs,
+        answer_text=answer_text,
+        run_id=run_id,
+    )
+    published: list[dict[str, Any]] = []
+    for card in cards:
+        dumped = card.model_dump(mode="json")
+        dumped["product_id"] = str(card.id)
+        published.append(dumped)
+    return published
+
 
 _FIXED_RETRIEVED_AT = datetime(2025, 1, 1, tzinfo=UTC)
 _STANDARD_TOOL_CHOICES = {"auto", "none", "required", "validated"}
@@ -420,10 +457,15 @@ class FrozenProductCatalog:
             for item in source.get("variants") or []
             if str(item.get("variant_id")) == str(public.get("variant_id"))
         )
+        variant_in_stock = (
+            int(variant.get("quantity") or 0) > 0
+            and str(variant.get("status") or "ACTIVE").upper() == "ACTIVE"
+        )
         return ProductEvidence(
             product_id=UUID(public["product_id"]),
             name=public["name"],
             price_vnd=public["price"],
+            in_stock=variant_in_stock,
             specifications=public.get("specifications") or {},
             evidence_ref=self._product_evidence_ref(source, variant),
             retrieved_at=_FIXED_RETRIEVED_AT,
@@ -994,6 +1036,7 @@ class BenchmarkNativeChatModel:
         temperature: float,
         top_p: float,
         max_tokens: int,
+        transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.model_name = model_name
         self.base_url = base_url.rstrip("/")
@@ -1002,6 +1045,7 @@ class BenchmarkNativeChatModel:
         self.temperature = temperature
         self.top_p = top_p
         self.max_tokens = max_tokens
+        self.transport = transport
         self.tools: list[dict[str, Any]] = []
         self.options: dict[str, Any] = {}
         self.events: list[dict[str, Any]] = []
@@ -1114,7 +1158,9 @@ class BenchmarkNativeChatModel:
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         started = time.perf_counter()
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
+        async with httpx.AsyncClient(
+            timeout=self.timeout, transport=self.transport
+        ) as client:
             response = await _post_with_transient_retries(
                 client,
                 f"{self.base_url}/chat/completions",
@@ -1549,17 +1595,31 @@ class ProductionAgentRuntime:
             if not isinstance(row, dict):
                 continue
             pid = str(row.get("product_id") or "")
+            row_variants = [v for v in (row.get("variants") or []) if isinstance(v, dict)]
+            row_in_stock = any(
+                int(v.get("quantity") or 0) > 0
+                and str(v.get("status") or "ACTIVE").upper() == "ACTIVE"
+                for v in row_variants
+            )
             meta = {
                 "product_id": pid,
                 "brand": row.get("brand_name"),
                 "category": row.get("category_name"),
+                "in_stock": row_in_stock,
                 "specifications": row.get("specifications") or {},
             }
             if pid:
                 self._catalog_meta[pid] = meta
-            for variant in row.get("variants") or []:
-                if isinstance(variant, dict) and variant.get("variant_id"):
-                    self._variant_meta[str(variant["variant_id"])] = meta
+            for variant in row_variants:
+                if variant.get("variant_id"):
+                    v_in_stock = (
+                        int(variant.get("quantity") or 0) > 0
+                        and str(variant.get("status") or "ACTIVE").upper() == "ACTIVE"
+                    )
+                    self._variant_meta[str(variant["variant_id"])] = {
+                        **meta,
+                        "in_stock": v_in_stock,
+                    }
         if web_evidence_path is not None:
             fixture = _fixed_web_evidence(str(web_evidence_path.resolve()))
             strict_web = web_evidence_path.name != "web_evidence.json"
@@ -1652,7 +1712,6 @@ class ProductionAgentRuntime:
 
                 policy_kwargs["router"] = NativeTaskExtractor(self.provider, attempts)
                 policy_kwargs["action_policy"] = ActionPolicyConfig(
-                    soft_routing=self.action_policy_mode in {"C", "D"},
                     routing_mode=self.routing_mode,
                     routing_recovery=self.action_policy_mode == "D",
                     semantic_repair=self.action_policy_mode == "D",
@@ -1699,15 +1758,23 @@ class ProductionAgentRuntime:
                 if (record.get("result") or {}).get("status") != "COMPLETED":
                     continue
                 obs_item = _observation(record)
-                if isinstance(obs_item, dict) and isinstance(obs_item.get("products"), list):
-                    for prod in obs_item["products"]:
-                        if isinstance(prod, dict):
-                            meta = self._catalog_meta.get(str(prod.get("product_id") or ""))
-                            if meta:
-                                prod.setdefault("brand", meta.get("brand"))
-                                prod.setdefault("category", meta.get("category"))
-                                if prod.get("in_stock") is None:
-                                    prod["in_stock"] = meta.get("in_stock")
+                if isinstance(obs_item, dict):
+                    prods_to_enrich: list[dict[str, Any]] = []
+                    if isinstance(obs_item.get("products"), list):
+                        prods_to_enrich.extend(
+                            p for p in obs_item["products"] if isinstance(p, dict)
+                        )
+                    elif isinstance(obs_item.get("product"), dict):
+                        prods_to_enrich.append(obs_item["product"])
+                    for prod in prods_to_enrich:
+                        meta = self._catalog_meta.get(str(prod.get("product_id") or ""))
+                        if meta:
+                            if not prod.get("brand"):
+                                prod["brand"] = meta.get("brand")
+                            if not prod.get("category"):
+                                prod["category"] = meta.get("category")
+                            if prod.get("in_stock") is None:
+                                prod["in_stock"] = meta.get("in_stock")
                 observations.append(obs_item)
             trace: list[dict[str, Any]] = [
                 {
@@ -1760,6 +1827,9 @@ class ProductionAgentRuntime:
                 if accepted.flexible
                 else None
             )
+            if accepted.flexible and accepted.flexible.answer is not None:
+                agent_state["answer_outcome"] = accepted.flexible.answer.outcome
+                agent_state["answer_reason"] = accepted.flexible.answer.reason
             accepted_refs = list(published.evidence_refs) if published else []
             selected_bindings = _extract_selected_bindings(terminal)
             accepted_products = [
@@ -1775,10 +1845,27 @@ class ProductionAgentRuntime:
                 if isinstance(prod, dict)
                 and str(prod.get("evidence_ref") or "") in set(accepted_refs)
             ]
-            published_facts, incomplete_spec_products = extract_published_facts(
-                text, accepted_products
+            published_cards = extract_published_product_cards(
+                ledger,
+                accepted,
+                answer_text=text,
+                run_id=run_id,
             )
-            trace.append({"event": "agent_state", **agent_state})
+            published_facts, incomplete_spec_products = extract_published_facts(
+                text, accepted_products, published_cards=published_cards
+            )
+            trace.append(
+                {
+                    "event": "agent_state",
+                    **agent_state,
+                    "published_text": text,
+                    "accepted_evidence_refs": accepted_refs,
+                    "selected_bindings": selected_bindings,
+                    "published_cards": published_cards,
+                    "published_facts": published_facts,
+                    "incomplete_spec_products": sorted(incomplete_spec_products),
+                }
+            )
             usage: Counter[str] = Counter()
             for event in events:
                 usage.update(event.get("usage") or {})
@@ -1841,10 +1928,34 @@ class ProductionAgentRuntime:
                 usage=dict(usage),
                 latency_ms=elapsed,
             )
+            control_names = {"propose_requirements", "submit_result", "ask_clarification"}
+            model_calls = len(events)
+            tool_calls = sum(
+                1 for call in partial_calls if call.name not in control_names
+            )
+            repair_events = [
+                ev for ev in action_events if ev.get("event") == "react_repair"
+            ]
+            repairs = max(
+                (int(ev.get("count") or 0) for ev in repair_events),
+                default=len(repair_events),
+            )
             return (
                 response,
-                {"status": "FAILED", "tools_executed": []},
+                {
+                    "status": "FAILED",
+                    "tools_executed": [],
+                },
                 [
+                    {
+                        "event": "production_graph",
+                        "graph_version": FLEXIBLE_GRAPH_VERSION,
+                        "status": "FAILED",
+                        "model_calls": model_calls,
+                        "tool_calls": tool_calls,
+                        "repairs": repairs,
+                        "phase": "FAILED",
+                    },
                     *events,
                     *action_events,
                     action_turn_measurement(turn.get("expected", {}), action_events, events, elapsed),
@@ -1852,6 +1963,9 @@ class ProductionAgentRuntime:
                         "event": "production_graph_error",
                         "graph_version": FLEXIBLE_GRAPH_VERSION,
                         "stage": stage,
+                        "model_calls": model_calls,
+                        "tool_calls": tool_calls,
+                        "repairs": repairs,
                         "exception_type": type(exc).__name__,
                         "exception_detail": detail,
                         **provider_metadata,
@@ -1875,6 +1989,7 @@ class ProductionAgentRuntime:
                 "agent_state": agent_state,
                 "accepted_evidence_refs": accepted_refs,
                 "selected_bindings": selected_bindings,
+                "published_cards": published_cards,
                 "published_facts": published_facts,
                 "incomplete_spec_products": sorted(incomplete_spec_products),
             },

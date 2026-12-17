@@ -3,6 +3,7 @@
 import logging
 import re
 from collections.abc import Sequence
+from decimal import Decimal, InvalidOperation
 from typing import TypedDict
 from uuid import UUID, uuid5
 
@@ -37,13 +38,18 @@ from ai_service.capabilities.pc_builder.application.service import (
     PCBuildApplicationService,
 )
 from ai_service.capabilities.web_search.research_contracts import (
+    MAX_RESEARCH_CALLS_PER_TURN,
     ResearchCompatibilityArgs,
     ResearchDriverArgs,
     ResearchHardwareArgs,
     ResearchPCBuildArgs,
+    ResearchSourceStatus,
     ResearchWorkloadArgs,
 )
-from ai_service.capabilities.web_search.source_policy import ResearchSourcePolicy
+from ai_service.capabilities.web_search.source_policy import (
+    ResearchSourcePolicy,
+    SourceTier,
+)
 
 from .contracts import (
     MAX_SELECTED_PRODUCTS,
@@ -212,6 +218,48 @@ class ToolDispatcher:
             ToolName.READ_WEB_PAGE,
         }:
             return rejected(ToolError.PREREQUISITE_MISSING)
+        research_tools = {
+            ToolName.RESEARCH_HARDWARE,
+            ToolName.RESEARCH_COMPATIBILITY,
+            ToolName.RESEARCH_WORKLOAD,
+            ToolName.RESEARCH_PC_BUILD,
+            ToolName.RESEARCH_DRIVER,
+        }
+        if name in research_tools and records:
+            prior_research = [
+                row
+                for row in records
+                if row.origin_run_id == context.run_id
+                and row.call.name in {t.value for t in research_tools}
+                and row.result is not None
+                and row.result.status == "COMPLETED"
+                and row.result.constraints_revision == context.requirements.revision
+            ]
+            if len(prior_research) >= MAX_RESEARCH_CALLS_PER_TURN:
+                return rejected(ToolError.PREREQUISITE_MISSING)
+            if name == ToolName.RESEARCH_HARDWARE:
+                try:
+                    cur_args = ResearchHardwareArgs.model_validate(call.arguments)
+                    cur_sig = (
+                        tuple(s.casefold().strip() for s in cur_args.subjects),
+                        (cur_args.query or cur_args.question or "").casefold().strip(),
+                        cur_args.focus.value,
+                        cur_args.source_preference,
+                    )
+                    for row in prior_research:
+                        if row.call.name != ToolName.RESEARCH_HARDWARE.value:
+                            continue
+                        prev_args = ResearchHardwareArgs.model_validate(row.call.arguments)
+                        prev_sig = (
+                            tuple(s.casefold().strip() for s in prev_args.subjects),
+                            (prev_args.query or prev_args.question or "").casefold().strip(),
+                            prev_args.focus.value,
+                            prev_args.source_preference,
+                        )
+                        if cur_sig == prev_sig:
+                            return rejected(ToolError.SEMANTIC_MISMATCH)
+                except ValidationError:
+                    pass
         try:
             args = TOOL_SCHEMAS[name].model_validate(call.arguments)
         except ValidationError:
@@ -301,6 +349,12 @@ class ToolDispatcher:
                     )
                     if chosen is None:
                         return rejected(ToolError.PRODUCT_NOT_FOUND)
+                    if not chosen.specifications:
+                        detail = await self.catalog.get(chosen.product_id)
+                        if detail is not None:
+                            detail = ProductEvidence.model_validate(detail.model_dump())
+                            if detail.product_id == chosen.product_id:
+                                chosen = detail
                     products.append(chosen)
                     seen_ids.add(chosen.product_id)
                 payload = ComparisonResult(products=products)
@@ -584,6 +638,195 @@ def _verify_build_explanation_grounding(
             )
 
 
+_PRICE_VND_RE = re.compile(
+    r"(?<!\d)(\d{1,3}(?:[.,]\d{3})+|\d{6,})(?:\s*)(?:vnd|vnđ|đồng|đ)\b",
+    re.IGNORECASE,
+)
+_PRICE_BUDGET_PREFIX_RE = re.compile(
+    r"(?:dưới|duoi|trên|tren|tầm|tam|khoảng|khoang|tối đa|toi da|ngân sách|ngan sach|"
+    r"under|below|above|over|around|budget|max|<=|>=|<|>)\s*$",
+    re.IGNORECASE,
+)
+_CATALOG_ATTR_SPEC_KEYS: dict[str, tuple[str, ...]] = {
+    "cores": ("cores", "core_count", "cpu_cores"),
+    "threads": ("threads", "thread_count", "cpu_threads"),
+    "tdp": ("tdp", "tdp_watts", "tdp_w"),
+    "vram": ("vram", "vram_gb", "memory_size_gb"),
+    "refresh_hz": ("refresh_hz", "refresh_rate", "refresh_rate_hz"),
+}
+_CATALOG_ATTR_PATTERNS: dict[str, tuple[re.Pattern[str], ...]] = {
+    "cores": (
+        re.compile(r"\b(\d+)\s*(?:nhân|nhan|cores?)(?!\s*(?:i[3579]|ultra))\b", re.IGNORECASE),
+        re.compile(r"(?<!xác )(?<!xac )\b(?:số nhân|so nhan|nhân|nhan|cores?)\s*[:=]\s*(\d+)\b", re.IGNORECASE),
+    ),
+    "threads": (
+        re.compile(r"\b(\d+)\s*(?:luồng|luong|threads?)\b", re.IGNORECASE),
+        re.compile(r"\b(?:số luồng|so luong|luồng|luong|threads?)\s*[:=]\s*(\d+)\b", re.IGNORECASE),
+    ),
+    "tdp": (
+        re.compile(r"\b(?:tdp|công suất nhiệt|cong suat nhiet)\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*w\b", re.IGNORECASE),
+        re.compile(r"\b(\d+(?:[.,]\d+)?)\s*w\s*\(?\s*tdp\b", re.IGNORECASE),
+    ),
+    "vram": (
+        re.compile(r"\b(?:vram|bộ nhớ đồ họa|bo nho do hoa)\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*gb\b", re.IGNORECASE),
+        re.compile(r"\b(\d+(?:[.,]\d+)?)\s*gb\s*vram\b", re.IGNORECASE),
+    ),
+    "refresh_hz": (
+        re.compile(r"\b(\d+(?:[.,]\d+)?)\s*hz\b", re.IGNORECASE),
+    ),
+}
+_MODEL_DIGIT_TOKEN_RE = re.compile(r"\b[a-z0-9]*\d[a-z0-9]*\b")
+_SPEC_UNIT_TOKEN_RE = re.compile(
+    r"^\d+(?:gb|tb|mb|kb|hz|mhz|ghz|w|mm|cm|ms|inch|in|v|a|x|rpm|db|dba|nm)$"
+)
+_LEADING_NUMBER_RE = re.compile(r"^\s*(\d+(?:[.,]\d+)?)")
+
+
+def _parse_decimal(raw: str) -> Decimal | None:
+    try:
+        return Decimal(raw.replace(",", ".").strip())
+    except InvalidOperation:
+        return None
+
+
+def _canonical_attr_values(product: ProductEvidence, attr: str) -> set[Decimal]:
+    values: set[Decimal] = set()
+    keys = _CATALOG_ATTR_SPEC_KEYS[attr]
+    for key, raw in product.specifications.items():
+        if key.casefold() not in keys:
+            continue
+        if isinstance(raw, bool):
+            continue
+        if isinstance(raw, (int, float)):
+            values.add(Decimal(str(raw)))
+        elif isinstance(raw, str):
+            match = _LEADING_NUMBER_RE.match(raw)
+            if match:
+                parsed = _parse_decimal(match.group(1))
+                if parsed is not None:
+                    values.add(parsed)
+    return values
+
+
+def _match_segment_products(
+    segment: str,
+    products: Sequence[ProductEvidence],
+    normalized_names: list[str],
+    unique_tokens: list[set[str]],
+) -> list[ProductEvidence]:
+    norm_seg = _normalize_hardware_text(segment)
+    # 1. Exact full product name match takes precedence
+    exact = [
+        product
+        for product, name in zip(products, normalized_names, strict=True)
+        if name and name in norm_seg
+    ]
+    if exact:
+        return exact
+    # 2. Unique distinguishing model tokens (tokens with digits unique to one product)
+    seg_tokens = set(_MODEL_DIGIT_TOKEN_RE.findall(norm_seg))
+    by_token = [
+        product
+        for product, tokens in zip(products, unique_tokens, strict=True)
+        if tokens and seg_tokens.intersection(tokens)
+    ]
+    return by_token
+
+
+def _verify_catalog_explanation_grounding(
+    explanation_text: str,
+    products: Sequence[ProductEvidence],
+    *,
+    catalog_only: bool = False,
+) -> None:
+    """Reject catalog explanations that contradict verified prices/specs or state
+    unsupported numeric technical/FPS claims on catalog-only data."""
+    from ai_service.capabilities.assistant.requirements.units import (
+        MEASUREMENT,
+        UNIT_ALIASES,
+    )
+
+    if not explanation_text or not products:
+        return
+    if catalog_only:
+        for match in MEASUREMENT.finditer(explanation_text.casefold()):
+            if UNIT_ALIASES.get(match.group(2).casefold(), (None, 0))[0] == "FPS":
+                raise AnswerValidationError(
+                    "Catalog-only explanation cannot assert unsupported FPS measurements",
+                    repair_code="MISSING_EVIDENCE",
+                    missing_fields=["submit_result.explanation"],
+                )
+    normalized_names = [_normalize_hardware_text(p.name) for p in products]
+    token_sets = [set(_MODEL_DIGIT_TOKEN_RE.findall(name)) for name in normalized_names]
+    unique_tokens = [
+        {
+            tok
+            for tok in tokens
+            if len(tok) >= 3
+            and not _SPEC_UNIT_TOKEN_RE.fullmatch(tok)
+            and sum(1 for other in token_sets if tok in other) == 1
+        }
+        for tokens in token_sets
+    ]
+
+    # Split into lines and sentence clauses while tracking the active product heading.
+    segments: list[tuple[str, list[ProductEvidence]]] = []
+    active_targets: list[ProductEvidence] = list(products)
+    for raw_line in explanation_text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        clauses = [c.strip() for c in re.split(r"(?<=[.;!?])\s+(?!\d)", line) if c.strip()]
+        for clause in clauses:
+            matched = _match_segment_products(clause, products, normalized_names, unique_tokens)
+            if matched:
+                active_targets = matched
+                segments.append((clause, matched))
+            else:
+                segments.append((clause, active_targets))
+
+    for clause, targets in segments:
+        # 1. Price check (only explicit VND amounts, excluding budget thresholds)
+        if all(p.price_vnd is not None for p in targets):
+            allowed_prices = {p.price_vnd for p in targets if p.price_vnd is not None}
+            for match in _PRICE_VND_RE.finditer(clause):
+                prefix = clause[max(0, match.start() - 24) : match.start()]
+                if _PRICE_BUDGET_PREFIX_RE.search(prefix):
+                    continue
+                digits = re.sub(r"[.,]", "", match.group(1))
+                if not digits.isdecimal():
+                    continue
+                stated_price = int(digits)
+                if stated_price >= 100_000 and stated_price not in allowed_prices:
+                    raise AnswerValidationError(
+                        "Catalog explanation states a price that does not match the cited product",
+                        repair_code="MISSING_EVIDENCE",
+                        missing_fields=["submit_result.specs"],
+                    )
+        # 2. Labeled attribute checks (cores, threads, tdp, vram, refresh_hz)
+        for attr, patterns in _CATALOG_ATTR_PATTERNS.items():
+            per_target = [_canonical_attr_values(p, attr) for p in targets]
+            if all(per_target):
+                allowed_vals = set().union(*per_target)
+                for pattern in patterns:
+                    for match in pattern.finditer(clause):
+                        stated = _parse_decimal(match.group(1))
+                        if stated is not None and stated not in allowed_vals:
+                            raise AnswerValidationError(
+                                f"Catalog explanation states {attr}={stated} contradicting verified product specifications",
+                                repair_code="MISSING_EVIDENCE",
+                                missing_fields=["submit_result.specs"],
+                            )
+            elif catalog_only and not any(per_target):
+                for pattern in patterns:
+                    if pattern.search(clause):
+                        raise AnswerValidationError(
+                            f"Catalog explanation states unsupported {attr} not present in product specifications",
+                            repair_code="MISSING_EVIDENCE",
+                            missing_fields=["submit_result.specs"],
+                        )
+
+
 def matches_source_content(quote: str, content: str) -> bool:
     """Verify a web excerpt is verbatim in source content, allowing ordered ellipsis splits."""
     stripped = quote.strip()
@@ -653,9 +896,10 @@ def validate_answer(
             repair_code="MISSING_EVIDENCE",
             missing_fields=["submit_result.refs"],
         )
-    selected_results = [
-        item.result for item in results if selected.intersection(item.evidence_refs)
+    selected_entries = [
+        item for item in results if selected.intersection(item.evidence_refs)
     ]
+    selected_results = [item.result for item in selected_entries]
     builds = [p for p in selected_results if isinstance(p, BuildResult)]
     build = next((p for p in builds if p.build_ref == candidate.build_ref), None)
     if candidate.build_ref is not None and build is None:
@@ -724,6 +968,37 @@ def validate_answer(
             }:
                 raise AnswerValidationError(
                     "Answer must cover the selected canonical products",
+                    repair_code="TASK_INCOMPLETE",
+                    missing_fields=["submit_result.refs"],
+                )
+        elif task.kind == "ANSWER":
+            has_non_build = any(
+                not isinstance(p, BuildResult) for p in selected_results
+            )
+            has_build_research = any(
+                entry.tool == ToolName.RESEARCH_PC_BUILD for entry in selected_entries
+            )
+            has_build_task = any(other.kind == "BUILD" for other in required)
+            if not selected_results and saved is None:
+                raise AnswerValidationError(
+                    "Answer completion requires typed evidence",
+                    repair_code="MISSING_EVIDENCE",
+                    missing_fields=["submit_result.refs"],
+                )
+            if builds and saved is None and not has_non_build:
+                raise AnswerValidationError(
+                    "ANSWER task cannot be completed using only BuildResult evidence",
+                    repair_code="TASK_INCOMPLETE",
+                    missing_fields=["submit_result.refs"],
+                )
+            if (
+                not has_build_task
+                and (builds or candidate.build_ref is not None)
+                and saved is None
+                and not has_build_research
+            ):
+                raise AnswerValidationError(
+                    "Standalone ANSWER task cannot cite unrelated BuildResult evidence",
                     repair_code="TASK_INCOMPLETE",
                     missing_fields=["submit_result.refs"],
                 )
@@ -805,10 +1080,25 @@ def validate_answer(
             or any(fact.evidence_ref in selected for fact in page.facts)
             for page in result_web_pages(payload)
         ):
+            readable_passage_ref = next(
+                (
+                    page.passages[0].evidence_ref
+                    for page in result_web_pages(payload)
+                    if page.status == WebPageReadStatus.READABLE
+                    and page.evidence_ref
+                    and page.passages
+                ),
+                None,
+            )
+            hint = (
+                f"submit_result.refs (use passage ref '{readable_passage_ref}') or submit_result.quotes"
+                if readable_passage_ref
+                else "submit_result.quotes"
+            )
             raise AnswerValidationError(
-                "Research answer requires selected source excerpts or typed facts",
+                "Research answer requires selected source excerpts, passage refs (#p1), or typed facts",
                 repair_code="MISSING_EVIDENCE",
-                missing_fields=["submit_result.quotes"],
+                missing_fields=[hint],
             )
 
     if candidate.review is not None:
@@ -905,59 +1195,156 @@ def validate_answer(
         elif isinstance(payload, (ReadWebPageResult, SearchWebResult, ResearchResult)):
             continue
 
-    from .evidence_requirements import catalog_fields
+    from .evidence_requirements import (
+        requests_general_catalog_specs,
+        required_catalog_fields,
+    )
 
     missing_specs = False
-    catalog_only = bool(fallback_catalog_products) and selected == {
-        product.evidence_ref for product in fallback_catalog_products
-    } and all(isinstance(item, (CatalogResult, DetailsResult, ComparisonResult))
-              for item in selected_results)
+    catalog_refs = {product.evidence_ref for product in fallback_catalog_products}
+    catalog_only = (
+        bool(catalog_refs)
+        and selected == catalog_refs
+        and all(
+            isinstance(item, (CatalogResult, DetailsResult, ComparisonResult))
+            for item in selected_results
+        )
+    )
     bindings = candidate.catalog_bindings
     if bindings and (
-        candidate.specs or {b.ref for b in bindings} - selected
+        candidate.specs
+        or {b.ref for b in bindings} - selected
         or len({(b.ref, b.key) for b in bindings}) != len(bindings)
     ):
         raise AnswerValidationError(
-            "Select unique fields on the cited products", repair_code="MISSING_EVIDENCE",
+            "Select unique fields on the cited products",
+            repair_code="MISSING_EVIDENCE",
             missing_fields=["submit_result.specs"],
         )
-    if (candidate.specs or bindings) and not catalog_only:
+    if (bindings and ({b.ref for b in bindings} - catalog_refs)) or (
+        candidate.specs and not catalog_refs
+    ):
         raise AnswerValidationError(
             "Select catalog products for specification fields",
-            repair_code="MISSING_EVIDENCE", missing_fields=["submit_result.refs"],
+            repair_code="MISSING_EVIDENCE",
+            missing_fields=["submit_result.refs"],
         )
     rendered_specs = False
-    if catalog_only:
+    rendered_product_refs: set[str] = set()
+    is_compare_task = any(task.kind == "COMPARE" for task in required)
+    is_compare = is_compare_task or any(
+        isinstance(item, ComparisonResult) for item in selected_results
+    )
+    task_message = context.task_message or ""
+    general_spec_request = requests_general_catalog_specs(task_message)
+    if fallback_catalog_products and (catalog_only or bindings or candidate.specs):
         targets = {pid for task in required for pid in task.product_ids}
         for product in fallback_catalog_products:
-            fields = catalog_fields(context.task_message or "", candidate, product)
-            incomplete = any(b.ref == product.evidence_ref and b.key is None for b in bindings)
-            if not fields and not incomplete:
+            # Separate user-required evidence obligations from optional supporting
+            # fields chosen by the model. Optional global specs render only where
+            # present on each product and never manufacture missing-spec failures.
+            required_fields = (
+                required_catalog_fields(task_message, candidate, product)
+                if catalog_only
+                else []
+            )
+            optional_fields: list[str] = []
+            for key in candidate.specs:
+                if key not in required_fields and key not in optional_fields:
+                    optional_fields.append(key)
+            explicit_missing = False
+            for binding in bindings:
+                if binding.ref != product.evidence_ref:
+                    continue
+                if binding.key is None:
+                    explicit_missing = True
+                    continue
+                if product.display_spec(binding.key) is None:
+                    raise AnswerValidationError(
+                        "Catalog field outside the selected snapshot",
+                        repair_code="MISSING_EVIDENCE",
+                        missing_fields=["submit_result.specs"],
+                    )
+                if (
+                    binding.key not in required_fields
+                    and binding.key not in optional_fields
+                ):
+                    optional_fields.append(binding.key)
+            missing_required = any(
+                product.display_spec(field) is None for field in required_fields
+            )
+            # Explicit missing_specs_for / N: markers only establish UNRESOLVED
+            # missing specs when the user actually asked for general specs or
+            # has a missing required attribute—never manufacturing obligations on
+            # open-ended recommendations or mixed catalog+web review attributes.
+            incomplete = (
+                missing_required
+                or (
+                    general_spec_request
+                    and (explicit_missing or not product.specifications)
+                )
+                if catalog_only
+                else (explicit_missing and general_spec_request)
+            )
+            present_fields = list(
+                dict.fromkeys(
+                    field
+                    for field in (*required_fields, *optional_fields)
+                    if product.display_spec(field) is not None
+                )
+            )
+            if not present_fields and not incomplete:
                 continue
             rendered_specs = True
+            rendered_product_refs.add(product.evidence_ref)
             if targets and product.product_id not in targets:
                 raise AnswerValidationError(
                     "Specification evidence outside the selected products",
-                    repair_code="MISSING_EVIDENCE", missing_fields=["submit_result.refs"],
+                    repair_code="MISSING_EVIDENCE",
+                    missing_fields=["submit_result.refs"],
                 )
-            # A specification submission selects fields, never their values.
-            # Render the same snapshot on initial validation and on publication.
+            # Render verified canonical values directly from the catalog snapshot.
             lines = [_format_product_fallback_lines([product])]
-            for field in fields:
+            for field in present_fields:
                 value = product.display_spec(field)
                 if value is None:
-                    incomplete = True
                     continue
                 if field not in TOP_LEVEL_CATALOG_KEYS:
                     lines.append(f"  - {field.replace('_', ' ')}: {value}")
             if incomplete:
                 missing_specs = True
-                lines.append("  - Catalog chưa đủ dữ liệu để xác nhận toàn bộ thông số yêu cầu.")
+                lines.append(
+                    "  - Catalog chưa đủ dữ liệu để xác nhận toàn bộ thông số yêu cầu."
+                )
             canonical_blocks.append("\n".join(lines))
-    if fallback_catalog_products and not explanation_text and not rendered_specs:
-        canonical_blocks.append(
-            _format_product_fallback_lines(fallback_catalog_products)
-        )
+    if fallback_catalog_products:
+        unrendered_products = [
+            product
+            for product in fallback_catalog_products
+            if product.evidence_ref not in rendered_product_refs
+        ]
+        if unrendered_products and (
+            rendered_specs or is_compare or not explanation_text
+        ):
+            canonical_blocks.append(
+                _format_product_fallback_lines(unrendered_products)
+            )
+        if is_compare:
+            products_without_specs = [
+                product.name
+                for product in fallback_catalog_products
+                if not product.specifications
+            ]
+            if len(products_without_specs) == len(fallback_catalog_products):
+                canonical_blocks.append(
+                    "*Lưu ý: Catalog hiện chưa có thông số kỹ thuật chi tiết cho các sản phẩm trên; so sánh dựa trên giá bán và tình trạng tồn kho hiện có.*"
+                )
+            elif products_without_specs:
+                canonical_blocks.append(
+                    "*Lưu ý: Catalog hiện chưa có thông số kỹ thuật chi tiết cho: "
+                    + ", ".join(products_without_specs)
+                    + ".*"
+                )
 
     if web_pages:
         citations: list[str] = []
@@ -1032,6 +1419,42 @@ def validate_answer(
             canonical_blocks.append(candidate_body)
             has_verified_evidence = True
 
+    # Prevent internal web evidence/passage references from leaking into user-facing prose
+    # using exact canonical ledger refs (no regex heuristics).
+    internal_web_refs: set[str] = set()
+    for item in ledger:
+        for page in result_web_pages(item.result):
+            if page.evidence_ref:
+                internal_web_refs.add(page.evidence_ref)
+            for passage in page.passages:
+                internal_web_refs.add(passage.evidence_ref)
+            for page_fact in page.facts:
+                internal_web_refs.add(page_fact.evidence_ref)
+    if internal_web_refs:
+        prose_to_check: list[str] = []
+        if explanation_text:
+            prose_to_check.append(explanation_text)
+        if candidate.review is not None:
+            prose_to_check.extend(
+                [
+                    candidate.review.summary,
+                    candidate.review.verdict,
+                    *candidate.review.pros,
+                    *candidate.review.cons,
+                ]
+            )
+        if any(
+            ref in text for text in prose_to_check for ref in internal_web_refs
+        ):
+            raise AnswerValidationError(
+                "User-facing prose must not expose internal web evidence or passage references",
+                repair_code="INVALID_ACTION",
+                missing_fields=["remove_internal_refs_from_text"],
+            )
+
+    partial_research = False
+    is_built_answer = build is not None and build.receipt.outcome == "BUILT"
+    selected_web_refs = selected | {ex.evidence_ref for ex in candidate.web_excerpts}
     for payload in selected_results:
         if isinstance(payload, ResearchResult):
             research_lines = [
@@ -1046,6 +1469,68 @@ def validate_answer(
                     for section in payload.sections
                 ),
             ]
+            for section in payload.sections:
+                if section.page_subjects is None:
+                    continue
+                cited_page_refs = {
+                    page.evidence_ref
+                    for page in section.pages
+                    if page.evidence_ref
+                    and (
+                        page.evidence_ref in selected_web_refs
+                        or any(fact.evidence_ref in selected for fact in page.facts)
+                    )
+                }
+                if not cited_page_refs:
+                    continue
+                missing_from_retrieval = list(section.missing_subjects or [])
+                missing_set = set(missing_from_retrieval)
+                cited_subjects = {
+                    subj
+                    for ref in cited_page_refs
+                    for subj in section.page_subjects.get(ref, [])
+                }
+                omitted_from_selection = [
+                    subj
+                    for subj in section.subjects
+                    if subj not in cited_subjects and subj not in missing_set
+                ]
+                if omitted_from_selection:
+                    raise AnswerValidationError(
+                        "Selected web evidence does not cover all researched subjects: "
+                        + ", ".join(omitted_from_selection),
+                        repair_code="MISSING_EVIDENCE",
+                        missing_fields=["submit_result.refs"],
+                    )
+                if missing_from_retrieval:
+                    if not is_built_answer:
+                        partial_research = True
+                    research_lines.append(
+                        "Chưa có đủ nguồn bằng chứng đọc được cho: "
+                        + ", ".join(missing_from_retrieval)
+                        + "."
+                    )
+                review_unavailable = any(
+                    step.tier == SourceTier.INDEPENDENT_REVIEW
+                    for step in section.search_steps
+                ) and not any(
+                    step.tier
+                    in {SourceTier.INDEPENDENT_REVIEW, SourceTier.GENERAL_WEB}
+                    and step.status == ResearchSourceStatus.READABLE
+                    for step in section.search_steps
+                )
+                cited_tiers = {
+                    section.page_tiers[ref]
+                    for ref in cited_page_refs
+                    if section.page_tiers and ref in section.page_tiers
+                }
+                if review_unavailable and cited_tiers == {SourceTier.OFFICIAL.value}:
+                    if not is_built_answer:
+                        partial_research = True
+                    research_lines.append(
+                        "Lưu ý: Chỉ truy xuất được nguồn chính hãng/thông số nhà sản xuất, "
+                        "chưa có bài đánh giá độc lập thực tế cho yêu cầu này."
+                    )
             if payload.missing_conditions:
                 research_lines.append(
                     "Điều kiện benchmark chưa được cung cấp: "
@@ -1059,6 +1544,14 @@ def validate_answer(
 
     if not has_verified_evidence and not canonical_blocks:
         raise ValueError("Answer completion has no renderable evidence")
+    if is_compare_task:
+        bare_listing = _format_product_fallback_lines(fallback_catalog_products).strip()
+        if not explanation_text or explanation_text.strip() == bare_listing:
+            raise AnswerValidationError(
+                "Comparison completion requires a grounded consultation comparing the selected products, not only a bare product listing",
+                repair_code="TASK_INCOMPLETE",
+                missing_fields=["submit_result.explanation"],
+            )
     if (
         explanation_text
         and build is not None
@@ -1068,10 +1561,14 @@ def validate_answer(
         _verify_build_explanation_grounding(
             explanation_text, build, selected_results, saved
         )
+    if explanation_text and fallback_catalog_products:
+        _verify_catalog_explanation_grounding(
+            explanation_text, fallback_catalog_products, catalog_only=catalog_only
+        )
     sections: list[str] = []
-    if explanation_text and not rendered_specs:
-        # Facts/financial output remain canonical in typed UI payloads and
-        # verified blocks below. This is explicitly an LLM interpretation.
+    if explanation_text:
+        # Preserve grounded consultation prose consistently alongside canonical
+        # product/spec/build/web evidence blocks across all tasks.
         sections.append(explanation_text)
     sections.extend(block for block in canonical_blocks if block.strip())
     if not sections:
@@ -1079,6 +1576,7 @@ def validate_answer(
     return ValidatedAnswer(
         text="\n\n".join(sections),
         missing_specs=missing_specs,
+        partial_research=partial_research,
         status="COMPLETED",
         evidence_refs=candidate.evidence_refs,
         build_ref=candidate.build_ref,

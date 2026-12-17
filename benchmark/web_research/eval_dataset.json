@@ -1,0 +1,455 @@
+{
+  "version": "1.0.0",
+  "description": "Web Research Stage 0 Offline Evaluation Set covering all 7 required diagnostic groups: single-product reviews (GPU/PSU/headset/keyboard), 2-product comparisons, Catalog+Web mixed comparisons, readable-but-irrelevant pages, deep-page & table+condition evidence (>2000 chars), near-identical variants, and conflicting/insufficient sources.",
+  "cases": [
+    {
+      "id": "WR-01",
+      "category": "single_product_review_gpu",
+      "subjects": ["ASUS TUF RTX 5080"],
+      "query": "ASUS TUF RTX 5080 thermal temperature fan noise power draw review",
+      "aspect": "thermals and noise",
+      "required_evidence_tokens": ["63", "dba", "360"],
+      "required_context_tokens": ["thermal", "noise"],
+      "candidates": [
+        {
+          "url": "https://news.example.com/asus-tuf-rtx-5080-announced",
+          "title": "ASUS TUF RTX 5080 Officially Announced With Triple Fans",
+          "snippet": "ASUS revealed its new TUF RTX 5080 graphics card at CES with triple axial fans and military-grade capacitors.",
+          "tier": "GENERAL_WEB",
+          "relevant": false,
+          "duplicate_group": null,
+          "content": "# ASUS TUF RTX 5080 Announced\n\nASUS officially unveiled the TUF Gaming GeForce RTX 5080 today. Pricing and full review testing will follow later this month. The card features a dark grey shroud and Aura Sync lighting."
+        },
+        {
+          "url": "https://www.techpowerup.com/review/asus-geforce-rtx-5080-tuf-oc/",
+          "title": "ASUS GeForce RTX 5080 TUF OC Review - Thermals, Noise & Power",
+          "snippet": "Full thermal testing, acoustic dBA noise measurements at load, and gaming power draw of the ASUS TUF RTX 5080.",
+          "tier": "INDEPENDENT_REVIEW",
+          "relevant": true,
+          "duplicate_group": "tpu_5080",
+          "content": "# ASUS GeForce RTX 5080 TUF OC Review\n\n## Introduction & Packaging\nThe ASUS TUF Gaming RTX 5080 continues the sturdy aluminum shroud design with three Axial-tech fans and dual BIOS switch (Performance and Quiet modes). Inside the box you get a 3x8-pin to 16-pin adapter, GPU support bracket, and quick start guide. Build quality feels substantial at 1.8 kg with zero PCB flex.\n\n## Test System & Methodology\nAll tests were conducted on an open test bench at 22C ambient temperature with Ryzen 7 9800X3D, 32GB DDR5-6000, and latest Game Ready drivers. Noise is measured at 50cm distance in an anechoic chamber.\n\n## Thermals, Noise & Power Consumption\nTest conditions: 4K Cyberpunk 2077 30-minute sustained load, 22C ambient, Quiet BIOS vs Performance BIOS.\n\n| Metric | Performance BIOS | Quiet BIOS |\n| --- | --- | --- |\n| GPU Temperature | 63 C | 68 C |\n| Fan Noise | 31.4 dBA | 26.8 dBA |\n| Gaming Power Draw | 360 W | 358 W |\n\nThe ASUS TUF RTX 5080 runs remarkably cool at 63 C while keeping fan noise to a whisper-quiet 31.4 dBA in Performance BIOS."
+        },
+        {
+          "url": "https://mirror.example.net/repost-asus-rtx-5080-tuf-review",
+          "title": "ASUS GeForce RTX 5080 TUF OC Review - Thermals, Noise & Power (Repost)",
+          "snippet": "Full thermal testing, acoustic dBA noise measurements at load, and gaming power draw of the ASUS TUF RTX 5080.",
+          "tier": "GENERAL_WEB",
+          "relevant": true,
+          "duplicate_group": "tpu_5080",
+          "content": "# ASUS GeForce RTX 5080 TUF OC Review\n\n## Thermals, Noise & Power Consumption\nTest conditions: 4K Cyberpunk 2077 30-minute sustained load, 22C ambient, Quiet BIOS vs Performance BIOS.\n\n| Metric | Performance BIOS | Quiet BIOS |\n| --- | --- | --- |\n| GPU Temperature | 63 C | 68 C |\n| Fan Noise | 31.4 dBA | 26.8 dBA |\n| Gaming Power Draw | 360 W | 358 W |"
+        },
+        {
+          "url": "https://www.techpowerup.com/review/asus-geforce-rtx-5070-tuf/",
+          "title": "ASUS GeForce RTX 5070 TUF Review - Thermals & Noise",
+          "snippet": "Thermal and noise measurements of the ASUS TUF RTX 5070 graphics card.",
+          "tier": "INDEPENDENT_REVIEW",
+          "relevant": false,
+          "wrong_variant": true,
+          "duplicate_group": null,
+          "content": "# ASUS GeForce RTX 5070 TUF Review\n\nThe RTX 5070 TUF reaches 61 C at 250 W load with 29 dBA fan noise."
+        }
+      ]
+    },
+    {
+      "id": "WR-02",
+      "category": "single_product_review_psu",
+      "subjects": ["Corsair RM850x ATX 3.1"],
+      "query": "Corsair RM850x ATX 3.1 PSU electrical test ripple transient response hold-up time review",
+      "aspect": "electrical quality and ripple",
+      "required_evidence_tokens": ["14.2", "18.6", "cybenetics"],
+      "required_context_tokens": ["12v", "ripple"],
+      "candidates": [
+        {
+          "url": "https://shopblog.example.com/corsair-rm850x-unboxing",
+          "title": "Corsair RM850x ATX 3.1 Unboxing and Cable Overview",
+          "snippet": "Looking at the braided cables and native 12V-2x6 connector included with the Corsair RM850x ATX 3.1.",
+          "tier": "GENERAL_WEB",
+          "relevant": false,
+          "duplicate_group": null,
+          "content": "# Corsair RM850x ATX 3.1 Unboxing\n\nThe box includes embossed modular cables and a manual fan speed knob on the rear."
+        },
+        {
+          "url": "https://hwbusters.com/psus/corsair-rm850x-atx-v3-1-psu-review/",
+          "title": "Corsair RM850x ATX v3.1 (2024) PSU Review - Electrical & Ripple Tests",
+          "snippet": "HWBusters load regulation, 12V ripple suppression, ATX 3.1 transient response, and Cybenetics Gold/A+ noise certification.",
+          "tier": "INDEPENDENT_REVIEW",
+          "relevant": true,
+          "duplicate_group": null,
+          "content": "# Corsair RM850x ATX v3.1 PSU Review\n\n## Specifications & Platform\nBuilt on a CWT platform with 100% Japanese 105C capacitors and 140mm magnetic dome fan.\n\n## Electrical Performance & Ripple Suppression\nTest conditions: 100% full load (850W) at 45C hot-box ambient, Chroma 6314A electronic load.\n\n| Rail / Test | Measured Result | ATX 3.1 Limit |\n| --- | --- | --- |\n| +12V Ripple (Full Load) | 14.2 mV | 120 mV |\n| Hold-Up Time (100% Load) | 18.6 ms | 12 ms |\n| Cybenetics Rating | Gold / A+ Noise | - |\n\nTransient response passes all ATX 3.1 200% power excursion spikes cleanly with zero shutdowns."
+        },
+        {
+          "url": "https://hwbusters.com/psus/corsair-rm850e-atx-3-0-review/",
+          "title": "Corsair RM850e ATX 3.0 PSU Review",
+          "snippet": "Electrical testing of the budget Corsair RM850e power supply using Taiwanese capacitors.",
+          "tier": "INDEPENDENT_REVIEW",
+          "relevant": false,
+          "wrong_variant": true,
+          "duplicate_group": null,
+          "content": "# Corsair RM850e Review\n\nThe RM850e shows 28 mV +12V ripple and shorter 14 ms hold-up time."
+        }
+      ]
+    },
+    {
+      "id": "WR-03",
+      "category": "single_product_review_headset",
+      "subjects": ["HyperX Cloud III Wired"],
+      "query": "HyperX Cloud III wired review sound quality microphone comfort gaming pros cons",
+      "aspect": "overall headset review",
+      "required_evidence_tokens": ["10mm", "clear", "bass", "memory foam"],
+      "required_context_tokens": ["microphone", "sound"],
+      "candidates": [
+        {
+          "url": "https://www.tomshardware.com/news/hyperx-cloud-iii-launch",
+          "title": "HyperX Cloud III Gaming Headset Launches for $99",
+          "snippet": "HyperX announces the Cloud III successor to the Cloud II with angled 53mm drivers.",
+          "tier": "INDEPENDENT_REVIEW",
+          "relevant": false,
+          "duplicate_group": null,
+          "content": "# HyperX Cloud III Launches\n\nHyperX announced the Cloud III wired gaming headset at $99 with angled 53mm drivers and USB-C dongle support. Full lab testing is not included in this news post."
+        },
+        {
+          "url": "https://www.rtings.com/headphones/reviews/hyperx/cloud-iii",
+          "title": "HyperX Cloud III Wired Review - Sound Quality, Comfort & Microphone Test",
+          "snippet": "Lab measurements for HyperX Cloud III wired: sound profile, bass response, 10mm detachable boom mic clarity, comfort, and pros/cons.",
+          "tier": "INDEPENDENT_REVIEW",
+          "relevant": true,
+          "duplicate_group": null,
+          "content": "# HyperX Cloud III Wired Review\n\n## Comfort & Build Quality\nThe HyperX Cloud III Wired features plush memory foam earpads wrapped in leatherette and a sturdy aluminum fork frame. Clamping force is balanced for multi-hour gaming sessions without hotspot fatigue.\n\n## Sound Quality Measurements\nAngled 53mm dynamic drivers deliver neutral mids and crisp imaging for footsteps in competitive FPS games. Sub-bass is slightly recessed compared to bass-heavy headsets, giving cleaner positional cues.\n\n## Microphone Quality Test\nThe detachable 10mm boom microphone with built-in mesh pop filter delivers remarkably clear, natural voice recording for a sub-$100 gaming headset, suppressing keyboard background noise well.\n\n## Pros & Cons\n- Pros: Excellent 10mm microphone clarity, durable metal build, all-day memory foam comfort, accurate FPS imaging.\n- Cons: Understated sub-bass for cinematic explosions, no Bluetooth connectivity."
+        },
+        {
+          "url": "https://www.rtings.com/headphones/reviews/hyperx/cloud-iii-wireless",
+          "title": "HyperX Cloud III Wireless Review - Battery Life & Sound",
+          "snippet": "Testing the 120-hour battery life and 2.4GHz wireless dongle on the HyperX Cloud III Wireless.",
+          "tier": "INDEPENDENT_REVIEW",
+          "relevant": false,
+          "wrong_variant": true,
+          "duplicate_group": null,
+          "content": "# HyperX Cloud III Wireless Review\n\nThe Wireless model offers 120 hours of battery life over 2.4GHz wireless."
+        }
+      ]
+    },
+    {
+      "id": "WR-04",
+      "category": "single_product_review_keyboard",
+      "subjects": ["Keychron Q1 Max"],
+      "query": "Keychron Q1 Max mechanical keyboard review switches typing feel acoustic latency build quality",
+      "aspect": "keyboard review",
+      "required_evidence_tokens": ["gasket", "1000hz", "jupiter", "aluminum"],
+      "required_context_tokens": ["typing", "wireless"],
+      "candidates": [
+        {
+          "url": "https://www.rtings.com/keyboard/reviews/keychron/q1-max",
+          "title": "Keychron Q1 Max Review - Typing Experience, Switches & Wireless Latency",
+          "snippet": "CNC aluminum gasket-mount build, Gateron Jupiter switches, 2.4GHz 1000Hz polling latency tests, and acoustic foam review.",
+          "tier": "INDEPENDENT_REVIEW",
+          "relevant": true,
+          "duplicate_group": null,
+          "content": "# Keychron Q1 Max Review\n\n## Build & Typing Feel\nMachined from 6063 CNC aluminum with double-gasket mount and multi-layer acoustic foams, the Q1 Max delivers a deep, muted thocky sound profile. Pre-lubed Gateron Jupiter Banana tactile switches feel crisp and consistent.\n\n## Wireless Latency & Connectivity\nTest conditions: 2.4GHz receiver vs Bluetooth 5.1 vs USB-C wired.\n\n| Mode | Polling Rate | Measured Click Latency |\n| --- | --- | --- |\n| 2.4GHz Wireless | 1000Hz | 3.4 ms |\n| USB-C Wired | 1000Hz | 2.8 ms |\n| Bluetooth 5.1 | 90Hz | 16.2 ms |"
+        },
+        {
+          "url": "https://www.rtings.com/keyboard/reviews/keychron/q1-pro",
+          "title": "Keychron Q1 Pro Review - Bluetooth Only",
+          "snippet": "Review of the older Keychron Q1 Pro wireless Bluetooth keyboard without 2.4GHz receiver.",
+          "tier": "INDEPENDENT_REVIEW",
+          "relevant": false,
+          "wrong_variant": true,
+          "duplicate_group": null,
+          "content": "# Keychron Q1 Pro Review\n\nThe older Q1 Pro supports Bluetooth only with no 2.4GHz dongle."
+        }
+      ]
+    },
+    {
+      "id": "WR-05",
+      "category": "two_product_comparison",
+      "subjects": ["RTX 5070", "RTX 4070 Super"],
+      "query": "RTX 5070 vs RTX 4070 Super 1440p gaming performance comparison benchmark",
+      "aspect": "1440p gaming comparison",
+      "required_evidence_tokens": ["95", "87", "2560x1440", "ultra"],
+      "required_context_tokens": ["cyberpunk 2077", "ray tracing off", "native"],
+      "candidates": [
+        {
+          "url": "https://www.techspot.com/review/rtx-5070-vs-rtx-4070-super/",
+          "title": "RTX 5070 vs RTX 4070 Super: 1440p Gaming Benchmark Comparison",
+          "snippet": "Head-to-head 1440p Ultra native gaming benchmarks comparing NVIDIA RTX 5070 and RTX 4070 Super across 15 games.",
+          "tier": "INDEPENDENT_REVIEW",
+          "relevant": true,
+          "duplicate_group": null,
+          "content": "# RTX 5070 vs RTX 4070 Super Benchmark Comparison\n\n## Test Setup\nRyzen 7 9800X3D, 32GB DDR5-6000 CL30, Windows 11 24H2.\n\n## Cyberpunk 2077 — 1440p Native Benchmark\nGame: Cyberpunk 2077 | Resolution: 2560x1440 | Preset: Ultra preset | Ray tracing off | Native rendering (no DLSS/Frame Gen).\n\n| GPU | Average FPS | 1% Low FPS | Power Draw |\n| --- | --- | --- | --- |\n| RTX 5070 | 95 FPS | 76 FPS | 242 W |\n| RTX 4070 Super | 87 FPS | 71 FPS | 220 W |\n\nOverall across our 15-game 1440p Ultra suite, the RTX 5070 leads the RTX 4070 Super by approximately 9% in native rasterization."
+        },
+        {
+          "url": "https://www.techpowerup.com/review/nvidia-rtx-4070-super/",
+          "title": "NVIDIA GeForce RTX 4070 Super Standalone Review",
+          "snippet": "Single-card review of the RTX 4070 Super from 2024.",
+          "tier": "INDEPENDENT_REVIEW",
+          "relevant": false,
+          "duplicate_group": null,
+          "content": "# RTX 4070 Super Review\n\nTested in 2024 on older drivers before RTX 5070 launched."
+        }
+      ]
+    },
+    {
+      "id": "WR-06",
+      "category": "two_product_comparison",
+      "subjects": ["Ryzen 7 9800X3D", "Core Ultra 7 265K"],
+      "query": "Ryzen 7 9800X3D vs Core Ultra 7 265K 1080p gaming Blender productivity comparison",
+      "aspect": "gaming and productivity comparison",
+      "required_evidence_tokens": ["198", "156", "blender"],
+      "required_context_tokens": ["1080p", "gaming"],
+      "candidates": [
+        {
+          "url": "https://www.gamersnexus.net/cpus/ryzen-7-9800x3d-vs-intel-core-ultra-7-265k",
+          "title": "AMD Ryzen 7 9800X3D vs Intel Core Ultra 7 265K: Gaming & Productivity",
+          "snippet": "Direct comparison in 1080p CPU-bound gaming and Blender multi-threaded rendering.",
+          "tier": "INDEPENDENT_REVIEW",
+          "relevant": true,
+          "duplicate_group": null,
+          "content": "# Ryzen 7 9800X3D vs Core Ultra 7 265K\n\n## 1080p Gaming & Blender Benchmarks\nTest conditions: RTX 4090, 1920x1080 High native, Blender 4.2 Classroom CPU render.\n\n| CPU | 1080p Gaming Avg | Blender Classroom (lower is faster) |\n| --- | --- | --- |\n| Ryzen 7 9800X3D | 198 FPS | 142 sec |\n| Core Ultra 7 265K | 156 FPS | 98 sec |\n\nThe 9800X3D dominates 1080p gaming by 27%, whereas the 265K finishes Blender renders 31% faster thanks to 20 total cores."
+        },
+        {
+          "url": "https://forum.example.com/9800x3d-thoughts",
+          "title": "Should I buy 9800X3D or 265K? Forum Discussion",
+          "snippet": "User opinions without controlled benchmark numbers.",
+          "tier": "GENERAL_WEB",
+          "relevant": false,
+          "duplicate_group": null,
+          "content": "# Forum Thread\n\nI like AMD for gaming, my friend likes Intel."
+        }
+      ]
+    },
+    {
+      "id": "WR-07",
+      "category": "catalog_plus_web_comparison",
+      "subjects": ["RX 7600", "RTX 4060"],
+      "query": "RX 7600 vs RTX 4060 1080p gaming performance power efficiency comparison",
+      "aspect": "1080p performance and power",
+      "required_evidence_tokens": ["115", "165", "1080p"],
+      "required_context_tokens": ["power", "efficiency"],
+      "candidates": [
+        {
+          "url": "https://www.techpowerup.com/review/rx-7600-vs-rtx-4060-1080p/",
+          "title": "Radeon RX 7600 vs GeForce RTX 4060: 1080p Performance & Power Efficiency",
+          "snippet": "25-game 1080p rasterization average and gaming power draw comparison between RX 7600 and RTX 4060.",
+          "tier": "INDEPENDENT_REVIEW",
+          "relevant": true,
+          "duplicate_group": null,
+          "content": "# RX 7600 vs RTX 4060 1080p Comparison\n\n## Performance & Power Efficiency\nTest conditions: 1920x1080 Ultra, 25-game geometric mean.\n\n| GPU | 1080p Avg FPS | Gaming Power |\n| --- | --- | --- |\n| RTX 4060 | 84 FPS | 115 W |\n| RX 7600 | 81 FPS | 165 W |\n\nThe RTX 4060 is ~4% faster at 1080p while drawing 50W less power than the RX 7600."
+        }
+      ]
+    },
+    {
+      "id": "WR-08",
+      "category": "catalog_plus_web_comparison",
+      "subjects": ["HyperX Cloud III Wired"],
+      "query": "HyperX Cloud III Wired worth buying gaming headset pros cons value",
+      "aspect": "value and tradeoffs",
+      "required_evidence_tokens": ["10mm", "fps", "sub-bass"],
+      "required_context_tokens": ["pros", "cons"],
+      "candidates": [
+        {
+          "url": "https://www.soundguys.com/hyperx-cloud-iii-review/",
+          "title": "HyperX Cloud III Review: Great Mic & Comfort for Competitive Gaming",
+          "snippet": "SoundGuys verdict on HyperX Cloud III Wired value, microphone clarity, and FPS tuning.",
+          "tier": "INDEPENDENT_REVIEW",
+          "relevant": true,
+          "duplicate_group": null,
+          "content": "# HyperX Cloud III Review\n\n## Verdict, Pros & Cons\nFor competitive FPS players, the HyperX Cloud III Wired offers outstanding 10mm microphone clarity and lightweight comfort. Its lean sub-bass helps isolate footsteps, though music listeners wanting heavy bass may prefer an EQ boost."
+        }
+      ]
+    },
+    {
+      "id": "WR-09",
+      "category": "readable_lacking_evidence",
+      "subjects": ["HyperX Cloud III Wired"],
+      "query": "HyperX Cloud III wired microphone test voice clarity background noise suppression",
+      "aspect": "microphone quality test",
+      "required_evidence_tokens": ["-42", "pop filter", "keyboard"],
+      "required_context_tokens": ["microphone", "test"],
+      "candidates": [
+        {
+          "url": "https://www.tomshardware.com/reviews/hyperx-cloud-iii-first-look",
+          "title": "HyperX Cloud III Wired First Look - Design & Comfort Impressions",
+          "snippet": "Hands-on design, aluminum headband, and earcup comfort impressions of HyperX Cloud III Wired.",
+          "tier": "INDEPENDENT_REVIEW",
+          "relevant": false,
+          "duplicate_group": null,
+          "content": "# HyperX Cloud III First Look\n\nThe aluminum frame feels premium and the memory foam cushions fit snugly over glasses. We will publish microphone and audio lab tests in our upcoming full review."
+        },
+        {
+          "url": "https://www.techpowerup.com/news/hyperx-cloud-iii-specs",
+          "title": "HyperX Cloud III Wired Official Spec Sheet",
+          "snippet": "53mm drivers, 3.5mm + USB-C adapter, weight 308g.",
+          "tier": "INDEPENDENT_REVIEW",
+          "relevant": false,
+          "duplicate_group": null,
+          "content": "# HyperX Cloud III Specs\n\nDriver: 53mm dynamic. Weight: 308g. Connection: 3.5mm, USB-C, USB-A."
+        },
+        {
+          "url": "https://www.soundguys.com/hyperx-cloud-iii-microphone-test/",
+          "title": "HyperX Cloud III Wired Microphone Test & Voice Recording Analysis",
+          "snippet": "Detailed 10mm boom microphone test, -42 dBV sensitivity, mesh pop filter plosive handling, and keyboard noise rejection.",
+          "tier": "INDEPENDENT_REVIEW",
+          "relevant": true,
+          "duplicate_group": null,
+          "content": "# HyperX Cloud III Wired Microphone Test\n\n## Voice Clarity & Noise Rejection\nTest conditions: 60 dBA mechanical keyboard background noise at 40cm distance.\nThe 10mm electret condenser boom mic (-42 dBV sensitivity) with integrated mesh pop filter keeps voices crisp and intelligible while attenuating mechanical keyboard clicks effectively."
+        }
+      ]
+    },
+    {
+      "id": "WR-10",
+      "category": "readable_lacking_evidence",
+      "subjects": ["MSI RTX 5090 Suprim"],
+      "query": "MSI RTX 5090 Suprim noise level dBA thermal temperature review",
+      "aspect": "noise and thermals",
+      "required_evidence_tokens": ["34.2", "dba", "66"],
+      "required_context_tokens": ["noise", "thermal"],
+      "candidates": [
+        {
+          "url": "https://www.tomshardware.com/news/msi-rtx-5090-suprim-pricing",
+          "title": "MSI RTX 5090 Suprim Pricing and Availability Update",
+          "snippet": "Retail stock status and MSRP tracking for the MSI RTX 5090 Suprim.",
+          "tier": "INDEPENDENT_REVIEW",
+          "relevant": false,
+          "duplicate_group": null,
+          "content": "# MSI RTX 5090 Suprim Pricing\n\nStock remains tight across major retailers with pricing starting above $2,399."
+        },
+        {
+          "url": "https://www.techpowerup.com/review/msi-geforce-rtx-5090-suprim-soc/",
+          "title": "MSI GeForce RTX 5090 Suprim SOC Review - Thermals & Acoustic dBA Testing",
+          "snippet": "Full thermal imaging, 34.2 dBA noise measurement, and 575W sustained load testing.",
+          "tier": "INDEPENDENT_REVIEW",
+          "relevant": true,
+          "duplicate_group": null,
+          "content": "# MSI RTX 5090 Suprim SOC Review\n\n## Thermal & Acoustic Testing\nTest conditions: 575W sustained load, 22C ambient, 50cm mic distance.\n\n| Mode | GPU Temp | Fan Noise |\n| --- | --- | --- |\n| Gaming BIOS | 66 C | 34.2 dBA |\n| Silent BIOS | 71 C | 29.5 dBA |"
+        }
+      ]
+    },
+    {
+      "id": "WR-11",
+      "category": "deep_page_evidence",
+      "subjects": ["HyperX Cloud III Wired"],
+      "query": "HyperX Cloud III wired microphone frequency response recording quality test",
+      "aspect": "deep-page microphone measurements",
+      "required_evidence_tokens": ["100 hz", "10 khz", "broadcast", "plosive"],
+      "required_context_tokens": ["microphone"],
+      "candidates": [
+        {
+          "url": "https://www.rtings.com/headphones/reviews/hyperx/cloud-iii-full",
+          "title": "HyperX Cloud III Wired In-Depth Lab Review",
+          "snippet": "Complete multi-section lab review covering design, comfort, isolation, frequency response, and microphone recording tests.",
+          "tier": "INDEPENDENT_REVIEW",
+          "relevant": true,
+          "duplicate_group": null,
+          "content": "# HyperX Cloud III Wired In-Depth Lab Review\n\n## Overview & Design History\nThe HyperX Cloud lineup has long been a staple of budget and midrange PC gaming setups since the original Cloud and Cloud II debuted nearly a decade ago. With the HyperX Cloud III Wired, HP's gaming peripheral division refines the industrial design by replacing the exposed red stitching with cleaner matte finishes, thicker plush earcup cushions, and reinforced aluminum yokes that resist twisting stress during daily travel and tournament play. The cable is non-detachable at the left earcup and terminates in a 3.5mm TRRS jack, accompanied by a bundled USB-C DAC dongle and USB-A adapter for desktop towers, PlayStation 5, Nintendo Switch, and laptops.\n\n## Unboxing, Accessories & Controls\nInside the retail package, users receive the headset, the detachable boom arm, the inline USB-C digital-to-analog converter with an attached USB-A converter plug, and standard warranty documentation. On-ear controls are deliberately minimalist: a smooth analog volume wheel sits on the back of the right cup while a tactile push-button mute toggle with a bright red LED indicator lives on the left cup so you can verify mute state at a glance during Discord calls or team comms.\n\n## Comfort, Weight & Clamp Force\nWeighing roughly 308 grams without the microphone attached, the Cloud III Wired distributes pressure evenly across the crown thanks to a wide memory-foam headband pad. Our long-session comfort panel wore the headset continuously for four-hour stretches with glasses on and reported minimal temple pressure and acceptable heat buildup compared to tighter studio monitors. Earcup inner dimensions measure 64mm tall by 46mm wide with 24mm depth, giving average ears ample room without touching the driver baffle.\n\n## Passive Noise Isolation & Leakage\nPassive attenuation is modest in the low frequencies, reducing low-end PC fan hum by roughly 4 dB, while mid and treble attenuation reaches 18 to 26 dB. Audio leakage at normal gaming listening volumes (75 dB SPL) remains low enough that teammates or nearby coworkers will not hear game audio bleed.\n\n## Sound Profile & Gaming Imaging\nUsing angled 53mm dynamic transducers, the frequency response stays remarkably smooth through the upper bass and midrange from 120 Hz to 3 kHz. Sub-bass below 60 Hz rolls off gently by about 5 dB relative to our target curve, making footsteps, reload clicks, and directional cues stand out cleanly in tactical shooters like Valorant and Counter-Strike 2.\n\n## Microphone Frequency Response & Recording Quality\nTest conditions: Controlled voice booth + 60 dBA pink noise interference, USB-C DAC 48kHz/24-bit capture.\n\n| Microphone Metric | Measured Value |\n| --- | --- |\n| Usable Frequency Response | 100 Hz - 10 kHz |\n| Plosive Control | Integrated metal mesh pop filter eliminates harsh P/B pops |\n| Voice Clarity Rating | Near-broadcast clarity for Discord & streaming |\n\nThe detachable 10mm microphone delivers unusually full, natural vocal reproduction across 100 Hz to 10 kHz with clean plosive suppression and strong background noise rejection."
+        }
+      ]
+    },
+    {
+      "id": "WR-12",
+      "category": "deep_page_table_with_conditions",
+      "subjects": ["RTX 5070", "RTX 4070 Super"],
+      "query": "RTX 5070 vs RTX 4070 Super Cyberpunk 2077 1440p Ultra native FPS table",
+      "aspect": "deep-page benchmark table with conditions",
+      "required_evidence_tokens": ["95 fps", "87 fps", "2560x1440", "ultra preset"],
+      "required_context_tokens": ["cyberpunk 2077", "ray tracing off", "native rendering"],
+      "candidates": [
+        {
+          "url": "https://www.techpowerup.com/review/rtx-5070-vs-4070-super-deep/",
+          "title": "RTX 5070 vs RTX 4070 Super Full Technical Analysis & Benchmarks",
+          "snippet": "Architecture deep dive, PCB teardown, cooler construction, and multi-game 1440p native benchmark tables.",
+          "tier": "INDEPENDENT_REVIEW",
+          "relevant": true,
+          "duplicate_group": null,
+          "content": "# RTX 5070 vs RTX 4070 Super Full Technical Analysis\n\n## Blackwell Architecture Overview\nThe GeForce RTX 5070 moves to NVIDIA's Blackwell architecture fabricated on TSMC's custom 4NP process node, pairing updated streaming multiprocessors with GDDR7 memory running at 28 Gbps across a 192-bit bus. Compared with Ada Lovelace's RTX 4070 Super, memory bandwidth climbs by roughly 33 percent while shader throughput benefits from dual FP32/INT32 execution pipes and revised L2 cache prefetching. Display engine upgrades add DisplayPort 2.1b UHBR20 support for uncompressed high-refresh 4K and 1440p OLED panels.\n\n## Board Design, VRM & Cooling Assembly\nBoth reference designs adopt a compact dual-slot footprint under 250mm in length, fitting comfortably inside small-form-factor ITX enclosures. The RTX 5070 uses a flow-through dual-axial fin stack with four sintered copper heatpipes and an 8+2 phase VRM powered through a single 16-pin 12V-2x6 connector. Under light desktop workloads both cards engage zero-RPM fan stop below 50C so system acoustics remain silent during office work and web browsing.\n\n## Test Bench & Driver Configuration\nEvery GPU was benchmarked on a fresh Windows 11 24H2 installation powered by an AMD Ryzen 7 9800X3D locked to stock PBO settings, 32GB DDR5-6000 CL30 EXPO memory, an X870E motherboard with Resizable BAR enabled, and an NVMe PCIe 4.0 game drive. Each benchmark run was repeated three times after a 15-minute thermal warm-up pass, discarding outliers greater than 1.5 percent.\n\n## Gaming Benchmarks — Cyberpunk 2077\nCyberpunk 2077\n2560x1440\nUltra preset\nRay tracing off\nNative rendering\n\n| GPU | Average FPS | 1% Low FPS |\n| --- | --- | --- |\n| RTX 5070 | 95 FPS | 76 FPS |\n| RTX 4070 Super | 87 FPS | 71 FPS |\n\nAt 2560x1440 Ultra native with ray tracing off, the RTX 5070 delivers 95 FPS versus 87 FPS on the RTX 4070 Super (+9.2%)."
+        }
+      ]
+    },
+    {
+      "id": "WR-13",
+      "category": "near_identical_variants",
+      "subjects": ["RTX 4070 Super"],
+      "query": "RTX 4070 Super 1440p gaming performance power consumption review",
+      "aspect": "exact variant precision",
+      "required_evidence_tokens": ["220", "7168", "super"],
+      "required_context_tokens": ["4070 super"],
+      "candidates": [
+        {
+          "url": "https://www.techpowerup.com/review/nvidia-geforce-rtx-4070/",
+          "title": "NVIDIA GeForce RTX 4070 Review - 1440p Performance & Power",
+          "snippet": "Review of the base RTX 4070 with 5888 CUDA cores and 200W TDP.",
+          "tier": "INDEPENDENT_REVIEW",
+          "relevant": false,
+          "wrong_variant": true,
+          "duplicate_group": null,
+          "content": "# NVIDIA RTX 4070 Review\n\nThe base RTX 4070 has 5888 CUDA cores and 200W TDP."
+        },
+        {
+          "url": "https://www.techpowerup.com/review/nvidia-geforce-rtx-4070-ti/",
+          "title": "NVIDIA GeForce RTX 4070 Ti Review - 1440p Performance & Power",
+          "snippet": "Review of the RTX 4070 Ti with 7680 CUDA cores and 285W TDP.",
+          "tier": "INDEPENDENT_REVIEW",
+          "relevant": false,
+          "wrong_variant": true,
+          "duplicate_group": null,
+          "content": "# NVIDIA RTX 4070 Ti Review\n\nThe RTX 4070 Ti has 7680 CUDA cores and 285W TDP."
+        },
+        {
+          "url": "https://www.techpowerup.com/review/nvidia-geforce-rtx-4070-ti-super/",
+          "title": "NVIDIA GeForce RTX 4070 Ti Super 16GB Review",
+          "snippet": "Review of the 16GB RTX 4070 Ti Super with 8448 CUDA cores.",
+          "tier": "INDEPENDENT_REVIEW",
+          "relevant": false,
+          "wrong_variant": true,
+          "duplicate_group": null,
+          "content": "# NVIDIA RTX 4070 Ti Super Review\n\nThe RTX 4070 Ti Super upgrades VRAM to 16GB."
+        },
+        {
+          "url": "https://www.techpowerup.com/review/nvidia-geforce-rtx-4070-super-founders-edition/",
+          "title": "NVIDIA GeForce RTX 4070 Super Review - 1440p Gaming & Power",
+          "snippet": "Testing the RTX 4070 Super with 7168 CUDA cores, 220W TGP, and +15% gain over vanilla RTX 4070.",
+          "tier": "INDEPENDENT_REVIEW",
+          "relevant": true,
+          "duplicate_group": null,
+          "content": "# NVIDIA GeForce RTX 4070 Super Review\n\n## Specifications & Performance\nThe RTX 4070 Super upgrades to 7168 CUDA cores with a 220 W power rating, beating the base RTX 4070 by ~15% at 1440p."
+        }
+      ]
+    },
+    {
+      "id": "WR-14",
+      "category": "conflicting_or_insufficient_sources",
+      "subjects": ["ASUS ROG Strix B850-F"],
+      "query": "ASUS ROG Strix B850-F VRM temperature load test coil whine review",
+      "aspect": "VRM thermals and conflicting sources",
+      "required_evidence_tokens": ["68", "84"],
+      "required_context_tokens": ["open bench", "closed case"],
+      "candidates": [
+        {
+          "url": "https://www.techspot.com/review/asus-rog-strix-b850-f-vrm/",
+          "title": "ASUS ROG Strix B850-F VRM Thermal Test (Open Bench)",
+          "snippet": "VRM MOSFET temperature measured at 68C under 1-hour Cinebench load on open bench.",
+          "tier": "INDEPENDENT_REVIEW",
+          "relevant": true,
+          "duplicate_group": "b850_open",
+          "content": "# ASUS ROG Strix B850-F VRM Test\n\n## VRM Thermals\nTest conditions: Ryzen 9 9950X 200W load, open bench, 21C ambient.\nPeak VRM MOSFET temperature reached 68 C. Acoustic coil whine was not measured."
+        },
+        {
+          "url": "https://www.kitguru.net/motherboards/asus-rog-strix-b850-f-review/",
+          "title": "ASUS ROG Strix B850-F Motherboard Review - Closed Case VRM Load",
+          "snippet": "In a closed mid-tower chassis with 26C ambient, VRM temps hit 84C under sustained 230W CPU load.",
+          "tier": "INDEPENDENT_REVIEW",
+          "relevant": true,
+          "duplicate_group": "b850_closed",
+          "content": "# ASUS ROG Strix B850-F Closed Case Review\n\n## VRM Temperature Under Load\nTest conditions: Closed case airflow, 26C ambient, 230W sustained CPU load.\nVRM temperature reached 84 C after 45 minutes. No formal coil whine test performed."
+        },
+        {
+          "url": "https://aggregator.example.com/copy-asus-b850-f-vrm",
+          "title": "ASUS ROG Strix B850-F VRM Thermal Test (Open Bench) Summary",
+          "snippet": "VRM MOSFET temperature measured at 68C under 1-hour Cinebench load on open bench.",
+          "tier": "GENERAL_WEB",
+          "relevant": true,
+          "duplicate_group": "b850_open",
+          "content": "# ASUS ROG Strix B850-F VRM Test\n\nPeak VRM MOSFET temperature reached 68 C on an open bench at 21C ambient."
+        }
+      ]
+    }
+  ]
+}

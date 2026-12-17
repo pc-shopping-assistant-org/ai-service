@@ -311,8 +311,16 @@ def build_flexible_graph(
             )
             builder.add_conditional_edges(
                 registration_node,
-                lambda s: "new" if s.get("decision") else "pending",
-                {"new": "resolve_registered_tasks", "pending": "interpret_task_reply"},
+                lambda s: (
+                    ReActPhase.REPAIR.code
+                    if s.get("phase") == ReActPhase.REPAIR.code
+                    else ("new" if s.get("decision") else "pending")
+                ),
+                {
+                    "new": "resolve_registered_tasks",
+                    "pending": "interpret_task_reply",
+                    ReActPhase.REPAIR.code: "agent",
+                },
             )
             if task_amender:
                 builder.add_node(
@@ -335,7 +343,18 @@ def build_flexible_graph(
             else:
                 builder.add_edge("interpret_task_reply", "resolve_registered_tasks")
         else:
-            builder.add_edge(registration_node, "resolve_registered_tasks")
+            builder.add_conditional_edges(
+                registration_node,
+                lambda s: (
+                    ReActPhase.REPAIR.code
+                    if s.get("phase") == ReActPhase.REPAIR.code
+                    else "resolve"
+                ),
+                {
+                    "resolve": "resolve_registered_tasks",
+                    ReActPhase.REPAIR.code: "agent",
+                },
+            )
         builder.add_edge("resolve_registered_tasks", "prepare_agent")
         if (
             validated_publication

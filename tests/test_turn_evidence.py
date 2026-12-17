@@ -8,9 +8,7 @@ from test_saved_build_explanation import saved_context
 
 from ai_service.capabilities.assistant.react.action_policy import (
     ActionPolicyConfig,
-    RequestIntent,
     semantic_feedback,
-    turn_intents,
 )
 from ai_service.capabilities.assistant.react.actions import (
     FinalAnswerAction,
@@ -78,7 +76,7 @@ def source(ctx, quote="i5-12400: 12 threads", domain="intel.com", ref="page"):
 async def test_plain_claim_cannot_publish_even_on_revalidation(enabled):
     ctx = context()
     policy = ActionPolicyConfig(
-        soft_routing=enabled, routing_recovery=enabled, semantic_repair=enabled
+        routing_recovery=enabled, semantic_repair=enabled
     )
     binding = FlexiblePublicationInput(
         accepted=base_snapshot(ctx),
@@ -128,7 +126,6 @@ def test_both_paths_require_the_selected_subject_attribute_and_final_domain(
 ):
     ctx = context()
     ctx.task_message = INTEL
-    assert turn_intents(INTEL, ctx, []) == {RequestIntent.HARDWARE}
     row, excerpt = source(ctx, quote, domain)
     other, _ = source(ctx, ref="unselected")
     fields = {
@@ -252,10 +249,6 @@ def test_driver_and_compatibility_are_distinct_obligations():
     ctx = context()
     ctx.task_message = "Ryzen 7600 và B650 có tương thích không? Tìm driver cho RX 6600"
     pair, quote = source(ctx, "Ryzen 7600 compatible with B650", "example.org")
-    assert turn_intents(ctx.task_message, ctx, []) == {
-        RequestIntent.COMPATIBILITY,
-        RequestIntent.DRIVER,
-    }
     with pytest.raises(AnswerValidationError, match="research_driver"):
         validate_response(
             RespondAction(text="Kết quả", evidence_refs=["page"], web_excerpts=[quote]),
@@ -349,10 +342,11 @@ def test_measured_claims_prefer_structured_specs(name, field, amount, unit):
     request = name.casefold()
     assert not _web_attribute_support(request, f"{request} {amount}{unit}", claim)
     row = catalog_record([product])
-    for text in (claim.text, f"{name} {amount}{unit}", f"{name} {amount}{unit}, other 999{unit}"):
-        answer = submit_specs(row, f"Shop cho mình biết {name}?", [], text)
-        assert answer.status == "COMPLETED"
-        assert str(amount) in answer.text and "999" not in answer.text
+    with pytest.raises(AnswerValidationError):
+        submit_specs(row, f"Shop cho mình biết {name}?", [], claim.text)
+    answer = submit_specs(row, f"Shop cho mình biết {name}?", [], f"{name} {amount}{unit}")
+    assert answer.status == "COMPLETED"
+    assert str(amount) in answer.text and f"{name} {amount}{unit}" in answer.text
 
 
 def catalog_record(products):
@@ -384,11 +378,16 @@ def test_bound_fields_never_publish_unverified_prose_or_cross_product_values():
     fields = list(product.specifications)
     row = catalog_record([product])
     original = row.model_dump()
-    for prose in ("TDP là 65 kW", "Nguồn nên dùng là 65 W. TDP của chip là 550 W.",
-                  "TDP 65W, tặng kèm tản nhiệt"):
-        answer = submit_specs(row, question, fields, prose)
-        assert answer.status == "COMPLETED" and prose not in answer.text
-        assert "tdp watts: 65" in answer.text and "recommended psu w: 550" in answer.text
+    # Contradictory TDP claim in explanation must be rejected even when specs are bound.
+    with pytest.raises(AnswerValidationError, match="tdp"):
+        submit_specs(row, question, fields, "Nguồn nên dùng là 65W, TDP: 550W.")
+    # Grounded explanation is preserved alongside canonical specs.
+    answer = submit_specs(
+        row, question, fields, "CPU Ryzen 5 7600 có TDP 65W và nguồn đề xuất 550W."
+    )
+    assert answer.status == "COMPLETED"
+    assert "CPU Ryzen 5 7600 có TDP 65W" in answer.text
+    assert "tdp watts: 65" in answer.text and "recommended psu w: 550" in answer.text
     assert row.model_dump() == original
     row.constraints_revision += 1
     with pytest.raises(ValueError, match="revision"):
@@ -396,6 +395,8 @@ def test_bound_fields_never_publish_unverified_prose_or_cross_product_values():
 
 
 def test_fields_follow_each_product_and_unknowns_never_echo_model_keys():
+    from ai_service.capabilities.assistant.react.contracts import CatalogBinding
+
     first = Catalog().product
     first.name = "Board A"
     first.specifications = {"ram_slots": 4, "m2_slots": 2}
@@ -404,17 +405,40 @@ def test_fields_follow_each_product_and_unknowns_never_echo_model_keys():
         "specifications": {"ram_slots": 0, "m2_slots": None},
     })
     row = catalog_record([first, second])
-    question = "Shop có mấy khe RAM và M.2 trên từng bo?"
+    question = "Shop cho mình xem thông số khe RAM và M.2 trên từng bo?"
     tasks = [CompletionRequirement(kind="ANSWER", product_ids=[first.product_id, second.product_id])]
-    answer = submit_specs(row, question, ["ram_slots", "m2_slots"], "Đều có 4 khe", tasks)
-    assert answer.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING"
-    assert answer.status == "UNRESOLVED"
+    # Optional global specs render only where present on each product without false UNRESOLVED.
+    answer = submit_specs(row, question, ["ram_slots", "m2_slots"], "Board A có 4 khe RAM và 2 khe M.2.", tasks)
+    assert answer.status == "COMPLETED"
     a, b = answer.text.split("Board B")
     assert "ram slots: 4" in a and "m2 slots: 2" in a
     assert "ram slots: 0" in b and "m2 slots" not in b
-    assert "Đều có" not in answer.text
-    bad = submit_specs(row, question, ["invented"], "invented", tasks)
-    assert bad.status == "UNRESOLVED" and "invented" not in bad.text
+    # Explicit missing-spec binding on a general spec request marks UNRESOLVED.
+    ctx = context()
+    ctx.completion_requirements = tasks
+    missing_action = FinalAnswerAction(
+        answer=AnswerCandidate(
+            text="Board B chưa có thông tin khe M.2.",
+            evidence_refs=row.evidence_refs,
+            catalog_bindings=[
+                CatalogBinding(ref=first.evidence_ref, key="ram_slots"),
+                CatalogBinding(ref=first.evidence_ref, key="m2_slots"),
+                CatalogBinding(ref=second.evidence_ref, key="ram_slots"),
+                CatalogBinding(ref=second.evidence_ref, key=None),
+            ],
+            explanation=ConsultationExplanation(
+                text="Board B chưa có thông tin khe M.2.", evidence_refs=row.evidence_refs
+            ),
+        )
+    )
+    unresolved = validate_final_answer(
+        missing_action, [row], ctx, tasks, PCBuildApplicationService(), user_message=question
+    )
+    assert unresolved.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING"
+    assert unresolved.status == "UNRESOLVED"
+    # Unknown global keys are never echoed in published output.
+    bad = submit_specs(row, question, ["invented"], "Tóm tắt cấu hình bo mạch.", tasks)
+    assert "invented" not in bad.text
     tasks[0].product_ids.pop()
     with pytest.raises(AnswerValidationError, match="outside"):
         submit_specs(row, question, ["ram_slots"], "test", tasks)

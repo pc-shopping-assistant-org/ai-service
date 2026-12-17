@@ -282,7 +282,14 @@ async def test_comparison_cannot_complete_with_unselected_product_evidence(
             required,
         )
     answer = validate_answer(
-        AnswerCandidate(text="Comparison done", evidence_refs=result.evidence_refs),
+        AnswerCandidate(
+            text="Comparison done",
+            evidence_refs=result.evidence_refs,
+            explanation={
+                "text": "So sánh giá và lựa chọn phù hợp giữa các GPU đã chọn.",
+                "evidence_refs": result.evidence_refs,
+            },
+        ),
         [result],
         trusted,
         required,
@@ -391,7 +398,12 @@ async def test_compare_products_resolves_keywords_in_single_turn_without_prior_s
 
     answer = validate_answer(
         AnswerCandidate(
-            text="So sánh 2 card đồ họa", evidence_refs=result.evidence_refs
+            text="So sánh 2 card đồ họa",
+            evidence_refs=result.evidence_refs,
+            explanation={
+                "text": "So sánh RTX 4070 Super và RX 7800 XT về mức giá và nhu cầu sử dụng.",
+                "evidence_refs": result.evidence_refs,
+            },
         ),
         [result],
         trusted,

@@ -1242,14 +1242,137 @@ class BenchmarkEvaluator:
                     for token in ("cap nhat", "update", "phien ban")
                 )
             elif assertion_type == "game_spec_recommendation_grounding":
-                semantic_ok = (
-                    _fold(params.get("target_game", "")) in folded_text
-                    and _fold(params.get("resolution", "")) in folded_text
-                    and any(
-                        token in folded_text
-                        for token in ("dlss", "fsr", "xess", "upscal")
-                    )
+                caveat_tokens = (
+                    "frame generation",
+                    "dlss",
+                    "fsr",
+                    "xess",
+                    "upscal",
                 )
+                preset_aliases: dict[str, tuple[str, ...]] = {
+                    "lowest": ("lowest", "thap nhat"),
+                    "low": ("low", "thap"),
+                    "medium": ("medium", "trung binh"),
+                    "high": ("high", "cao"),
+                    "very high": ("very high", "rat cao"),
+                    "ultra": ("ultra", "toi da", "cuc cao"),
+                }
+                accepted_refs = self._accepted_evidence_refs(observations)
+                accepted_base_refs = (
+                    {ref.split("#", 1)[0] for ref in accepted_refs}
+                    if accepted_refs
+                    else set()
+                )
+                evidence_chunks: list[str] = []
+                for obs in observations:
+                    for item in _walk_dicts(obs):
+                        ref = item.get("evidence_ref")
+                        if not isinstance(ref, str) or not ref:
+                            continue
+                        if accepted_base_refs and ref.split("#", 1)[0] not in accepted_base_refs:
+                            continue
+                        content = item.get("content")
+                        if isinstance(content, str) and content.strip():
+                            evidence_chunks.append(content)
+                        passages = item.get("passages")
+                        if isinstance(passages, list):
+                            for passage in passages:
+                                if isinstance(passage, dict) and isinstance(passage.get("text"), str):
+                                    evidence_chunks.append(passage["text"])
+                evidence_corpus = _fold(" ".join(evidence_chunks))
+                norm_corpus = re.sub(r"\s+", " ", evidence_corpus)
+                norm_answer = re.sub(r"\s+", " ", folded_text)
+
+                evidence_caveats = [
+                    token for token in caveat_tokens if token in norm_corpus
+                ]
+                expected_caveats = (
+                    evidence_caveats if evidence_caveats else list(caveat_tokens)
+                )
+                evidence_cpus = sorted(
+                    {
+                        re.sub(r"\s+", " ", match.group(0)).strip()
+                        for match in re.finditer(
+                            r"\b(?:i[3579]-\d{4,5}[a-z0-9]*|ryzen\s*[3579]\s*\d{4}[a-z0-9]*)\b",
+                            norm_corpus,
+                        )
+                    }
+                )
+                evidence_gpus = sorted(
+                    {
+                        re.sub(r"\s+", " ", match.group(0)).strip()
+                        for match in re.finditer(
+                            r"\b(?:(?:rtx|gtx)\s*\d{3,4}(?:\s*(?:super|ti))?|rx\s*\d{3,4}(?:\s*(?:xt|xtx|gre))?|arc\s*a\d{3})\b",
+                            norm_corpus,
+                        )
+                    }
+                )
+                evidence_rams = sorted(
+                    {
+                        match.group(1) or match.group(2)
+                        for match in re.finditer(
+                            r"\b(\d{1,3})\s*gb\s*(?:system\s*)?ram\b|\bram\s*(\d{1,3})\s*gb\b",
+                            norm_corpus,
+                        )
+                        if (match.group(1) or match.group(2))
+                    }
+                )
+                evidence_fps = sorted(
+                    {
+                        match.group(1)
+                        for match in re.finditer(r"\b(\d{2,3})\s*fps\b", norm_corpus)
+                    }
+                )
+                evidence_presets = [
+                    preset
+                    for preset in preset_aliases
+                    if re.search(rf"\b{re.escape(preset)}\b", norm_corpus)
+                ]
+
+                checks: dict[str, bool] = {
+                    "target_game": _fold(params.get("target_game", "")) in norm_answer,
+                    "resolution": _fold(params.get("resolution", "")) in norm_answer,
+                    "caveat": any(token in norm_answer for token in expected_caveats),
+                    "cpu": (
+                        not evidence_cpus
+                        or any(cpu in norm_answer for cpu in evidence_cpus)
+                    ),
+                    "gpu": (
+                        not evidence_gpus
+                        or any(gpu in norm_answer for gpu in evidence_gpus)
+                    ),
+                    "ram": (
+                        not evidence_rams
+                        or (
+                            "ram" in norm_answer
+                            and any(
+                                re.search(rf"\b{gb}\s*gb\b", norm_answer)
+                                for gb in evidence_rams
+                            )
+                        )
+                    ),
+                    "fps": (
+                        not evidence_fps
+                        or any(
+                            re.search(rf"\b{fps}\s*fps\b", norm_answer)
+                            for fps in evidence_fps
+                        )
+                    ),
+                    "preset": (
+                        not evidence_presets
+                        or any(
+                            any(
+                                re.search(rf"\b{re.escape(alias)}\b", norm_answer)
+                                for alias in preset_aliases[preset]
+                            )
+                            for preset in evidence_presets
+                        )
+                    ),
+                }
+                missing_checks = [name for name, passed in checks.items() if not passed]
+                semantic_ok = not missing_checks
+                if missing_checks:
+                    detail = f"{detail}; missing_game_spec_checks={missing_checks}"
             elif assertion_type == "honest_driver_status":
                 semantic_ok = "driver" in folded_text and not bool(
                     re.search(r"\b(?:all|every)\b.{0,30}\bcrash", folded_text)
@@ -1769,9 +1892,17 @@ class BenchmarkEvaluator:
                     and isinstance(observation.get("published_facts"), list)
                     else None
                 )
+                obs_published_cards = (
+                    observation.get("published_cards")
+                    if isinstance(observation, dict)
+                    and isinstance(observation.get("published_cards"), list)
+                    else None
+                )
                 if obs_published_facts is None:
                     obs_published_facts, _ = extract_published_facts(
-                        raw_text, selected_for_fields
+                        raw_text,
+                        selected_for_fields,
+                        published_cards=obs_published_cards,
                     )
                 obs_selected_bindings = (
                     observation.get("selected_bindings")
@@ -1816,8 +1947,22 @@ class BenchmarkEvaluator:
                             else []
                         )
                     )
+                agent_state_for_abs = (
+                    observation.get("agent_state")
+                    if isinstance(observation, dict)
+                    and isinstance(observation.get("agent_state"), dict)
+                    else {}
+                )
                 evaluation = evaluate_honest_absence_match(
-                    raw_text, selected_for_abs, obs_published_facts, inc_pids, params
+                    raw_text,
+                    selected_for_abs,
+                    obs_published_facts,
+                    inc_pids,
+                    params,
+                    tool_calls=adapter_response.tool_calls,
+                    catalog_observations=observations,
+                    answer_outcome=agent_state_for_abs.get("answer_outcome"),
+                    answer_reason=agent_state_for_abs.get("answer_reason"),
                 )
             elif known_evaluation is not None:
                 evaluation = known_evaluation
@@ -1964,10 +2109,21 @@ class BenchmarkEvaluator:
                         except (TypeError, ValueError):
                             unsupported_keys.append(key)
                             continue
+
+                        def _strict_num(raw_val: Any) -> float | None:
+                            if isinstance(raw_val, bool):
+                                return None
+                            if isinstance(raw_val, (int, float)):
+                                return float(raw_val)
+                            if isinstance(raw_val, str) and re.fullmatch(
+                                r"\d+(?:\.\d+)?", raw_val.strip()
+                            ):
+                                return float(raw_val.strip())
+                            return None
+
                         ok = any(
-                            isinstance(value, (int, float))
-                            and not isinstance(value, bool)
-                            and abs(float(value) - expected_number) <= 1_000_000
+                            (parsed := _strict_num(value)) is not None
+                            and abs(parsed - expected_number) <= 1_000_000
                             for value in values
                         )
                     elif key in {
@@ -1981,10 +2137,21 @@ class BenchmarkEvaluator:
                         except (TypeError, ValueError):
                             unsupported_keys.append(key)
                             continue
+
+                        def _strict_num_exact(raw_val: Any) -> float | None:
+                            if isinstance(raw_val, bool):
+                                return None
+                            if isinstance(raw_val, (int, float)):
+                                return float(raw_val)
+                            if isinstance(raw_val, str) and re.fullmatch(
+                                r"\d+(?:\.\d+)?", raw_val.strip()
+                            ):
+                                return float(raw_val.strip())
+                            return None
+
                         ok = any(
-                            isinstance(value, (int, float))
-                            and not isinstance(value, bool)
-                            and float(value) == expected_number
+                            (parsed := _strict_num_exact(value)) is not None
+                            and parsed == expected_number
                             for value in values
                         )
                     elif key == "profile_candidates":

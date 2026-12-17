@@ -6,6 +6,7 @@ import json
 import logging
 from collections.abc import Coroutine
 from typing import Any, Protocol, TypedDict, cast
+from uuid import UUID
 
 logger = logging.getLogger(__name__)
 
@@ -14,6 +15,8 @@ from ai_service.capabilities.assistant.provenance import CatalogRowV1, canonical
 from ai_service.capabilities.assistant.react.action_policy import (
     ActionOffer,
     ActionPolicyConfig,
+    derive_build_mutation_authority,
+    has_pending_build_continuation_authority,
     is_read_request,
     request_access,
     requests_build,
@@ -69,10 +72,14 @@ from ai_service.capabilities.assistant.requirements.quantity_clarification impor
 )
 from ai_service.capabilities.assistant.requirements.resolver import RequirementDraft
 from ai_service.capabilities.assistant.requirements.tasks import TaskDraftBatch
+from ai_service.capabilities.assistant.requirements.user_admission import (
+    decode_user_requirement_receipt,
+)
 from ai_service.capabilities.assistant.stateful_contracts import (
     ClarificationReplyV1,
     UnitClarificationReplyV1,
 )
+from ai_service.infrastructure.action_observability import observe_action
 
 FLEXIBLE_GRAPH_VERSION = "native-flexible-react-v2-managed"
 
@@ -110,6 +117,7 @@ class FlexibleState(TypedDict, total=False):
     routing_recovery_tool: str | None
     side_read: bool
     last_rejection_reason: str | None
+    last_rejection_code: str | None
     model_calls: int
     tool_calls: int
     repairs: int
@@ -228,6 +236,12 @@ class FlexibleRuntime:
                     else []
                 )
             working = self.base_context(state)
+            working.read_only_turn |= state.get("side_read", False) or (
+                self._read_only_request
+                if self._read_only_request is not None
+                else is_read_request(state.get("message", ""))
+            )
+            working.build_mutation_allowed = self.build_mutation_allowed(state, working)
             working.requirements = CanonicalRequirementState.model_validate(
                 state.get(
                     "working_requirements", self.trusted.requirements.model_dump()
@@ -297,6 +311,10 @@ class FlexibleRuntime:
             self._read_only_request if self._read_only_request is not None
             else is_read_request(state.get("message", ""))
         )
+        value.build_mutation_allowed = self.build_mutation_allowed(state, value)
+        value.pending_build_continuation_available = (
+            self.pending_build_continuation_task_id(state, value) is not None
+        )
         value.requirements = CanonicalRequirementState.model_validate(
             state.get("working_requirements", self.trusted.requirements.model_dump())
         )
@@ -341,6 +359,52 @@ class FlexibleRuntime:
             raise ValueError("ToolContext field bounds exceeded")
         return value
 
+    def pending_build_continuation_task_id(
+        self, state: FlexibleState, context: ToolContext
+    ) -> UUID | None:
+        if context.read_only_turn or state.get("side_read") or self.publication is None:
+            return None
+        return self.publication.pending_build_continuation_task_id(
+            side_read=bool(state.get("side_read"))
+        )
+
+    def has_admitted_build_continuation(
+        self, state: FlexibleState, context: ToolContext
+    ) -> bool:
+        expected = self.pending_build_continuation_task_id(state, context)
+        if expected is None:
+            return False
+        message = state.get("message", "")
+        for raw in state.get("user_receipts", []):
+            receipt = decode_user_requirement_receipt(raw, message=message)
+            if has_pending_build_continuation_authority(
+                receipt.proposed.continuation_task_id, expected
+            ):
+                return True
+        if state.get("phase") == ReActPhase.REQUIREMENTS_UNCHANGED.code and state.get(
+            "decision"
+        ):
+            action = decode_flexible_decision(state["decision"]).action
+            if has_pending_build_continuation_authority(
+                getattr(action, "continuation_task_id", None), expected
+            ):
+                return True
+        return False
+
+    def build_mutation_allowed(self, state: FlexibleState, context: ToolContext) -> bool:
+        if context.read_only_turn or state.get("side_read"):
+            return False
+        if self.publication is not None:
+            return self.publication.build_mutation_allowed(
+                side_read=bool(state.get("side_read"))
+            )
+        return derive_build_mutation_authority(
+            state.get("message", ""),
+            read_only_turn=context.read_only_turn,
+            confirmation=bool(state.get("confirmation")),
+            explicit_build_task=any(task.kind == "BUILD" for task in self.tasks),
+        )
+
     def has_build_request(self, state: FlexibleState, context: ToolContext) -> bool:
         if context.read_only_turn:
             return False
@@ -351,15 +415,25 @@ class FlexibleRuntime:
             return fixed_build or requests_build(state["message"])
         if self._requested_build:
             return True
-        continued = any(
-            (self.publication.confirmation, self.publication.reference_reply,
-             self.publication.unit_reply, self.publication.task_reply)
-        ) or bool(state.get("user_receipts") or state.get("free_resolution_reply"))
-        if self.publication.dialogue_continuation or continued:
-            return continued and (
-                fixed_build or requests_build(self.publication.task_message)
+        if self.publication.discard_pending:
+            return False
+        genuine_task_build = requests_build(self.publication.task_message)
+        typed_continued = any(
+            (
+                self.publication.confirmation,
+                self.publication.reference_reply,
+                self.publication.unit_reply,
+                self.publication.task_reply,
             )
-        return fixed_build
+        ) or bool(state.get("free_resolution_reply"))
+        admitted_continuation = self.has_admitted_build_continuation(state, context)
+        if self.publication.confirmation is not None:
+            return True
+        if self.publication.dialogue_continuation or typed_continued:
+            return (typed_continued or admitted_continuation) and (
+                fixed_build and genuine_task_build
+            )
+        return False
 
     def may_start_build(self, state: FlexibleState, context: ToolContext) -> bool:
         if not self.has_build_request(state, context):
@@ -441,6 +515,14 @@ class FlexibleRuntime:
             (missing or [])[:6],
             [a.value for a in next_actions] if next_actions is not None else "ALL",
             state.get("phase"),
+        )
+        observe_action(
+            "react_repair",
+            count=count,
+            max_repairs=self.limits.max_repairs,
+            code=str(code),
+            phase=state.get("phase"),
+            exhausted=count > self.limits.max_repairs,
         )
         if count > self.limits.max_repairs:
             raise ValueError("REACT_VALIDATION_EXHAUSTED")

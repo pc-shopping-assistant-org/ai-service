@@ -208,16 +208,17 @@ async def test_snapshot_encoder_attaches_task_source_to_preparation(waiting):
         else [CompletionRequirement(kind="ANSWER")]
     )
     source_id = uuid4()
+    task_text = "Build PC" if waiting else "Original task"
     terminal = await graph(
         Proposer() if waiting else ReadModel(), Catalog(), ctx, required=tasks
-    ).ainvoke({"message": "Original task"})
+    ).ainvoke({"message": task_text})
     if waiting:
         prepared = prepare_waiting_publication(
             terminal,
             base_snapshot(ctx),
             ctx,
             tasks,
-            source_message="Original task",
+            source_message=task_text,
             conversation_revision=0,
         )
     else:
@@ -228,12 +229,12 @@ async def test_snapshot_encoder_attaches_task_source_to_preparation(waiting):
         prepared,
         conversation_id=ctx.conversation_id,
         task_message_id=source_id,
-        task_message="Original task",
+        task_message=task_text,
     )
     restored = AcceptedConversationSnapshot.model_validate_json(
         result.model_dump_json()
     )
     assert restored.flexible.task_message_id == source_id
-    assert restored.flexible.task_message == "Original task"
+    assert restored.flexible.task_message == task_text
     assert restored.flexible.status == ("WAITING_INPUT" if waiting else "COMPLETED")
     assert restored.flexible.assistant_message

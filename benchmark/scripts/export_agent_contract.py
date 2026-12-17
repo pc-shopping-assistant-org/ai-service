@@ -32,11 +32,18 @@ from ai_service.infrastructure.providers.tool_schema import (
 )
 
 
-def clean(schema: dict) -> dict:
+def clean(schema: dict, raw_schema: dict | None = None) -> dict:
     result = json.loads(json.dumps(schema))
     result.get("properties", {}).pop("kind", None)
     if "required" in result:
         result["required"] = [name for name in result["required"] if name != "kind"]
+    if raw_schema:
+        raw_props = raw_schema.get("properties", {})
+        for prop_name, prop_def in result.get("properties", {}).items():
+            raw_prop = raw_props.get(prop_name)
+            if isinstance(prop_def, dict) and isinstance(raw_prop, dict):
+                if "minItems" in raw_prop and "minItems" not in prop_def:
+                    prop_def["minItems"] = raw_prop["minItems"]
     return result
 
 
@@ -53,7 +60,10 @@ tools = [
         "function": {
             "name": name.value,
             "description": TOOL_SCHEMAS[name].__doc__ or f"Execute {name.value}.",
-            "parameters": clean(model_tool_schema(TOOL_SCHEMAS[name])),
+            "parameters": clean(
+                model_tool_schema(TOOL_SCHEMAS[name]),
+                TOOL_SCHEMAS[name].model_json_schema(),
+            ),
         },
     }
     for name in model_tool_names
@@ -64,7 +74,10 @@ tools.extend(
         "function": {
             "name": name.value,
             "description": CONTROL_DESCRIPTIONS[name],
-            "parameters": clean(model_tool_schema(CONTROL_SCHEMAS[name])),
+            "parameters": clean(
+                model_tool_schema(CONTROL_SCHEMAS[name]),
+                CONTROL_SCHEMAS[name].model_json_schema(),
+            ),
         },
     }
     # ``ask_clarification`` remains an internal action type, but production no

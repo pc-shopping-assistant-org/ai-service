@@ -61,18 +61,24 @@ def test_model_request_exposes_small_native_controls_without_decision_envelope()
     assert "FlexibleDecision" not in system
     assert '"discriminator"' not in system
     by_name = {schema["name"]: schema for schema in schemas}
+    assert {"search_catalog", "submit_result"} <= by_name.keys()
+    assert "propose_requirements" not in by_name
+    assert "ask_clarification" not in by_name
+    _, build_schemas = build_react_request(
+        "Build PC", [], (ToolName.SEARCH_CATALOG,), None, trusted
+    )
+    build_by_name = {schema["name"]: schema for schema in build_schemas}
     assert {
         "search_catalog",
         "propose_requirements",
         "submit_result",
-    } <= by_name.keys()
-    assert "ask_clarification" not in by_name
+    } <= build_by_name.keys()
     for name in ("propose_requirements", "submit_result"):
-        schema = json.dumps(by_name[name]["parameters"])
+        schema = json.dumps(build_by_name[name]["parameters"])
         assert "FlexibleDecision" not in schema
         assert '"outcome"' not in schema
         assert '"status"' not in schema
-        assert "schema_version" not in by_name[name]["parameters"].get("properties", {})
+        assert "schema_version" not in build_by_name[name]["parameters"].get("properties", {})
 
 
 def test_model_gets_pending_build_fields_when_user_answers_a_clarification():
@@ -99,6 +105,10 @@ def test_model_gets_pending_build_fields_when_user_answers_a_clarification():
         )
     )
 
+    messages_unauthorized, _ = build_react_request("30 triệu", [], (), None, trusted)
+    assert "call propose_requirements before replying" not in messages_unauthorized[0].content
+
+    trusted.build_mutation_allowed = True
     messages, _ = build_react_request("30 triệu", [], (), None, trusted)
     instruction, data = messages[0].content.split(" Application context (data): ", 1)
     assert json.loads(data)["pending"]["missing_fields"] == ["BUDGET_REQUIRED"]
@@ -137,6 +147,7 @@ def test_bare_budget_reply_uses_pending_spending_cap(raw_operator, expected_oper
 @pytest.mark.parametrize("provider_name", ["openai", "gemini"])
 async def test_native_control_call_normalizes_to_internal_action(provider_name):
     trusted = context()
+    trusted.build_mutation_allowed = True
     control = "propose_requirements"
     arguments = {
         "source_text": "RAM 32GB",
@@ -471,7 +482,7 @@ async def test_submit_result_tolerates_empty_explanation_refs_tool_name_and_raw_
         None,
         trusted,
     )
-    assert f'"evidence_ref": "build:{build_ref}"' in messages[0].content
+    assert f'"evidence_ref":"build:{build_ref}"' in messages[0].content
 
     for args in (
         {
@@ -2165,6 +2176,7 @@ async def test_multi_turn_history_quote_promotes_to_proposal_and_repair_reports_
         ],
     )
     reasons: list[str] = []
+    ctx.build_mutation_allowed = True
     assert (
         parse_flexible_response(
             bad_msg, (), message=msg, context=ctx, rejection_out=reasons

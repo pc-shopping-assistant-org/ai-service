@@ -10,7 +10,6 @@ from enum import StrEnum
 
 class RoutingMode(StrEnum):
     OFF = "off"
-    RULE_BASED = "rule_based"
     LLM = "llm"
 
 

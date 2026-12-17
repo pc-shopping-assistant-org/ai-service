@@ -42,8 +42,10 @@ async def test_flat_requirement_tool_binds_quote_and_quantity_without_nested_val
             {"id": "requirement", "name": "propose_requirements", "args": args}
         ],
     )
+    ctx = context()
+    ctx.build_mutation_allowed = True
     decision = await NativeFlexibleModel(Provider(response)).decide(
-        "RAM 32GB", [], (), None, context()
+        "RAM 32GB", [], (), None, ctx
     )
     assert decision is not None
     item = decision.action.draft.items[0]
@@ -52,7 +54,9 @@ async def test_flat_requirement_tool_binds_quote_and_quantity_without_nested_val
 
 
 def test_fresh_chat_exposes_no_business_clarification_or_schema_metadata():
-    _, tools = build_react_request("Xin chào", [], (), None, context())
+    _, chat_tools = build_react_request("Xin chào", [], (), None, context())
+    assert {tool["name"] for tool in chat_tools} == set()
+    _, tools = build_react_request("Build PC", [], (), None, context())
     names = {tool["name"] for tool in tools}
     assert names == {"propose_requirements"}
     proposal = tools[0]["parameters"]

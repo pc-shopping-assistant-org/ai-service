@@ -4,8 +4,9 @@ import re
 import unicodedata
 from enum import StrEnum
 from typing import Literal, Protocol
+from uuid import UUID
 
-from pydantic import Field, JsonValue, StrictBool
+from pydantic import Field, JsonValue, StrictBool, field_validator
 
 from ai_service.capabilities.assistant.stateful_contracts import Contract
 from ai_service.capabilities.web_search.research_contracts import (
@@ -45,10 +46,17 @@ class ActionPolicyConfig(Contract):
     routing_mode: RoutingMode | None = Field(default=None, exclude_if=lambda v: v is None)
     router_version: Literal["joint-v1"] = "joint-v1"
 
+    @field_validator("routing_mode", mode="before")
+    @classmethod
+    def _coerce_legacy_routing_mode(cls, value: object) -> object:
+        # Preserve recovery for checkpoints saved when RULE_BASED existed.
+        if isinstance(value, str) and value.strip().lower() == "rule_based":
+            return RoutingMode.OFF
+        return value
+
     @property
     def mode(self) -> RoutingMode:
-        # Old checkpoints and settings only carry the soft-routing switch.
-        return self.routing_mode or (RoutingMode.RULE_BASED if self.soft_routing else RoutingMode.OFF)
+        return self.routing_mode or RoutingMode.OFF
 
 
 class RequestIntent(StrEnum):
@@ -132,8 +140,8 @@ _COURTESY = re.compile(
 _CLAUSES = re.compile(
     r"[;!?\n]+|\b(?:sau do|dong thoi|roi|and then)\b"
     r"|\b(?:va|and)\b(?=\s+(?:tim|tra cuu|so sanh|kiem tra|build|rap|lap|"
-    r"doi|thay|nang cap|cho minh|cho toi|tai|lay|gui|tu van|goi y|"
-    r"find|compare|research|check|replace|upgrade|download|send|get)\b)"
+    r"doi|thay|nang cap|cho minh|cho toi|tai|lay|gui|tu van|goi y|xem|bao gia|hoi|"
+    r"find|compare|research|check|replace|upgrade|download|send|get|show)\b)"
 )
 _BUILD = re.compile(
     r"^(?:build|rap|lap|dung|tao|len|assemble|configure)\b"
@@ -170,21 +178,13 @@ _SAVED_TARGET = re.compile(
     r"\b(?:(?:cau hinh(?: pc)?|dan may|dan pc|bo pc)(?: nay| cu| cua minh| da luu| truoc)|"
     r"(?:my|the|saved|previous) build)\b"
 )
-_COMPARE = re.compile(r"^(?:so sanh|compare)\s+.+|\b(?:khac gi|khac nhau the nao)\b")
 _SEARCH = re.compile(r"^(?:tim (?!hieu\b)|liet ke |xem |search(?: for)? |find |show )")
 _LOOKUP = re.compile(
     r"^(?:tra cuu|tim hieu|kiem tra|cho biet|research|check|look up)\b"
 )
-_SPECS = re.compile(
-    r"\b(?:thong so|dac tinh|kich thuoc|specs|specifications|tdp|vram)\b"
-)
 _FIT = re.compile(
     r"\b(?:tuong thich (?:voi|khong)|co lap duoc|co vua|co chay duoc (?:voi|luon)|"
     r"compatible with|does .+ fit|will .+ work with)\b"
-)
-_WORKLOAD = re.compile(r"\b(?:choi|chay|game|gaming|workload|fps)\b")
-_BENCHMARK = re.compile(
-    r"\b(?:fps|benchmark|hieu nang|yeu cau cau hinh|system requirements)\b"
 )
 _SOFTWARE = re.compile(r"\b(?:driver|firmware|bios|chipset driver)\b")
 _RELEASE = re.compile(
@@ -278,6 +278,63 @@ def request_access(message: str) -> tuple[bool, bool]:
 
 def requests_build(message: str) -> bool:
     return request_access(message)[1]
+
+
+def derive_build_mutation_authority(
+    request_message: str,
+    *,
+    read_only_turn: bool = False,
+    discard_pending: bool = False,
+    confirmation: bool = False,
+    explicit_build_task: bool = False,
+) -> bool:
+    """Derive fresh/command build-requirement mutation authority (fail-closed).
+
+    Pending BUILD continuation availability is tracked separately and NEVER
+    automatically grants fresh build mutation authority. Never grants authority
+    from model-declared BUILD drafts, existing requirements, saved_build,
+    started_build, AskClarificationAction, pending BUILD task existence alone,
+    or read_only_turn=False. Retains existing requests_build() as a temporary
+    conservative containment guard without expanding it.
+    """
+    if read_only_turn or discard_pending:
+        return False
+    if confirmation:
+        return True
+    if requests_build(request_message):
+        return True
+    return bool(explicit_build_task)
+
+
+def has_pending_build_continuation_authority(
+    continuation_task_id: UUID | None,
+    expected_task_message_id: UUID | None,
+) -> bool:
+    """Verify explicit continuation binding against the accepted pending BUILD task."""
+    return (
+        expected_task_message_id is not None
+        and continuation_task_id == expected_task_message_id
+    )
+
+
+def has_proposal_mutation_authority(
+    *,
+    read_only_turn: bool,
+    build_mutation_allowed: bool,
+    continuation_task_id: UUID | None = None,
+    expected_continuation_task_id: UUID | None = None,
+    confirmation: bool = False,
+) -> bool:
+    """Single canonical authority check for staging or admitting requirement mutations."""
+    if read_only_turn:
+        return False
+    return (
+        build_mutation_allowed
+        or confirmation
+        or has_pending_build_continuation_authority(
+            continuation_task_id, expected_continuation_task_id
+        )
+    )
 
 
 def official_request(clause: str) -> bool:
@@ -377,68 +434,6 @@ def requests_build_from_saved_requirements(message: str) -> bool:
 
 def is_read_request(message: str) -> bool:
     return request_access(message)[0]
-
-
-def _clause_intents(clause: str, context: ToolContext) -> set[RequestIntent]:
-    part = _PART.search(clause)
-    saved = context.saved_build is not None and _SAVED_TARGET.search(clause)
-    intents = set()
-    if _build_clause(clause):
-        intents.add(RequestIntent.BUILD)
-    if _COMPARE.search(clause) and (part or saved or context.completion_requirements):
-        intents.add(RequestIntent.COMPARE)
-    shop = _shop_lookup(clause)
-    driver = _independent_software_request(clause)
-    official = official_request(clause)
-    if shop or (_SEARCH.search(clause) and part and not _WEB.search(clause) and not official and not driver):
-        intents.add(RequestIntent.SEARCH)
-    fit = bool(_FIT.search(clause) and (part or saved))
-    if fit:
-        intents.add(RequestIntent.COMPATIBILITY)
-    if _WORKLOAD.search(clause) and _BENCHMARK.search(clause):
-        intents.add(RequestIntent.WORKLOAD)
-    if driver:
-        intents.add(RequestIntent.DRIVER)
-    if (official and not fit and not driver) or (
-        (part or _WEB.search(clause))
-        and (_SPECS.search(clause) or (_WEB.search(clause) and part))
-        and (not shop or _WEB.search(clause))
-        and not _build_clause(clause)
-    ):
-        intents.add(RequestIntent.HARDWARE)
-    if saved and RequestIntent.BUILD not in intents:
-        intents.add(RequestIntent.SAVED_BUILD)
-    return intents
-
-
-def turn_intents(
-    message: str, context: ToolContext, records: list[ToolRecord]
-) -> frozenset[RequestIntent]:
-    """Route only when every request clause has positive evidence of its scope."""
-    clauses = request_clauses(message)
-    classified = [_clause_intents(clause, context) for clause in clauses]
-    if classified and all(classified):
-        return frozenset().union(*classified)
-    if (
-        len(clauses) == 1
-        and _FOLLOWUP_PRICE.search(clauses[0])
-        and (
-            any(
-                record.result
-                and isinstance(record.result.result, (CatalogResult, DetailsResult))
-                for record in records
-            )
-            or (
-                context.history
-                and any(
-                    _SEARCH.search(c) and _PART.search(c)
-                    for c in request_clauses(context.history[-1].user_text)
-                )
-            )
-        )
-    ):
-        return frozenset({RequestIntent.SEARCH})
-    return frozenset()
 
 
 def relevant_offer(

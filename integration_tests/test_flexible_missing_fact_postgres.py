@@ -191,19 +191,26 @@ async def test_missing_fact_native_reopen_does_not_refetch_or_complete_task(
             checkpointer=saver,
         )
 
+    message = (
+        "Tìm giá GPU và kiểm tra thông tin ASUS GPU A?"
+        if multi
+        else "Kích thước GPU?"
+    )
     try:
         async with AsyncPostgresSaver.from_conn_string(postgres_dsn) as saver:
             await saver.setup()
             with pytest.raises(TimeoutError, match="after committed"):
                 await compile_flow(Model(fail=True), saver).ainvoke(
-                    {"message": "Kích thước GPU?"}, config, durability="sync"
+                    {"message": message}, config, durability="sync"
                 )
         async with AsyncPostgresSaver.from_conn_string(postgres_dsn) as saver:
             graph = compile_flow(Model(), saver)
             snapshot = await graph.aget_state(config)
             assert snapshot.next == ("agent",)
             values = await graph.ainvoke(None, snapshot.config, durability="sync")
-            prepared = prepare_answer_publication(values, accepted, ctx, tasks, service)
+            prepared = prepare_answer_publication(
+                values, accepted, ctx, tasks, service, user_message=message
+            )
             assert reader.calls == 1
             assert prepared.answer.status == "UNRESOLVED"
             if multi:

@@ -169,6 +169,10 @@ async def test_managed_task_choice_publishes_comparison_not_choice_message(
                     "kind": "FINAL_ANSWER",
                     "answer": {
                         "text": "Untrusted summary",
+                        "explanation": {
+                            "text": "So sánh hai sản phẩm đã chọn dựa trên dữ liệu catalog hiện có.",
+                            "evidence_refs": transcript[-1].result.evidence_refs,
+                        },
                         "evidence_refs": transcript[-1].result.evidence_refs,
                     },
                 }
