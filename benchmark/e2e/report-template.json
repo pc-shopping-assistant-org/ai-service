@@ -81,7 +81,7 @@
   "run_options": {
     "cases_file": "benchmark/e2e/e2e-cases.json",
     "workers": 1,
-    "timeout": 150,
+    "timeout": 200,
     "turn_gap": 7,
     "channel": "chrome"
   },

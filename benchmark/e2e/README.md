@@ -30,7 +30,7 @@ The default is **Gemini 3.1 Flash Lite** (`gemini-3.1-flash-lite`). Use `--list-
 ```powershell
 python -X utf8 benchmark/e2e/run_live.py --mode local --list-models
 python -X utf8 benchmark/e2e/run_live.py --mode server --list-models
-python -X utf8 benchmark/e2e/run_live.py --case REV-E2E-19 --model gemini-2.5-flash --timeout 150
+python -X utf8 benchmark/e2e/run_live.py --case REV-E2E-19 --model gemini-2.5-flash
 ```
 
 The runner checks the chosen model ID against the live catalog and against the ID sent in each chat request.
@@ -38,8 +38,8 @@ The runner checks the chosen model ID against the live catalog and against the I
 ## Run the 36 E2E cases
 
 ```powershell
-python -X utf8 benchmark/e2e/run_live.py --mode local --workers 1 --turn-gap 7 --timeout 150
-python -X utf8 benchmark/e2e/run_live.py --mode server --workers 1 --turn-gap 7 --timeout 150
+python -X utf8 benchmark/e2e/run_live.py --mode local --workers 1 --turn-gap 7
+python -X utf8 benchmark/e2e/run_live.py --mode server --workers 1 --turn-gap 7
 ```
 
 [e2e-cases.json](e2e-cases.json) contains 36 multi-turn scenarios with **144 planned user turns**.
@@ -87,7 +87,7 @@ Both files are updated during the run. If you pass `--output benchmark/e2e/resul
 ### Resume after a provider error or interruption
 
 - **Rate limit:** when the API or Grafana exposes a rate limit, the runner pauses the suite and stops sending new turns. Turns already in flight can still be saved.
-- **Model unavailable or result timeout:** the runner retries the interrupted case up to twice, after delays of 5 and 15 seconds. Each retry starts from turn 1 in a fresh conversation. If the error persists, the runner pauses and saves the reason.
+- **Model unavailable or result timeout:** the runner records the failure, skips the remaining turns in that case, and moves on to the next case. The default result timeout is 200 seconds per turn.
 
 Run `--resume` with the existing JSON file once the provider is available again.
 
@@ -95,7 +95,7 @@ Run `--resume` with the existing JSON file once the provider is available again.
 python -X utf8 benchmark/e2e/run_live.py --resume "benchmark/e2e/results/review-2026-12-16_15-30-00-123456/report.json"
 ```
 
-Resume uses the same results folder, model, website, Grafana host, case selection, and run settings. Pass the report path by itself to reuse the original environment. The runner skips completed cases, restarts unfinished cases from turn 1, and continues with the remaining cases. Earlier attempts stay in the report, including their replies and any recorded conversation and trace IDs. Keep the original case definitions available while resuming. Start a fresh run when changing the environment, model, or case definitions.
+Resume uses the same results folder, model, website, Grafana host, case selection, and run settings. Pass the report path by itself to reuse the original environment. Use `--timeout 200` with `--resume` to replace the timeout saved in an older report. The runner skips completed cases, restarts unfinished cases from turn 1, and continues with the remaining cases. Earlier attempts stay in the report, including their replies and any recorded conversation and trace IDs. Keep the original case definitions available while resuming. Start a fresh run when changing the environment, model, or case definitions.
 
 ## Investigate a case in Grafana
 

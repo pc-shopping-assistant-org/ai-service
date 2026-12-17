@@ -24,8 +24,8 @@ TARGETS = {
     "server": ("https://gearpc.lamdx4.duckdns.org", "https://gearpc-grafana.lamdx4.duckdns.org"),
 }
 DEFAULT_MODEL = "gemini-3.1-flash-lite"
+DEFAULT_TIMEOUT = 200
 RATE_LIMIT = "UPSTREAM_RATE_LIMIT"
-RETRY_DELAYS = (5, 15)
 ATTEMPT_FIELDS = ("status", "started_at", "turns", "conversation_id", "skipped_turns", "error", "failure", "products")
 CONFIRM_EXPECTATION = "Áp dụng đề xuất vừa được người dùng xác nhận và cho biết cấu hình đã cập nhật hay còn lỗi."
 
@@ -354,6 +354,7 @@ def begin_attempt(case_report):
 async def main(args, email, password):
     resume = getattr(args, "resume", None)
     requested_model = getattr(args, "model", None)
+    requested_timeout = getattr(args, "timeout", None)
     model_id = requested_model or DEFAULT_MODEL
     if resume:
         try:
@@ -373,6 +374,7 @@ async def main(args, email, password):
         if args.cases_file.name == "review-cases.json" and not args.cases_file.exists():
             args.cases_file = DEFAULT_CASES_FILE
         args.case = [case["id"] for case in report["cases"]]
+    args.timeout = requested_timeout or getattr(args, "timeout", None) or DEFAULT_TIMEOUT
 
     cases = json.loads(args.cases_file.read_text(encoding="utf-8"))
     if not cases or len(cases) != len({case["id"] for case in cases}) or any(
@@ -416,8 +418,10 @@ async def main(args, email, password):
         save(output, report)
         save_transcript(output, report)
 
+    excluded = set(report.get("resume_excluded_cases", []))
     pending = [(case, saved) for case, saved in zip(cases, report["cases"], strict=True)
-               if not resume or not (saved.get("completed") or saved.get("status") == "RECORDED")]
+               if case["id"] not in excluded
+               and (not resume or not (saved.get("completed") or saved.get("status") == "RECORDED"))]
     if not pending:
         save_report()
         return 0 if all(case.get("status") == "RECORDED" for case in report["cases"]) else 1
@@ -462,12 +466,12 @@ async def main(args, email, password):
                 record["grafana_error"] = str(exc).split("\n", 1)[0]
             return provider_failure(record)
 
-        async def run_case(case, case_report, *, final_attempt):
+        async def run_case(case, case_report):
             failed_products = [slug for slug in case["products"] if "error" in report["products"][slug]]
             if failed_products:
                 case_report.update(status="BLOCKED", error="Product precondition", products=failed_products)
                 save_report()
-                return None
+                return
             print(f"{case['id']} running", flush=True)
 
             def checkpoint_turn(record):
@@ -488,7 +492,7 @@ async def main(args, email, password):
                     if stop.is_set():
                         case_report.update(status="PAUSED", skipped_turns=len(case["turns"]) - index + 1)
                         save_report()
-                        return None
+                        return
                     record = {"turn": index, "started_at": time.time(), "prompt": spec["prompt"],
                               "expected": spec.get("expected"), "trace_id": None}
                     case_report["turns"].append(record)
@@ -511,7 +515,7 @@ async def main(args, email, password):
                             if stop.is_set():
                                 case_report.update(status="PAUSED", skipped_turns=len(case["turns"]) - index)
                                 save_report()
-                                return None
+                                return
                             active = record
                         await run_turn(page, session, spec, record, args.timeout, model_id=model_id,
                                        model_label=model_label, observe=observe, checkpoint=checkpoint_turn)
@@ -526,7 +530,7 @@ async def main(args, email, password):
                         elif isinstance(exc, (PlaywrightTimeout, ResultTimeout)) and "answer" not in active:
                             active["failure"] = "RESULT_TIMEOUT"
                         if "answer" not in record and provider_failure(active) == RATE_LIMIT:
-                            pause(case, RATE_LIMIT)
+                            pause_for_rate_limit(case)
                     record["finished_at"] = time.time()
                     if cid := record.get("conversation_id") or record.get("confirmation", {}).get("conversation_id"):
                         case_report.setdefault("conversation_id", cid)
@@ -545,10 +549,10 @@ async def main(args, email, password):
                         active["failure"] = failure
                         case_report.update(status="BLOCKED_PROVIDER", failure=failure,
                                            skipped_turns=len(case["turns"]) - index)
-                        if failure == RATE_LIMIT or final_attempt:
-                            pause(case, failure)
+                        if failure == RATE_LIMIT:
+                            pause_for_rate_limit(case)
                         save_report()
-                        return failure
+                        return
                     status = "ERROR" if record.get("error") else "RECORDED"
                     print(f"{case['id']} T{index} {status}", flush=True)
                     if "answer" not in record:
@@ -559,29 +563,20 @@ async def main(args, email, password):
             case_report["status"] = "ERROR" if any(t.get("error") for t in turns) else "RECORDED"
             case_report["completed"] = len(turns) == len(case["turns"]) and all("answer" in t for t in turns)
             save_report()
-            return None
 
-        def pause(case, failure):
+        def pause_for_rate_limit(case):
             if not stop.is_set():
-                report["stop"] = {"case": case["id"], "reason": failure}
+                report["stop"] = {"case": case["id"], "reason": RATE_LIMIT}
                 stop.set()
-                print(f"Paused at {case['id']}: {failure}", flush=True)
+                print(f"Paused at {case['id']}: {RATE_LIMIT}", flush=True)
 
         async def execute_case(case, case_report):
             async with semaphore:
-                for delay in (*RETRY_DELAYS, None):
-                    if stop.is_set():
-                        return
-                    begin_attempt(case_report)
-                    save_report()
-                    failure = await run_case(case, case_report, final_attempt=delay is None)
-                    if not failure or stop.is_set():
-                        return
-                    print(f"{case['id']}: {failure}, retrying from turn 1 in {delay}s", flush=True)
-                    try:
-                        await asyncio.wait_for(stop.wait(), timeout=delay)
-                    except TimeoutError:
-                        continue
+                if stop.is_set():
+                    return
+                begin_attempt(case_report)
+                save_report()
+                await run_case(case, case_report)
 
         outcomes = await asyncio.gather(*(execute_case(c, r) for c, r in pending), return_exceptions=True)
         for outcome, (_, case_report) in zip(outcomes, pending, strict=True):
@@ -621,7 +616,7 @@ if __name__ == "__main__":
     parser.add_argument("--cases-file", type=Path, default=DEFAULT_CASES_FILE)
     parser.add_argument("--review", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--workers", type=int, choices=range(1, 5), default=1)
-    parser.add_argument("--timeout", type=int, default=90)
+    parser.add_argument("--timeout", type=int, help=f"Result timeout in seconds (default: {DEFAULT_TIMEOUT})")
     parser.add_argument("--turn-gap", type=float, default=7, help="Seconds between turns in each conversation")
     parser.add_argument("--channel", default="chrome")
     parser.add_argument("--mode", choices=TARGETS, help="Target the local stack or the deployed GearPC stack (default: local)")
@@ -635,6 +630,8 @@ if __name__ == "__main__":
     output_group.add_argument("--list-models", action="store_true",
                               help="List the model IDs offered by the target site and exit")
     options = parser.parse_args()
+    if options.timeout is not None and options.timeout <= 0:
+        parser.error("--timeout must be greater than zero")
     if options.resume and any((options.mode, options.site, options.grafana)):
         parser.error("--resume uses the site and Grafana URLs stored in the report")
     site, grafana = TARGETS[options.mode or "local"]
