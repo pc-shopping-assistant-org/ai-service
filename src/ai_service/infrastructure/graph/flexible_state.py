@@ -252,6 +252,15 @@ class FlexibleRuntime:
                 state.get("decision"),
                 self.records(state),
                 ctx,
+                build_authorized=(
+                    self.publication.authorizes_build(
+                        admitted_continuation=False,
+                        resolution_reply=False,
+                        side_read=bool(state.get("side_read")),
+                    )
+                    if self.publication is not None
+                    else False
+                ),
             )
         return self.tasks
 
@@ -311,11 +320,7 @@ class FlexibleRuntime:
 
     def current(self, state: FlexibleState) -> ToolContext:
         value = self._working_context(state)
-        # A confirmation admits the immutable patch and its follow-up task,
-        # never a second proposal from the model in the same turn.
-        value.build_mutation_allowed = self.build_mutation_allowed(state, value) and not (
-            self.publication and self.publication.confirmation is not None
-        )
+        value.build_mutation_allowed = self.build_mutation_allowed(state, value)
         value.pending_build_continuation_available = (
             self.pending_build_continuation_task_id(state, value) is not None
         )

@@ -66,13 +66,12 @@ def bind_publication_context(
     """Shared answer/waiting transition; inputs come from the accepted store/request."""
     context = ToolContext.model_validate(context.model_dump())
     # Recompute from trusted inputs for both answer and waiting publication.
-    # Confirmation authorizes the immutable patch only, never another receipt.
-    mutation_allowed = (
-        not context.read_only_turn and confirmation is None
-        and (
-            derive_build_mutation_authority(user_message or "")
-            if build_mutation_allowed is None else build_mutation_allowed
-        )
+    # Confirmation authorizes only the immutable patch; any extra user receipt
+    # in the same turn must independently hold requirement mutation authority.
+    mutation_allowed = not context.read_only_turn and (
+        derive_build_mutation_authority(user_message or "")
+        if build_mutation_allowed is None
+        else build_mutation_allowed
     )
     context.build_mutation_allowed = mutation_allowed
     if (
@@ -94,7 +93,6 @@ def bind_publication_context(
             or confirmation is None
             or conversation_revision is None
             or context.read_only_turn
-            or user_receipts
         ):
             raise ValueError(
                 "Confirmation publication requires exact accepted proposal and revision"
@@ -116,7 +114,9 @@ def bind_publication_context(
                 expected_continuation_task_id=expected_continuation_task_id,
             ):
                 raise ValueError(
-                    "User requirement mutation is not authorized for this turn"
+                    "Confirmation publication does not authorize extra requirement mutation"
+                    if confirmation is not None
+                    else "User requirement mutation is not authorized for this turn"
                 )
         if user_message is None:
             raise ValueError(

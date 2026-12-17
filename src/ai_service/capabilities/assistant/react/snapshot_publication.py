@@ -293,7 +293,7 @@ class FlexiblePublicationInput(Contract):
             self.request_message,
             read_only_turn=self.read_only_turn or side_read,
             discard_pending=self.discard_pending,
-            confirmation=self.confirmation is not None,
+            confirmation=False,
         )
 
     def authorizes_build(
@@ -302,7 +302,7 @@ class FlexiblePublicationInput(Contract):
         """Builder authority, independent of compiler readiness and model task drafts."""
         if self.read_only_turn or side_read or self.discard_pending:
             return False
-        if self.build_mutation_allowed():
+        if self.confirmation is not None or self.build_mutation_allowed():
             return True
         if admitted_continuation and self.pending_build_continuation_available():
             return True
@@ -1153,6 +1153,11 @@ def revalidate_flexible_publication(
             values.get("decision"),
             [ToolRecord.model_validate(row) for row in values.get("ledger", [])],
             working,
+            build_authorized=binding.authorizes_build(
+                admitted_continuation=False,
+                resolution_reply=False,
+                side_read=bool(values.get("side_read", False)),
+            ),
         )
     elif not request.selected_product_ids and (
         binding.accepted.flexible is None

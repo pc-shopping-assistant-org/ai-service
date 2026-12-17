@@ -275,7 +275,11 @@ def is_unavailable_tool_result(result: ToolResult) -> bool:
 
 
 def evidence_requirements(
-    value: object, records: list[ToolRecord], context: ToolContext
+    value: object,
+    records: list[ToolRecord],
+    context: ToolContext,
+    *,
+    build_authorized: bool = False,
 ) -> list[CompletionRequirement]:
     """Derive completion checks from canonical operations, never a task LLM call.
 
@@ -296,7 +300,7 @@ def evidence_requirements(
         return [build_task] if started_build else []
     action = decode_flexible_decision(value).action
     if isinstance(action, AskClarificationAction):
-        if not context.build_mutation_allowed:
+        if not (context.build_mutation_allowed or build_authorized):
             return []
         return [
             CompletionRequirement(

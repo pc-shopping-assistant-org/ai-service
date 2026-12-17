@@ -55,12 +55,14 @@ async def test_confirmation_then_explicit_edit_replays_in_order_without_mutating
         conversation_id=conversation,
         request_id=uuid4(),
         expected_revision=13,
-        message="RAM 32GB",
+        message="Build PC 25 triệu với RAM 32GB",
         confirmation=confirmation,
     )
     binding = FlexiblePublicationInput.for_request(accepted, request)
     observed_hashes = []
     edit = draft()
+    edit.items[0].start = request.message.index("RAM 32GB")
+    edit.items[0].end = edit.items[0].start + len("RAM 32GB")
     edit.items[0].target_id = pending.patch.set_requirements[0].id
 
     class Extractor:
