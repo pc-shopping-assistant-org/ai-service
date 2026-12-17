@@ -219,7 +219,21 @@ class FlexibleRuntime:
             )
         return bool(self.tasks)
 
-    def registered_tasks(self, state: FlexibleState) -> list[CompletionRequirement]:
+    def _working_context(self, state: FlexibleState) -> ToolContext:
+        value = self.base_context(state)
+        value.read_only_turn |= state.get("side_read", False) or (
+            self._read_only_request
+            if self._read_only_request is not None
+            else is_read_request(state.get("message", ""))
+        )
+        value.requirements = CanonicalRequirementState.model_validate(
+            state.get("working_requirements", self.trusted.requirements.model_dump())
+        )
+        return value
+
+    def _registered_tasks(
+        self, state: FlexibleState, working: ToolContext | None = None
+    ) -> list[CompletionRequirement]:
         if state.get("side_read"):
             return evidence_requirements(
                 state.get("decision"), self.records(state), self.base_context(state)
@@ -231,24 +245,18 @@ class FlexibleRuntime:
                     if state.get("task_resolution")
                     else []
                 )
-            working = self.base_context(state)
-            working.read_only_turn |= state.get("side_read", False) or (
-                self._read_only_request
-                if self._read_only_request is not None
-                else is_read_request(state.get("message", ""))
-            )
-            working.build_mutation_allowed = self.build_mutation_allowed(state, working)
-            working.requirements = CanonicalRequirementState.model_validate(
-                state.get(
-                    "working_requirements", self.trusted.requirements.model_dump()
-                )
-            )
+            ctx = working if working is not None else self._working_context(state)
+            if working is None:
+                ctx.build_mutation_allowed = self.build_mutation_allowed(state, ctx)
             return evidence_requirements(
                 state.get("decision"),
-                [ToolRecord.model_validate(row) for row in state.get("ledger", [])],
-                working,
+                self.records(state),
+                ctx,
             )
         return self.tasks
+
+    def registered_tasks(self, state: FlexibleState) -> list[CompletionRequirement]:
+        return self._registered_tasks(state)
 
     def unresolved_tasks(self, state: FlexibleState) -> list[str]:
         if not state.get("side_read") and self.registering and state.get("task_resolution"):
@@ -302,11 +310,7 @@ class FlexibleRuntime:
         return value
 
     def current(self, state: FlexibleState) -> ToolContext:
-        value = self.base_context(state)
-        value.read_only_turn |= state.get("side_read", False) or (
-            self._read_only_request if self._read_only_request is not None
-            else is_read_request(state.get("message", ""))
-        )
+        value = self._working_context(state)
         # A confirmation admits the immutable patch and its follow-up task,
         # never a second proposal from the model in the same turn.
         value.build_mutation_allowed = self.build_mutation_allowed(state, value) and not (
@@ -314,9 +318,6 @@ class FlexibleRuntime:
         )
         value.pending_build_continuation_available = (
             self.pending_build_continuation_task_id(state, value) is not None
-        )
-        value.requirements = CanonicalRequirementState.model_validate(
-            state.get("working_requirements", self.trusted.requirements.model_dump())
         )
         value.control_history = [
             ControlRecord.model_validate(record)
@@ -330,7 +331,7 @@ class FlexibleRuntime:
             )
             if task.kind == "BUILD"
             else task.model_copy(deep=True)
-            for task in self.registered_tasks(state)
+            for task in self._registered_tasks(state, value)
         ]
         if self.publication:
             value.task_message = self.publication.task_message

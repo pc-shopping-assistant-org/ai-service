@@ -40,7 +40,8 @@ class ActionPolicyConfig(Contract):
     """Run-scoped policy. Unknown versions fail validation on recovery."""
 
     version: Literal["context-action-v1"] = "context-action-v1"
-    soft_routing: bool = False
+    # Deprecated no-op field retained for legacy checkpoint deserialization compatibility.
+    soft_routing: bool = Field(default=False, exclude_if=lambda v: not v)
     routing_recovery: bool = False
     semantic_repair: bool = False
     routing_mode: RoutingMode | None = Field(default=None, exclude_if=lambda v: v is None)

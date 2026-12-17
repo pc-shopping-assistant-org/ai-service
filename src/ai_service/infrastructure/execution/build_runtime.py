@@ -281,7 +281,6 @@ async def open_build_runtime(
                 ),
                 activity_sink=activity_broker.sink(claim.conversation_id, claim.run_id),
                 action_policy=ActionPolicyConfig(
-                    soft_routing=settings.action_soft_routing,
                     routing_mode=settings.action_routing_mode,
                     routing_recovery=settings.action_routing_recovery,
                     semantic_repair=settings.action_semantic_repair,
