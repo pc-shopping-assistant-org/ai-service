@@ -40,6 +40,7 @@ from ai_service.capabilities.assistant.provenance import CatalogRowV1, canonical
 from ai_service.capabilities.assistant.react.contracts import (
     CompletionRequirement,
     DialogueTurn,
+    dialogue_product_refs,
     ProductEvidence,
     ReactLimits,
     SavedBuildEvidence,
@@ -1979,7 +1980,11 @@ class ProductionAgentRuntime:
         if text:
             self.history = [
                 *self.history,
-                DialogueTurn(user_text=user_input, assistant_text=text),
+                DialogueTurn(
+                    user_text=user_input,
+                    assistant_text=text,
+                    products=dialogue_product_refs(published_cards),
+                ),
             ][-MAX_DIALOGUE_TURNS:]
         return (
             response,

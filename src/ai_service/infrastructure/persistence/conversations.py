@@ -19,6 +19,7 @@ from ai_service.capabilities.assistant.limits import (
 from ai_service.capabilities.assistant.public_contracts import MessageViewV1, PageV1
 from ai_service.capabilities.assistant.react.contracts import (
     DialogueTurn,
+    dialogue_product_refs,
 )
 from ai_service.capabilities.assistant.stateful_contracts import RunStatus
 from ai_service.infrastructure.persistence.schema import (
@@ -49,10 +50,16 @@ class PostgresConversationStore:
                         select(
                             agent_runs.c.request_payload,
                             conversation_messages.c.content,
+                            agent_run_events.c.payload.label("run_result"),
                         )
                         .join(
                             conversation_messages,
                             conversation_messages.c.run_id == agent_runs.c.id,
+                        )
+                        .outerjoin(
+                            agent_run_events,
+                            (agent_run_events.c.run_id == agent_runs.c.id)
+                            & (agent_run_events.c.dedup_key == "terminal"),
                         )
                         .where(
                             agent_runs.c.conversation_id == conversation_id,
@@ -73,9 +80,16 @@ class PostgresConversationStore:
         turns: list[DialogueTurn] = []
         size = 0
         for row in rows:
+            raw_products = (
+                (row["run_result"] or {})
+                .get("data", {})
+                .get("result", {})
+                .get("products", [])
+            )
             turn = DialogueTurn(
                 user_text=row["request_payload"]["message"],
                 assistant_text=row["content"],
+                products=dialogue_product_refs(raw_products),
             )
             size += len(turn.user_text) + len(turn.assistant_text)
             if size > MAX_DIALOGUE_CHARS:

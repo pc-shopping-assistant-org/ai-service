@@ -25,6 +25,7 @@ from ai_service.capabilities.assistant.limits import (
     MAX_DIALOGUE_CHARS,
     MAX_DIALOGUE_TURNS,
     MAX_HARDWARE_CATALOG_ROWS,
+    MAX_PUBLIC_PRODUCTS,
     MAX_REACT_STATE_BYTES,
     MAX_SELECTED_PRODUCTS,
     MAX_TURN_MESSAGE_CHARS,
@@ -711,9 +712,47 @@ class CompletionRequirement(Contract):
         return self
 
 
+class DialogueProductRef(Contract):
+    """Canonical product identity surfaced in a prior published turn (never live price/stock)."""
+
+    product_id: UUID
+    name: Text = Field(max_length=500)
+
+
+def dialogue_product_refs(raw_products: object) -> list[DialogueProductRef]:
+    """Extract deduplicated (product_id, name) references from published product cards."""
+    if not isinstance(raw_products, list):
+        return []
+    refs: list[DialogueProductRef] = []
+    seen: set[UUID] = set()
+    for item in raw_products:
+        if not isinstance(item, dict):
+            continue
+        raw_id = item.get("product_id") or item.get("id")
+        raw_name = item.get("name")
+        if not raw_id or not isinstance(raw_name, str) or not raw_name.strip():
+            continue
+        try:
+            pid = UUID(str(raw_id))
+        except ValueError:
+            continue
+        if pid in seen:
+            continue
+        seen.add(pid)
+        refs.append(DialogueProductRef(product_id=pid, name=raw_name.strip()[:500]))
+        if len(refs) >= MAX_PUBLIC_PRODUCTS:
+            break
+    return refs
+
+
 class DialogueTurn(Contract):
     user_text: Text
     assistant_text: Text
+    products: list[DialogueProductRef] = Field(
+        default_factory=list,
+        max_length=MAX_PUBLIC_PRODUCTS,
+        exclude_if=lambda value: not value,
+    )
 
 
 class ControlRecord(Contract):
