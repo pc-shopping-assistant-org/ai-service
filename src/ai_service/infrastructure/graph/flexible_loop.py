@@ -230,15 +230,6 @@ def build_loop_nodes(
                 break
         if build_entry is None or build_result is None or build_payload is None:
             return None
-        if any(
-            entry.result is not None
-            and entry.result.status == "COMPLETED"
-            and entry.result.constraints_revision == ctx.requirements.revision
-            and isinstance(entry.result.result, ComparisonResult)
-            and bool(entry.result.result.products)
-            for entry in transcript
-        ):
-            return None
         fallback_action = FinalAnswerAction(
             outcome="BUILT",
             answer=AnswerCandidate(

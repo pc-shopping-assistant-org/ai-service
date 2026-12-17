@@ -686,15 +686,17 @@ def ledger_supports_evidence_needs(
 
 def _unresolved_covers(
     need: EvidenceNeed,
-    item: ToolResult,
-    record: ToolRecord | None,
+    entry: ToolRecord | ToolResult,
     context: ToolContext,
     same_tool_need_count: int,
 ) -> bool:
-    """Match an unresolved failed/empty tool result to one EvidenceNeed using
+    """Match an unresolved failed/empty tool record/result to one EvidenceNeed using
     structured tool identity (call arguments, ResearchSection subjects, adapter error)."""
+    record = entry if isinstance(entry, ToolRecord) else None
+    item = entry.result if isinstance(entry, ToolRecord) else entry
     if (
-        item.tool != need.tool
+        item is None
+        or item.tool != need.tool
         or item.constraints_revision != context.requirements.revision
     ):
         return False
@@ -742,30 +744,17 @@ def require_evidence(
     answers: list[AnswerCandidate],
     *,
     allow_missing_specs: bool = False,
-    unresolved_tools: set[ToolName] | None = None,
-    unresolved_items: Sequence[ToolResult] | None = None,
-    unresolved_records: Sequence[ToolRecord] | None = None,
+    unresolved: Sequence[ToolRecord | ToolResult] | None = None,
 ) -> None:
     from .outcomes import AnswerValidationError
 
     needs = evidence_needs(message, context)
-    records_by_call_id = {
-        row.call.call_id: row for row in (unresolved_records or ())
-    }
     for need in needs:
-        if unresolved_tools and need.tool in unresolved_tools:
-            continue
-        if unresolved_items:
+        if unresolved:
             same_tool_count = sum(1 for other in needs if other.tool == need.tool)
             if any(
-                _unresolved_covers(
-                    need,
-                    item,
-                    records_by_call_id.get(item.tool_call_id),
-                    context,
-                    same_tool_count,
-                )
-                for item in unresolved_items
+                _unresolved_covers(need, entry, context, same_tool_count)
+                for entry in unresolved
             ):
                 continue
         if not any(

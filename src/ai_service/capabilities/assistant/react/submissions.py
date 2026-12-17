@@ -162,6 +162,7 @@ def catalog_choices(
     target = set(tasks[0].product_ids) if tasks else set()
     choices: dict[str, CatalogChoice] = {}
     empty: list[CatalogChoice] = []
+    has_products = False
     for row in project_current_tools(records, context):
         result = row.result
         # A catalog-only menu cannot express a failed web call alongside
@@ -193,6 +194,8 @@ def catalog_choices(
                 )
             )
             continue
+        if products:
+            has_products = True
         for product in products:
             if target and product.product_id not in target:
                 continue
@@ -203,6 +206,8 @@ def catalog_choices(
                     row.call.call_id, product.evidence_ref, product.name,
                     product.selectable_catalog_keys(),
                 )
+    if has_products and empty:
+        return ()
     return tuple((list(choices.values()) or empty)[:MAX_SUPPORTING_CALL_IDS])
 
 

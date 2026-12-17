@@ -80,6 +80,47 @@ def _is_partial_evidence_negative(
     )
 
 
+def _superseded_by_cited_web(
+    failed_item: ToolResult,
+    ledger: Sequence[ToolResult],
+    cited_refs: set[str],
+    revision: int,
+) -> bool:
+    """True when a failed research retry's subjects are already covered by a cited readable result."""
+    if not cited_refs or not isinstance(failed_item.result, ResearchResult):
+        return False
+    needed = {
+        " ".join(subj.casefold().split())
+        for sec in failed_item.result.sections
+        for subj in (
+            sec.missing_subjects if sec.missing_subjects is not None else sec.subjects
+        )
+        if subj and subj.strip()
+    }
+    if not needed:
+        return False
+    covered: set[str] = set()
+    for item in ledger:
+        if (
+            item.tool != failed_item.tool
+            or item.status != "COMPLETED"
+            or item.constraints_revision != revision
+            or not isinstance(item.result, ResearchResult)
+            or not cited_refs.intersection(item.evidence_refs)
+        ):
+            continue
+        for sec in item.result.sections:
+            if any(
+                page.status == WebPageReadStatus.READABLE
+                and page.evidence_ref in cited_refs
+                for page in sec.pages
+            ):
+                for subj in sec.covered_subjects or sec.subjects:
+                    if subj and subj.strip():
+                        covered.add(" ".join(subj.casefold().split()))
+    return needed <= covered
+
+
 def _failed_research_limitation_note(items: Sequence[ToolResult]) -> str:
     subjects: list[str] = []
     for item in items:
@@ -610,14 +651,15 @@ def validate_final_answer(
     result = _validate_outcome(action, ledger, context, required, service)
     candidates = [part.answer for part in action.task_answers
                   if part.outcome in {"ANSWERED", "BUILT"}] if action.task_answers else [action.answer]
-    unresolved_items: list[ToolResult] = []
+    unresolved: list[ToolRecord | ToolResult] = []
     seen_unresolved_ids: set[str] = set()
     by_id = {item.tool_call_id: item for item in ledger}
+    records_by_id = {row.call.call_id: row for row in (records or ())}
 
     def _add_unresolved(item: ToolResult | None) -> None:
         if item is not None and item.tool_call_id not in seen_unresolved_ids:
             seen_unresolved_ids.add(item.tool_call_id)
-            unresolved_items.append(item)
+            unresolved.append(records_by_id.get(item.tool_call_id, item))
     # Evaluate catalog coverage across the whole answer. A separate unresolved
     # research part need not repeat the successful comparison's references.
     outcomes = {action.outcome, *(part.outcome for part in action.task_answers)}
@@ -691,8 +733,7 @@ def validate_final_answer(
         require_evidence(
             context.task_message or "", context, ledger, candidates,
             allow_missing_specs=result.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING",
-            unresolved_items=unresolved_items or None,
-            unresolved_records=records,
+            unresolved=unresolved or None,
         )
     return result
 
@@ -750,24 +791,41 @@ def _validate_outcome(
         )
     validated = validate_answer(action.answer, ledger, context, required)
     by_id = {item.tool_call_id: item for item in ledger}
+    cited_refs = set(validated.evidence_refs)
     failed_web_calls = [
         by_id[call_id]
         for call_id in action.supporting_tool_call_ids
         if call_id in by_id
         and by_id[call_id].constraints_revision == context.requirements.revision
         and _is_failed_web_result(by_id[call_id])
+        and not _superseded_by_cited_web(
+            by_id[call_id], ledger, cited_refs, context.requirements.revision
+        )
     ]
     if validated.build_ref is not None and (failed_web_calls or validated.partial_research):
-        raise AnswerValidationError(
-            "Completed build and unresolved web research must be submitted as separate results",
-            repair_code="TASK_INCOMPLETE",
-            missing_fields=[
-                (
-                    "submit_result.results: submit the completed build (build_ref) as one result "
-                    "and the unresolved research (calls) as a separate result"
-                )
-            ],
+        from .evidence_requirements import evidence_needs
+
+        has_web_obligation = (
+            validated.partial_research
+            or any(task.kind != "BUILD" for task in required)
+            or any(
+                need.tool in _WEB_RESEARCH_TOOLS
+                for need in evidence_needs(context.task_message or "", context)
+            )
         )
+        if has_web_obligation:
+            raise AnswerValidationError(
+                "Completed build and unresolved web research must be submitted as separate results",
+                repair_code="TASK_INCOMPLETE",
+                missing_fields=[
+                    (
+                        "submit_result.results: submit the completed build (build_ref) as one result "
+                        "and the unresolved research (calls) as a separate result"
+                    )
+                ],
+            )
+        # Exploratory failed web call on a pure BUILD turn does not invalidate or taint the build.
+        failed_web_calls = []
     if failed_web_calls:
         note = _failed_research_limitation_note(failed_web_calls)
         text = validated.text if note in validated.text else f"{validated.text}\n\n{note}"
