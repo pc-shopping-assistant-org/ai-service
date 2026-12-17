@@ -111,7 +111,7 @@ CONTROL_DESCRIPTIONS = {
         "ALWAYS provide a clear, helpful user-facing consultation in clean Markdown in `explanation` "
         "(directly answer the user, explain why recommended items fit, compare verified differences/tradeoffs "
         "only across compatible units, state data limits instead of speculating features from price, "
-        "cite exact prices/differences, and mention products naturally by exact catalog name so the UI "
+        "quote each product's exact catalog price directly, and mention products naturally by exact catalog name so the UI "
         "links them; never emit HTML tags, raw internal field names, bare price lists, or raw URLs). "
         "For web/research sources, prefer passing returned passage refs like 'web:...#p1' directly in `refs` "
         "(the server attaches the exact source excerpt automatically); `quotes` is only needed for custom verbatim substrings."

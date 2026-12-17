@@ -1490,4 +1490,54 @@ def test_empty_search_projection_guides_concise_broadening_and_prunes_cleanly() 
     assert tight["result"]["returned_count"] == 0
 
 
+def test_catalog_explanation_grounding_errors_report_actionable_explanation_feedback() -> None:
+    """Commit 1 regression: price/attribute mismatches in submit_result.explanation must
+    point repair feedback to submit_result.explanation with the exact static reason
+    (never misleading submit_result.specs), and prompt must not demand computed price diffs."""
+    rkx = _five_headsets()[1]
+    g331 = _g331()
+    msg = "So sánh Tai nghe RKX 7.1 Gaming có hộp và Tai nghe Logitech G331 Stereo"
+    ctx, records = _make_turn(msg, [rkx, g331])
+
+    with pytest.raises(AnswerValidationError) as price_exc:
+        _submit_native(
+            msg,
+            ctx,
+            records,
+            explanation=(
+                "Tai nghe RKX 7.1 Gaming có hộp giá 290.000 VND và Tai nghe Logitech G331 Stereo "
+                "giá 1.899.000 VND, chênh lệch 1.609.000 VND."
+            ),
+            refs=[rkx.evidence_ref, g331.evidence_ref],
+            specs=[],
+        )
+    assert price_exc.value.repair_code == "MISSING_EVIDENCE"
+    assert any(
+        "submit_result.explanation" in field and "exact catalog price" in field
+        for field in price_exc.value.missing_fields
+    )
+    assert "submit_result.specs" not in price_exc.value.missing_fields
+
+    # Quoting each product's exact catalog price directly passes cleanly.
+    ok = _submit_native(
+        msg,
+        ctx,
+        records,
+        explanation=(
+            "Tai nghe RKX 7.1 Gaming có hộp (290.000 VND) phù hợp ngân sách tiết kiệm, "
+            "trong khi Tai nghe Logitech G331 Stereo (1.899.000 VND) thuộc phân khúc cao hơn. "
+            "Catalog hiện chưa có thông số kỹ thuật chi tiết cho cả hai mẫu."
+        ),
+        refs=[rkx.evidence_ref, g331.evidence_ref],
+        specs=[],
+    )
+    assert ok.status == "COMPLETED"
+
+    # Prompt/contract align with validator: do not instruct emitting computed price differences
+    prompt_low = REACT_SYSTEM_PROMPT.casefold()
+    assert "exact catalog price directly" in prompt_low
+    assert "exact price differences" not in prompt_low
+
+
+
 

@@ -801,7 +801,9 @@ def _verify_catalog_explanation_grounding(
                     raise AnswerValidationError(
                         "Catalog explanation states a price that does not match the cited product",
                         repair_code="MISSING_EVIDENCE",
-                        missing_fields=["submit_result.specs"],
+                        missing_fields=[
+                            "submit_result.explanation: stated price does not match the cited product's exact catalog price (quote each product's exact catalog price directly)"
+                        ],
                     )
         # 2. Labeled attribute checks (cores, threads, tdp, vram, refresh_hz)
         for attr, patterns in _CATALOG_ATTR_PATTERNS.items():
@@ -815,7 +817,9 @@ def _verify_catalog_explanation_grounding(
                             raise AnswerValidationError(
                                 f"Catalog explanation states {attr}={stated} contradicting verified product specifications",
                                 repair_code="MISSING_EVIDENCE",
-                                missing_fields=["submit_result.specs"],
+                                missing_fields=[
+                                    f"submit_result.explanation: stated {attr}={stated} contradicts verified product specifications"
+                                ],
                             )
             elif catalog_only and not any(per_target):
                 for pattern in patterns:
@@ -823,7 +827,9 @@ def _verify_catalog_explanation_grounding(
                         raise AnswerValidationError(
                             f"Catalog explanation states unsupported {attr} not present in product specifications",
                             repair_code="MISSING_EVIDENCE",
-                            missing_fields=["submit_result.specs"],
+                            missing_fields=[
+                                f"submit_result.explanation: stated {attr} is not present in product specifications"
+                            ],
                         )
 
 
@@ -1496,11 +1502,14 @@ def validate_answer(
                     if subj not in cited_subjects and subj not in missing_set
                 ]
                 if omitted_from_selection:
-                    raise AnswerValidationError(
+                    missing_desc = (
                         "Selected web evidence does not cover all researched subjects: "
-                        + ", ".join(omitted_from_selection),
+                        + ", ".join(omitted_from_selection)
+                    )
+                    raise AnswerValidationError(
+                        missing_desc,
                         repair_code="MISSING_EVIDENCE",
-                        missing_fields=["submit_result.refs"],
+                        missing_fields=["submit_result.refs", missing_desc],
                     )
                 if missing_from_retrieval:
                     if not is_built_answer:
