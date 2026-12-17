@@ -330,7 +330,12 @@ def _has_catalog_evidence(records: list[ToolRecord]) -> bool:
 def _project_saved_build(
     saved: SavedBuildEvidence, *, full: bool
 ) -> dict[str, Any]:
-    """Project saved_build as full snapshot on build/explain turns, compact on shopping turns."""
+    """Project saved_build as full snapshot on build/explain turns, compact on shopping turns.
+
+    Compact projection drops the outer snapshot wrapper, default false/null flags, and
+    build-only variant_id (which is NOT interchangeable with catalog product_id), while
+    retaining all irrecoverable historical metadata including per-part spending_vnd.
+    """
     if full:
         return {
             "evidence_ref": saved.evidence_ref,
@@ -341,9 +346,8 @@ def _project_saved_build(
         entry: dict[str, Any] = {
             "slot": part.slot.value,
             "name": part.name,
+            "spending_vnd": part.spending_vnd,
         }
-        if part.variant_id is not None:
-            entry["variant_id"] = str(part.variant_id)
         if part.synthetic_kind is not None:
             entry["synthetic_kind"] = part.synthetic_kind
         if part.is_owned:
@@ -369,11 +373,39 @@ def _build_turn_progress(
     records: list[ToolRecord],
     latest_build: BuildResult | None,
     *,
+    context: ToolContext | None = None,
     retained_call_ids: set[str] | None = None,
 ) -> dict[str, Any]:
-    """Derive compact ephemeral progress from existing ledger records (no extra state/LLM calls)."""
-    if not records and latest_build is None:
+    """Derive compact ephemeral progress from current-revision ledger records."""
+    from ai_service.capabilities.assistant.react.tools import project_current_tools
+
+    active_records = (
+        project_current_tools(records, context) if context is not None else records
+    )
+    if not active_records and latest_build is None:
         return {}
+    retained_product_refs: set[str] = set()
+    if retained_call_ids is not None:
+        for row in active_records:
+            res = row.result
+            if (
+                res is None
+                or res.status != "COMPLETED"
+                or row.call.call_id not in retained_call_ids
+            ):
+                continue
+            payload = res.result
+            if isinstance(payload, (CatalogResult, DetailsResult, ComparisonResult)):
+                products = (
+                    [payload.product]
+                    if isinstance(payload, DetailsResult)
+                    else payload.products
+                )
+                valid_refs = set(res.evidence_refs)
+                for product in products:
+                    if product.evidence_ref in valid_refs:
+                        retained_product_refs.add(product.evidence_ref)
+
     catalog_count = 0
     with_specs_count = 0
     pruned_catalog_products: list[dict[str, Any]] = []
@@ -382,7 +414,7 @@ def _build_turn_progress(
     research_entries: list[dict[str, Any]] = []
     has_failed_research = False
 
-    for row in records:
+    for row in active_records:
         res = row.result
         if res is None:
             continue
@@ -397,19 +429,23 @@ def _build_turn_progress(
             )
             if isinstance(payload, CatalogResult) and not products:
                 empty_catalog_calls.append(row.call.call_id)
-            row_pruned = (
-                retained_call_ids is not None
-                and row.call.call_id not in retained_call_ids
-            )
+            valid_refs = set(res.evidence_refs)
             for product in products:
-                if product.evidence_ref in seen_refs:
+                if (
+                    product.evidence_ref not in valid_refs
+                    or product.evidence_ref in seen_refs
+                ):
                     continue
                 seen_refs.add(product.evidence_ref)
                 catalog_count += 1
                 has_specs = bool(product.specifications)
                 if has_specs:
                     with_specs_count += 1
-                if row_pruned and len(pruned_catalog_products) < 8:
+                if (
+                    retained_call_ids is not None
+                    and product.evidence_ref not in retained_product_refs
+                    and len(pruned_catalog_products) < 8
+                ):
                     pruned_catalog_products.append(
                         {
                             "name": product.name,
@@ -865,12 +901,10 @@ def _build_react_request_internal(
                 turn.model_dump(mode="json") for turn in context.history
             ]
             history_sections["history"] = context_payload["history"]
-        if context.saved_build is not None or any(
-            turn.products for turn in context.history
-        ):
+        if any(turn.products for turn in context.history):
             ref_hint = (
-                " Reuse product_id/variant_id from history[].products or saved_build "
-                "with get_product_details/compare_products; always verify current price and stock via tools."
+                " Reuse product_id from history[].products with get_product_details "
+                "or compare_products; always verify current price and stock via tools."
             )
             instruction += ref_hint
             system_prompt_only += ref_hint
@@ -900,7 +934,7 @@ def _build_react_request_internal(
         if latest_build is not None:
             context_payload["build_result"] = project_build_result(latest_build)
             req_state_sections["build_result"] = context_payload["build_result"]
-        turn_progress = _build_turn_progress(records, latest_build)
+        turn_progress = _build_turn_progress(records, latest_build, context=context)
         if turn_progress:
             context_payload["turn_progress"] = turn_progress
             req_state_sections["turn_progress"] = turn_progress
@@ -990,33 +1024,45 @@ def _build_react_request_internal(
             if isinstance(msg, ToolMessage) and msg.tool_call_id
         }
         refreshed = _build_turn_progress(
-            records, latest_build, retained_call_ids=retained_call_ids
+            records,
+            latest_build,
+            context=context,
+            retained_call_ids=retained_call_ids,
         )
         if refreshed != context_payload.get("turn_progress"):
-            updated_payload = dict(context_payload)
-            if refreshed:
-                updated_payload["turn_progress"] = refreshed
-            else:
-                updated_payload.pop("turn_progress", None)
-            candidate_sys = SystemMessage(
-                instruction_prefix
-                + " Application context (data): "
-                + json.dumps(
-                    updated_payload,
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                )
-            )
             previous_sys = messages[0]
-            messages[0] = candidate_sys
-            if request_bytes() <= limits.max_model_input_bytes:
-                context_payload = updated_payload
-                if refreshed:
-                    req_state_sections["turn_progress"] = refreshed
+            candidate_progress = dict(refreshed)
+            pruned_items = list(candidate_progress.get("pruned_catalog_products", ()))
+            while True:
+                updated_payload = dict(context_payload)
+                if pruned_items:
+                    candidate_progress["pruned_catalog_products"] = pruned_items
                 else:
-                    req_state_sections.pop("turn_progress", None)
-            else:
-                messages[0] = previous_sys
+                    candidate_progress.pop("pruned_catalog_products", None)
+                if candidate_progress:
+                    updated_payload["turn_progress"] = candidate_progress
+                else:
+                    updated_payload.pop("turn_progress", None)
+                messages[0] = SystemMessage(
+                    instruction_prefix
+                    + " Application context (data): "
+                    + json.dumps(
+                        updated_payload,
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    )
+                )
+                if request_bytes() <= limits.max_model_input_bytes:
+                    context_payload = updated_payload
+                    if candidate_progress:
+                        req_state_sections["turn_progress"] = candidate_progress
+                    else:
+                        req_state_sections.pop("turn_progress", None)
+                    break
+                if not pruned_items:
+                    messages[0] = previous_sys
+                    break
+                pruned_items.pop()
     if request_bytes() > limits.max_model_input_bytes:
         raise ValueError("REACT_MODEL_INPUT_TOO_LARGE")
 

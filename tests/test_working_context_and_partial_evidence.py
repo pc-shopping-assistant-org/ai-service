@@ -727,7 +727,8 @@ def test_phase3_saved_build_compact_vs_full_projection_and_history_guidance() ->
         saved_build=saved,
     )
 
-    # 1. Standalone shopping -> compact projection (no snapshot wrapper, no per-part spending_vnd)
+    # 1. Standalone shopping -> compact projection (no snapshot wrapper, no build-only variant_id,
+    # keeps irrecoverable per-part historical spending_vnd and non-default flags)
     msgs_shop, _ = build_react_request(
         "Cho mình xem vài mẫu tai nghe chơi game dưới 2 triệu",
         [],
@@ -736,8 +737,9 @@ def test_phase3_saved_build_compact_vs_full_projection_and_history_guidance() ->
         base_ctx,
     )
     sys_text = str(msgs_shop[0].content)
-    assert "history[].products" in sys_text
-    assert "verify current price and stock" in sys_text
+    # saved_build alone must NOT inject product_id/variant_id catalog lookup hint (variant_id != product_id)
+    assert "variant_id" not in sys_text
+    assert "history[].products" not in sys_text
     shop_payload = json.loads(sys_text.split(" Application context (data): ", 1)[1])
     sb_compact = shop_payload["saved_build"]
     assert "snapshot" not in sb_compact
@@ -748,23 +750,53 @@ def test_phase3_saved_build_compact_vs_full_projection_and_history_guidance() ->
     assert sb_compact["parts"][0] == {
         "slot": "CPU",
         "name": "AMD Ryzen 5 7600",
-        "variant_id": str(cpu_id),
+        "spending_vnd": 5_290_000,
         "is_pinned": True,
     }
     assert sb_compact["parts"][1] == {
         "slot": "GPU",
         "name": "ASUS Dual RTX 4070",
-        "variant_id": str(gpu_id),
+        "spending_vnd": 0,
         "is_owned": True,
     }
     assert sb_compact["parts"][2] == {
         "slot": "COOLER",
         "name": "AMD Wraith Stealth",
+        "spending_vnd": 0,
         "synthetic_kind": "STOCK_COOLER",
     }
-    assert all("spending_vnd" not in p for p in sb_compact["parts"])
+    assert all("variant_id" not in p for p in sb_compact["parts"])
     # Canonical saved_build snapshot object itself is never mutated
-    assert base_ctx.saved_build.snapshot.parts[0].spending_vnd == 5_290_000
+    assert base_ctx.saved_build.snapshot.parts[0].variant_id == cpu_id
+
+    # 1b. History with products DOES inject product_id reuse guidance
+    hist_ctx = base_ctx.model_copy(
+        update={
+            "saved_build": None,
+            "history": [
+                DialogueTurn(
+                    user_text="Gợi ý tai nghe",
+                    assistant_text="Gợi ý Logitech G331.",
+                    products=[
+                        DialogueProductRef(
+                            product_id=uuid4(), name="Tai nghe Logitech G331"
+                        )
+                    ],
+                )
+            ],
+        }
+    )
+    msgs_hist, _ = build_react_request(
+        "Xem chi tiết mẫu đó",
+        [],
+        (ToolName.SEARCH_CATALOG, ToolName.GET_PRODUCT_DETAILS),
+        None,
+        hist_ctx,
+    )
+    hist_sys = str(msgs_hist[0].content)
+    assert "history[].products" in hist_sys
+    assert "verify current price and stock" in hist_sys
+    assert "variant_id" not in hist_sys
 
     # 2. Pending BUILD + unrelated shopping -> compact saved_build
     pending_ctx = base_ctx.model_copy(
@@ -881,14 +913,15 @@ def test_phase3_turn_progress_retains_pruned_catalog_products_and_omits_duplicat
     cat_call_1 = ToolCall(
         call_id="cat_1", name=ToolName.SEARCH_CATALOG, arguments={"query": "HyperX"}
     )
+    # Include p2 in BOTH cat_1 (pruned) and cat_2 (retained) to verify no duplicate restoration
     cat_res_1 = ToolResult(
         tool_call_id="cat_1",
         tool=ToolName.SEARCH_CATALOG,
         status="COMPLETED",
         input_hash=call_hash(cat_call_1, ctx),
         constraints_revision=req.revision,
-        result=CatalogResult(products=[p1]),
-        evidence_refs=[p1.evidence_ref],
+        result=CatalogResult(products=[p1, p2]),
+        evidence_refs=[p1.evidence_ref, p2.evidence_ref],
     )
     cat_call_2 = ToolCall(
         call_id="cat_2", name=ToolName.SEARCH_CATALOG, arguments={"query": "G102"}
@@ -902,13 +935,35 @@ def test_phase3_turn_progress_retains_pruned_catalog_products_and_omits_duplicat
         result=CatalogResult(products=[p2]),
         evidence_refs=[p2.evidence_ref],
     )
+    stale_product = ProductEvidence(
+        product_id=uuid4(),
+        name="Stale Revision Product",
+        price_vnd=999_000,
+        in_stock=True,
+        specifications={"dpi": 16000},
+        evidence_ref=f"catalog:product:{uuid4()}:cccc3333",
+        retrieved_at=datetime(2026, 12, 17, tzinfo=UTC),
+    )
+    stale_call = ToolCall(
+        call_id="cat_stale", name=ToolName.SEARCH_CATALOG, arguments={"query": "Stale"}
+    )
+    stale_res = ToolResult(
+        tool_call_id="cat_stale",
+        tool=ToolName.SEARCH_CATALOG,
+        status="COMPLETED",
+        input_hash="f" * 64,
+        constraints_revision=req.revision + 1,
+        result=CatalogResult(products=[stale_product]),
+        evidence_refs=[stale_product.evidence_ref],
+    )
     records = [
         ToolRecord(call=build_call, result=build_res, origin_run_id=run_id, model_step=1),
+        ToolRecord(call=stale_call, result=stale_res, origin_run_id=run_id, model_step=1),
         ToolRecord(call=cat_call_1, result=cat_res_1, origin_run_id=run_id, model_step=2),
         ToolRecord(call=cat_call_2, result=cat_res_2, origin_run_id=run_id, model_step=3),
     ]
 
-    # Normal budget: build_result is present, turn_progress omits duplicate build and product names
+    # Normal budget: build_result is present, turn_progress omits duplicate build and stale revision
     msgs_full, schemas_full = build_react_request(
         "Build PC và tìm tai nghe + chuột",
         records,
@@ -928,7 +983,10 @@ def test_phase3_turn_progress_retains_pruned_catalog_products_and_omits_duplicat
     }
     assert "pruned_catalog_products" not in full_payload["turn_progress"]
 
-    # Tight budget that evicts cat_1 ToolMessage while retaining cat_2: pruned product stays accessible
+    # Tight budget that evicts cat_1 ToolMessage while retaining cat_2:
+    # - only evicted p1 appears (p2 is retained in cat_2 so NOT duplicated)
+    # - stale revision product is never restored
+    # - final request bytes remain strictly <= max_model_input_bytes
     full_bytes = len(
         json.dumps(
             {
@@ -938,8 +996,8 @@ def test_phase3_turn_progress_retains_pruned_catalog_products_and_omits_duplicat
             ensure_ascii=False,
         ).encode()
     )
-    tight_limits = ReactLimits(max_model_input_bytes=full_bytes - 500)
-    msgs_pruned, _ = build_react_request(
+    tight_limits = ReactLimits(max_model_input_bytes=full_bytes - 2500)
+    msgs_pruned, schemas_pruned = build_react_request(
         "Build PC và tìm tai nghe + chuột",
         records,
         (ToolName.SEARCH_CATALOG,),
@@ -947,6 +1005,16 @@ def test_phase3_turn_progress_retains_pruned_catalog_products_and_omits_duplicat
         ctx,
         limits=tight_limits,
     )
+    final_bytes = len(
+        json.dumps(
+            {
+                "messages": [m.model_dump(mode="json") for m in msgs_pruned],
+                "tools": schemas_pruned,
+            },
+            ensure_ascii=False,
+        ).encode()
+    )
+    assert final_bytes <= tight_limits.max_model_input_bytes
     retained_ids = {
         m.tool_call_id for m in msgs_pruned[2:] if getattr(m, "tool_call_id", None)
     }
