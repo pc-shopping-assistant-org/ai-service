@@ -42,7 +42,10 @@ from ai_service.capabilities.assistant.react.outcomes import (
     validate_final_answer,
 )
 from ai_service.capabilities.assistant.react.public_views import public_tool_products
-from ai_service.capabilities.assistant.react.submissions import catalog_choices
+from ai_service.capabilities.assistant.react.submissions import (
+    catalog_choices,
+    evidence_requirements,
+)
 from ai_service.capabilities.assistant.react.tools import call_hash
 from ai_service.capabilities.assistant.requirements.contracts import (
     CanonicalRequirementState,
@@ -368,11 +371,13 @@ def test_mixed_submission_allows_independent_results_and_failed_call(comparison_
     )
     results = schemas[0]["parameters"]["properties"]["results"]
     assert results["maxItems"] >= 2
+    assert "Submit one grounded answer" not in schemas[0]["description"]
     assert {"refs", "calls"} <= results["items"]["properties"].keys()
 
 
 @pytest.mark.asyncio
-async def test_constrained_mixed_answer_keeps_successful_task_and_scoped_price_error(comparison_with_failed_web):
+@pytest.mark.parametrize("empty_specs", [False, True])
+async def test_constrained_mixed_answer_keeps_successful_task_and_scoped_price_error(comparison_with_failed_web, empty_specs):
     ctx, records, first, second = comparison_with_failed_web
     tasks = [*ctx.completion_requirements, CompletionRequirement(kind="ANSWER")]
     ctx = ctx.model_copy(update={"completion_requirements": []})
@@ -381,6 +386,11 @@ async def test_constrained_mixed_answer_keeps_successful_task_and_scoped_price_e
          "refs": [first.evidence_ref, second.evidence_ref]},
         {"explanation": "Chưa đọc được review.", "calls": ["web_1"]},
     ]}
+    if empty_specs:
+        first.specifications.clear()
+        second.specifications.clear()
+        payload["results"][0]["specs"] = []
+        payload["results"][1]["missing_specs_for"] = []
     provider = Provider(AIMessage(content=json.dumps(payload)), name="qwen")
     provider.submission_mode = SubmissionMode.CONSTRAINED
     model = NativeFlexibleModel(provider)
@@ -401,6 +411,21 @@ async def test_constrained_mixed_answer_keeps_successful_task_and_scoped_price_e
     assert error.value.task_indices == [0]
     assert error.value.detail.missing_fields == ["submit_result.explanation"]
     assert "exact catalog price" in error.value.detail.reason
+    with pytest.raises(InvalidTaskAnswer) as missing_build:
+        validate_final_answer(
+            decision.action, ledger, ctx,
+            [CompletionRequirement(kind="BUILD", constraints_revision=0), tasks[1]],
+            PCBuildApplicationService(),
+        )
+    assert missing_build.value.detail.repair_code == "MISSING_EVIDENCE"
+    assert missing_build.value.detail.missing_fields == ["submit_result.build_ref"]
+    if empty_specs:
+        payload["results"][1]["missing_specs_for"] = [1]
+        invalid = Provider(AIMessage(content=json.dumps(payload)), name="qwen")
+        invalid.submission_mode = SubmissionMode.CONSTRAINED
+        assert await NativeFlexibleModel(invalid).decide(
+            ctx.task_message, records, (), repair, ctx
+        ) is None
 
 
 def test_failed_adapter_keeps_catalog_without_a_fabricated_review(comparison_with_failed_web):
@@ -442,19 +467,26 @@ def test_submission_schema_feedback_does_not_echo_invalid_input(comparison_with_
     assert "private-input-value" not in reasons[0]
 
 
-def test_empty_search_cannot_override_verified_comparison(comparison_with_failed_web):
+@pytest.mark.parametrize("fixed", [True, False])
+def test_empty_search_cannot_override_verified_comparison(comparison_with_failed_web, fixed):
     ctx, records, _, _ = comparison_with_failed_web
+    if not fixed:
+        ctx = ctx.model_copy(update={"completion_requirements": []})
+    call = ToolCall(call_id="empty", name=ToolName.SEARCH_CATALOG, arguments={"query": "Logitech G102"})
     empty = ToolResult(
         tool_call_id="empty", tool=ToolName.SEARCH_CATALOG, status="COMPLETED",
-        input_hash="d" * 64, constraints_revision=0, result=CatalogResult(products=[]),
+        input_hash=call_hash(call, ctx), constraints_revision=0, result=CatalogResult(products=[]),
     )
-    action = submission_decision(
-        {"results": [{"calls": ["web_1"], "explanation": "Không đủ nguồn."}]},
+    records = [records[0], ToolRecord(call=call, result=empty, origin_run_id=ctx.run_id)]
+    decision = submission_decision(
+        {"results": [{"calls": ["empty"], "explanation": "Không đủ nguồn."}]},
         records, ctx,
-    ).action.model_copy(update={"supporting_tool_call_ids": ["empty"]})
+    )
+    tasks = ctx.completion_requirements or evidence_requirements(decision, records, ctx)
+    assert tasks[0].kind == ("COMPARE" if fixed else "ANSWER")
     with pytest.raises(AnswerValidationError, match="comparison"):
-        validate_final_answer(action, [records[0].result, empty], ctx,
-                              ctx.completion_requirements, PCBuildApplicationService())
+        validate_final_answer(decision.action, [records[0].result, empty], ctx,
+                              tasks, PCBuildApplicationService())
 
 
 def test_partial_evidence_g102_preserves_catalog_comparison_and_blocks_catalog_wipeout(comparison_with_failed_web) -> None:

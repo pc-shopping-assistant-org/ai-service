@@ -213,6 +213,8 @@ class SubmissionReason(StrEnum):
     COMPARISON = "Cite all requested products from the verified comparison and explain their differences."
     CATALOG = "Keep verified catalog refs alongside the failed research call. Disclose the missing web evidence."
     REVIEW = "An independent review requires readable sources and matching excerpts."
+    QUOTE = "Copy the quote verbatim from the cited readable source."
+    BUILD_REF = "Use the build_ref from the verified optimizer result for this revision."
 
 
 class RepairFeedback(Contract):

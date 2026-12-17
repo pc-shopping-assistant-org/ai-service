@@ -117,7 +117,8 @@ async def test_catalog_request_executes_without_a_task_model_step():
 
 
 @pytest.mark.asyncio
-async def test_price_repair_reaches_next_model_call_without_exception_text():
+@pytest.mark.parametrize("plain_retry", [False, True])
+async def test_price_repair_reaches_next_model_call_without_exception_text(plain_retry):
     provider = Provider(None)
     steps = []
 
@@ -129,6 +130,8 @@ async def test_price_repair_reaches_next_model_call_without_exception_text():
             ])
         reply = next(m for m in messages if isinstance(m, ToolMessage))
         product = json.loads(reply.content)["result"]["products"][0]
+        if plain_retry and len(steps) == 3:
+            return AIMessage(content="Tôi sẽ kiểm tra lại.")
         price = "9.999.999" if len(steps) == 2 else "8.000.000"
         return AIMessage(content="", tool_calls=[{
             "id": f"submit_{len(steps)}", "name": "submit_result",
@@ -138,10 +141,10 @@ async def test_price_repair_reaches_next_model_call_without_exception_text():
 
     provider.model.ainvoke = invoke
     result = await flow_for(provider).ainvoke({"message": "GPU?"})
-    assert len(steps) == 3
+    assert len(steps) == 3 + int(plain_retry)
     feedback = steps[-1][0].content.split("Application validation feedback: ")[1]
     data, _ = json.JSONDecoder().raw_decode(feedback)
-    assert data["missing_fields"] == ["submit_result.explanation"]
+    assert "submit_result.explanation" in data["missing_fields"]
     assert "exact catalog price" in data["reason"]
     assert "9.999.999" not in data["reason"]
     assert "8.000.000" in result["answer"]["text"]

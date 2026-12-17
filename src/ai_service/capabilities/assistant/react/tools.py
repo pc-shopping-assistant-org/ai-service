@@ -905,6 +905,7 @@ def validate_answer(
     if candidate.build_ref is not None and build is None:
         raise AnswerValidationError(
             "Unknown build evidence reference",
+            reason=SubmissionReason.BUILD_REF,
             repair_code="MISSING_EVIDENCE",
             missing_fields=(
                 ["call_build_pc_first_then_submit_its_build_ref"]
@@ -922,6 +923,7 @@ def validate_answer(
             ):
                 raise AnswerValidationError(
                     "Build completion requires a verified optimizer outcome",
+                    reason=SubmissionReason.BUILD_REF,
                     repair_code="MISSING_EVIDENCE",
                     missing_fields=["submit_result.build_ref"],
                 )
@@ -1070,6 +1072,7 @@ def validate_answer(
         if page is None or excerpt.evidence_ref not in selected or not matched:
             raise AnswerValidationError(
                 "Web excerpt must match selected source content",
+                reason=SubmissionReason.QUOTE,
                 repair_code="MISSING_EVIDENCE",
                 missing_fields=["submit_result.quotes_must_be_verbatim"],
             )

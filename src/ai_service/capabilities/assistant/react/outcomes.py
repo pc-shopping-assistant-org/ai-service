@@ -274,6 +274,16 @@ def completed_answer(
     )
 
 
+def _verified_comparisons(ledger: list[ToolResult], context: ToolContext) -> list[ComparisonResult]:
+    return [
+        item.result for item in ledger
+        if item.status == "COMPLETED"
+        and item.constraints_revision == context.requirements.revision
+        and isinstance(item.result, ComparisonResult)
+        and all(p.evidence_ref in item.evidence_refs for p in item.result.products)
+    ]
+
+
 def validate_negative_answer(
     action: FinalAnswerAction,
     ledger: list[ToolResult],
@@ -321,17 +331,14 @@ def validate_negative_answer(
     ):
         raise AnswerValidationError(
             "A completed build cannot be discarded by a negative lookup; submit the build alongside any unresolved lookup.",
+            reason=SubmissionReason.BUILD_REF,
             repair_code="TASK_INCOMPLETE",
             missing_fields=["submit_result.build_ref"],
         )
     for task in tasks:
         if task.kind == "COMPARE" and any(
-            item.status == "COMPLETED"
-            and item.constraints_revision == context.requirements.revision
-            and isinstance(item.result, ComparisonResult)
-            and {p.product_id for p in item.result.products} == set(task.product_ids)
-            and all(p.evidence_ref in item.evidence_refs for p in item.result.products)
-            for item in ledger
+            {p.product_id for p in comparison.products} == set(task.product_ids)
+            for comparison in _verified_comparisons(ledger, context)
         ):
             raise AnswerValidationError(
                 "A verified comparison cannot be discarded by a negative lookup",
@@ -605,6 +612,20 @@ def validate_final_answer(
     by_id = {item.tool_call_id: item for item in ledger}
     # Evaluate catalog coverage across the whole answer. A separate unresolved
     # research part need not repeat the successful comparison's references.
+    outcomes = {action.outcome, *(part.outcome for part in action.task_answers)}
+    if result.status == "UNRESOLVED" and outcomes.intersection(
+        {"INSUFFICIENT_EVIDENCE", "DEPENDENCY_UNAVAILABLE"}
+    ):
+        comparisons = _verified_comparisons(ledger, context)
+        if comparisons and not any(
+            all(p.evidence_ref in result.evidence_refs for p in comparison.products)
+            for comparison in comparisons
+        ):
+            raise AnswerValidationError(
+                "A negative lookup cannot discard a verified comparison",
+                missing_fields=["submit_result.refs"],
+                reason=SubmissionReason.COMPARISON,
+            )
     if result.status == "UNRESOLVED" and any(
         call_id in by_id and _is_failed_web_result(by_id[call_id])
         for call_id in result.supporting_tool_call_ids
@@ -711,6 +732,7 @@ def _validate_outcome(
     if action.outcome == "BUILT" and action.answer.build_ref is None:
         raise AnswerValidationError(
             "Built answer requires an optimizer build reference",
+            reason=SubmissionReason.BUILD_REF,
             repair_code="MISSING_EVIDENCE",
             missing_fields=["submit_result.build_ref"],
         )

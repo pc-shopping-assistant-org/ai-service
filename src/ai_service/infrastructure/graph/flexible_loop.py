@@ -788,6 +788,9 @@ def build_loop_nodes(
                 state,
                 rejection_code,
                 missing_items[:6] or None,
+                reason=prev_feedback.reason
+                if prev_feedback and rejection_code == prev_feedback.code
+                else None,
                 next_actions=prev_feedback.allowed_next_actions
                 if prev_feedback
                 and prev_feedback.allowed_next_actions != list(ActionKind)

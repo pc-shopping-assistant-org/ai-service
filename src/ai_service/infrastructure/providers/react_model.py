@@ -616,7 +616,7 @@ def _build_react_request_internal(
                     )
         if compact and context is not None and name == ControlName.SUBMIT_RESULT:
             _compact_submission(schema, records, context)
-            description = "Submit one grounded answer. Use refs for facts, calls for missing data, exact quotes for web sources."
+            description = "Submit grounded results. Use refs for facts, calls for missing data, exact quotes for web sources."
         schemas.append(
             {
                 "name": name.value,
@@ -1361,27 +1361,21 @@ class NativeFlexibleModel:
                 results = raw["results"]
                 result_schema = schemas[0]["parameters"]["properties"]["results"]
                 fields = result_schema["items"]["properties"]
-                allowed_fields = set(fields.keys()) | (
-                    {
-                        key
-                        for key in ("specs", "missing_specs_for")
-                        if isinstance(results, list)
-                        and len(results) == 1
-                        and isinstance(results[0], dict)
-                        and results[0].get(key) == []
-                    }
-                )
-                if (
-                    not isinstance(results, list) or not 1 <= len(results) <= result_schema["maxItems"]
-                    or any(
-                        not isinstance(row, dict) or not set(row) <= allowed_fields
+                if not isinstance(results, list) or not 1 <= len(results) <= result_schema["maxItems"]:
+                    raise ValueError("Invalid submission fields")
+                for row in results:
+                    if not isinstance(row, dict) or not row:
+                        raise ValueError("Invalid submission fields")
+                    for key in ("specs", "missing_specs_for"):
+                        if key not in fields and row.get(key) == []:
+                            del row[key]
+                    if (
+                        not row.keys() <= fields.keys()
                         or not isinstance(row.get("explanation"), str)
                         or not row["explanation"].strip()
                         or not any(row.get(key) for key in ("refs", "calls", "build_ref", "quotes", "evidence"))
-                        for row in results
-                    )
-                ):
-                    raise ValueError("Invalid submission fields")
+                    ):
+                        raise ValueError("Invalid submission fields")
                 bindings: list[CatalogBinding] = []
                 if choices:
                     if context is None or choice_scope != (
