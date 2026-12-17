@@ -1,0 +1,95 @@
+{
+  "site": "http://localhost:3000",
+  "dashboard": "http://localhost:3300/d/pcshop-ai",
+  "cases_file": "e2e-cases.json",
+  "model": "gemini-3.1-flash-lite",
+  "started_at": "2026-12-17T01:00:00+00:00",
+  "review": true,
+  "cases": [
+    {
+      "id": "E2E-EXAMPLE",
+      "title": "Kiểm tra thông số nguồn",
+      "scenario": "Khách hỏi chuẩn hiệu suất của Gigabyte UD750GM.",
+      "turns": [
+        {
+          "turn": 1,
+          "started_at": 1797469200,
+          "prompt": "Nguồn Gigabyte UD750GM trong shop có chuẩn Gold không?",
+          "expected": "Xác nhận Gigabyte UD750GM đạt chuẩn 80 Plus Gold.",
+          "trace_id": "TRACE_ID",
+          "admission_http": 202,
+          "model": "gemini-3.1-flash-lite",
+          "thinking_mode": "low",
+          "request_id": "REQUEST_ID",
+          "run_id": "RUN_ID",
+          "conversation_id": "CONVERSATION_ID",
+          "base_revision": 0,
+          "answer": "Có. Nguồn Gigabyte UD750GM đạt chuẩn 80 Plus Gold.",
+          "revision": 1,
+          "products": [],
+          "build": null,
+          "flexible": {
+            "status": "COMPLETED"
+          },
+          "state": {
+            "budget_scope": "BUILD_PC",
+            "target_budget_vnd": null,
+            "accessory_budget_vnd": null,
+            "use_case": null,
+            "target_resolution": null,
+            "target_fps": null,
+            "preferred_gpu_brand": null,
+            "preferred_cpu_brand": null,
+            "form_factor_preference": null,
+            "owned_parts": {},
+            "pinned_parts": {},
+            "accessories": {},
+            "build_stale": false
+          },
+          "ui_rendered": true,
+          "ui_text": "Có. Nguồn Gigabyte UD750GM đạt chuẩn 80 Plus Gold.",
+          "finished_at": 1797469210,
+          "grafana": [
+            {
+              "ts": "1797469210000000000",
+              "line": "step.finished run.execute outcome=SUCCEEDED",
+              "event": "step.finished",
+              "step": "run.execute",
+              "outcome": "SUCCEEDED",
+              "trace_id": "TRACE_ID",
+              "detected_level": "info"
+            }
+          ],
+          "trace_ids": [
+            "TRACE_ID"
+          ]
+        }
+      ],
+      "planned_prompts": [
+        "Nguồn Gigabyte UD750GM trong shop có chuẩn Gold không?"
+      ],
+      "planned_expectations": [
+        "Xác nhận Gigabyte UD750GM đạt chuẩn 80 Plus Gold."
+      ],
+      "status": "RECORDED",
+      "started_at": "2026-12-17T01:00:00+00:00",
+      "conversation_id": "CONVERSATION_ID",
+      "completed": true
+    }
+  ],
+  "case_digest": "CASE_DIGEST",
+  "run_options": {
+    "cases_file": "benchmark/e2e/e2e-cases.json",
+    "workers": 1,
+    "timeout": 150,
+    "turn_gap": 7,
+    "channel": "chrome"
+  },
+  "products": {
+    "nguon-gigabyte-ud750gm-750w-80-plus-gold-full-modular": {
+      "name": "Nguồn Gigabyte UD750GM 750W (80 PLUS GOLD/ Full Modular)",
+      "id": "PRODUCT_ID"
+    }
+  },
+  "finished_at": "2026-12-17T01:00:10+00:00"
+}

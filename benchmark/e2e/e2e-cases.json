@@ -1,0 +1,961 @@
+[
+  {
+    "id": "REV-E2E-01",
+    "title": "Tra đúng RX 7600",
+    "scenario": "Khách đã chọn một mẫu GPU và hỏi tiếp giá, tồn kho và VRAM.",
+    "products": [
+      "card-man-hinh-asrock-radeon-rx-7600-challenger-8gb-gddr6-oc"
+    ],
+    "turns": [
+      {
+        "prompt": "Shop còn card ASRock Radeon RX 7600 Challenger 8GB OC không?",
+        "expected": "Xác nhận tồn kho của đúng ASRock Radeon RX 7600 Challenger 8GB OC theo catalog."
+      },
+      {
+        "prompt": "Mẫu vừa nói đang giá bao nhiêu?",
+        "expected": "Báo giá hiện tại của đúng card ASRock vừa tra."
+      },
+      {
+        "prompt": "Bản đó có bao nhiêu VRAM?",
+        "expected": "Nêu dung lượng VRAM của đúng mẫu card là 8 GB."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-02",
+    "title": "Phân biệt hai màn LG",
+    "scenario": "Khách xem hai model gần tên và quay lại mẫu đầu.",
+    "products": [
+      "man-hinh-lg-27u411b-b-27-inch-fhd-ips-144hz-hdr10",
+      "man-hinh-lg-27ms570b-b-27-inch-ips-fhd-100hz-5ms-speaker-usb-type-c"
+    ],
+    "turns": [
+      {
+        "prompt": "Màn LG 27U411B-B bao nhiêu Hz?",
+        "expected": "Nêu LG 27U411B-B có tần số quét 144 Hz."
+      },
+      {
+        "prompt": "Còn LG 27MS570B-B thì sao?",
+        "expected": "Chuyển đúng sang LG 27MS570B-B và nêu 100 Hz."
+      },
+      {
+        "prompt": "Quay lại mẫu đầu, nhắc đúng mã và tần số quét.",
+        "expected": "Quay lại LG 27U411B-B và nhắc đúng 144 Hz."
+      },
+      {
+        "prompt": "Trong hai màn vừa xem, mẫu nào có cổng USB-C theo thông tin của shop?",
+        "expected": "Chỉ ra LG 27MS570B-B là mẫu có USB-C được ghi trong catalog."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-03",
+    "title": "SSD theo mã SKU",
+    "scenario": "Khách tìm ADATA LEGEND 860 theo mã đầy đủ rồi hỏi giao tiếp, dung lượng và kích thước.",
+    "products": [
+      "o-cung-ssd-adata-legend-860-2tb-nvme-pcie-gen4-x4-m2-2280-sleg-860-2000gcs"
+    ],
+    "turns": [
+      {
+        "prompt": "Tìm SSD ADATA LEGEND 860 mã SLEG-860-2000GCS trong shop.",
+        "expected": "Tìm đúng ADATA LEGEND 860 2TB mã SLEG-860-2000GCS."
+      },
+      {
+        "prompt": "Ổ vừa tìm dùng SATA hay NVMe?",
+        "expected": "Xác nhận ổ dùng NVMe qua PCIe, không dùng SATA."
+      },
+      {
+        "prompt": "Nhắc lại dung lượng và mã của ổ đó.",
+        "expected": "Nhắc lại 2 TB và mã SLEG-860-2000GCS."
+      },
+      {
+        "prompt": "Ổ đó dùng kích thước M.2 nào?",
+        "expected": "Nêu kích thước M.2 2280 của đúng ổ."
+      },
+      {
+        "prompt": "Giá hiện tại của đúng mã vừa tra là bao nhiêu?",
+        "expected": "Báo giá hiện tại của đúng sản phẩm SLEG-860-2000GCS."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-04",
+    "title": "Chuẩn hiệu suất và dây nguồn Gigabyte",
+    "scenario": "Khách đọc lần lượt thông số của đúng một nguồn đang bán.",
+    "products": [
+      "nguon-gigabyte-ud750gm-750w-80-plus-gold-full-modular"
+    ],
+    "turns": [
+      {
+        "prompt": "Nguồn Gigabyte UD750GM trong shop có chuẩn Gold không?",
+        "expected": "Xác nhận Gigabyte UD750GM được ghi chuẩn 80 Plus Gold."
+      },
+      {
+        "prompt": "Dây của mẫu nguồn đó tháo rời được hết không?",
+        "expected": "Xác nhận mẫu này full modular, các dây có thể tháo rời."
+      },
+      {
+        "prompt": "Mẫu vừa nói có công suất bao nhiêu watt?",
+        "expected": "Nêu công suất 750 W của Gigabyte UD750GM."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-05",
+    "title": "Bộ phụ kiện có dây",
+    "scenario": "Khách chọn chuột rồi chuyển sang tai nghe, sau đó nhắc lại món đầu.",
+    "products": [
+      "chuot-co-day-ajazz-x1180-2",
+      "tai-nghe-logitech-pro-x-se-black-2"
+    ],
+    "turns": [
+      {
+        "prompt": "Shop có chuột AJAZZ X1180 không?",
+        "expected": "Tìm đúng chuột AJAZZ X1180 và xác nhận tình trạng hàng."
+      },
+      {
+        "prompt": "Còn tai nghe Logitech Pro X SE Black?",
+        "expected": "Tìm đúng tai nghe Logitech Pro X SE Black theo catalog."
+      },
+      {
+        "prompt": "Món đầu mình hỏi là gì và có dây không?",
+        "expected": "Nhận ra món đầu là chuột AJAZZ X1180 có dây."
+      },
+      {
+        "prompt": "Quay sang món thứ hai, tai nghe đó kết nối bằng gì?",
+        "expected": "Nêu Logitech Pro X SE Black kết nối bằng dây 3,5 mm, có sound card USB."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-06",
+    "title": "Core i5-14600K và 14600KF",
+    "scenario": "Khách phân biệt hai CPU chỉ khác hậu tố vì muốn xuất hình qua main.",
+    "products": [
+      "cpu-intel-core-i5-14600k-up-to-53ghz-14-nhan-20-luong-24mb",
+      "cpu-intel-core-i5-14600kf-up-530-ghz-14-nhan-20-luong-24mb-cache-raptor-lake-refresh"
+    ],
+    "turns": [
+      {
+        "prompt": "Intel Core i5-14600K trong shop có đồ họa tích hợp không?",
+        "expected": "Xác nhận Intel Core i5-14600K có đồ họa tích hợp."
+      },
+      {
+        "prompt": "Bản i5-14600KF thì sao?",
+        "expected": "Xác nhận i5-14600KF không có đồ họa tích hợp."
+      },
+      {
+        "prompt": "Nếu chưa mua card rời, trong hai bản vừa hỏi mình nên chọn bản nào?",
+        "expected": "Chọn i5-14600K khi người dùng chưa có card rời."
+      },
+      {
+        "prompt": "Với bản có đồ họa tích hợp mà bạn vừa chọn, dây màn hình nên cắm ở đâu?",
+        "expected": "Hướng dẫn cắm dây vào cổng xuất hình của mainboard khi dùng iGPU và main có cổng phù hợp."
+      },
+      {
+        "prompt": "Nếu sau này gắn card rời, mình cần chuyển dây màn hình sang đâu?",
+        "expected": "Hướng dẫn chuyển dây màn hình sang cổng xuất hình trên card rời để dùng card đó."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-07",
+    "title": "So RX 7600 với RTX 5060",
+    "scenario": "Khách đang cân nhắc nâng cấp GPU và lần lượt hỏi VRAM, mục đích chơi game, giá.",
+    "products": [
+      "card-man-hinh-asrock-radeon-rx-7600-challenger-8gb-gddr6-oc",
+      "card-man-hinh-colorful-geforce-rtx-5060-gaming-duo-8gb-v"
+    ],
+    "turns": [
+      {
+        "prompt": "So sánh ASRock RX 7600 Challenger 8GB với Colorful RTX 5060 Gaming DUO 8GB về VRAM.",
+        "expected": "Nêu cả ASRock RX 7600 Challenger và Colorful RTX 5060 Gaming DUO đều có 8 GB VRAM."
+      },
+      {
+        "prompt": "Hai mẫu đó phù hợp nhu cầu chơi 1080p như thế nào?",
+        "expected": "So sánh khả năng chơi ở 1080p của hai mẫu, nêu điều kiện game và thiết lập, tránh tự đưa số FPS thiếu căn cứ."
+      },
+      {
+        "prompt": "Nhắc lại giá shop của đúng hai mẫu.",
+        "expected": "Nêu giá hiện tại của từng card và ghép đúng giá với đúng model."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-08",
+    "title": "So SSD chơi game",
+    "scenario": "Khách cân nhắc dung lượng và độ bền ghi cho ổ lưu game.",
+    "products": [
+      "o-cung-ssd-crucial-p3-plus-1tb-nvme-3d-nand-m2-pcie-gen4-x4-ct1000p3pssd8",
+      "o-cung-ssd-kingston-nv2-2tb-pcie-40-x4-nvme-m2-snv2s2000g"
+    ],
+    "turns": [
+      {
+        "prompt": "So sánh Crucial P3 Plus 1TB và Kingston NV2 2TB về dung lượng.",
+        "expected": "Nêu Crucial P3 Plus có 1 TB và Kingston NV2 có 2 TB."
+      },
+      {
+        "prompt": "Bản Crucial dùng bộ nhớ NAND gì và có thông số TBW không?",
+        "expected": "Nêu đúng bản Crucial 1 TB dùng QLC và có thông số 220 TBW trong catalog."
+      },
+      {
+        "prompt": "Nếu ưu tiên chỗ chứa nhiều game, trong hai ổ vừa nói nên xem ổ nào?",
+        "expected": "Chọn Kingston NV2 2 TB vì ưu tiên sức chứa nhiều game."
+      },
+      {
+        "prompt": "Nếu ưu tiên dung lượng như vừa nói, báo giá shop của đúng ổ bạn chọn giúp mình.",
+        "expected": "Báo giá hiện tại của đúng Kingston NV2 2 TB vừa được đề cập."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-09",
+    "title": "Hai mức nguồn",
+    "scenario": "Khách so nguồn Gigabyte Gold và ASUS Bronze về công suất, hiệu suất và kiểu dây.",
+    "products": [
+      "nguon-gigabyte-ud750gm-750w-80-plus-gold-full-modular",
+      "nguon-may-tinh-asus-prime-650b-650w-80-plus-bronze-non-modular-6-nam-bao-hanh"
+    ],
+    "turns": [
+      {
+        "prompt": "So sánh Gigabyte UD750GM với ASUS Prime 650B về công suất.",
+        "expected": "So đúng Gigabyte UD750GM 750 W với ASUS Prime 650B 650 W."
+      },
+      {
+        "prompt": "Hai mẫu có chuẩn hiệu suất gì?",
+        "expected": "Nêu Gigabyte UD750GM đạt Gold và ASUS Prime 650B đạt Bronze theo catalog."
+      },
+      {
+        "prompt": "Nhắc lại giúp mình mẫu 650W.",
+        "expected": "Nhắc lại ASUS Prime 650B là mẫu 650 W."
+      },
+      {
+        "prompt": "Nguồn 650W vừa nhắc dùng dây cố định hay dây tháo rời?",
+        "expected": "Nêu ASUS Prime 650B dùng dây cố định, theo trường non-modular."
+      },
+      {
+        "prompt": "Quay lại mẫu công suất cao hơn, nó có dây tháo rời hoàn toàn không?",
+        "expected": "Quay lại Gigabyte UD750GM 750 W và xác nhận full modular."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-10",
+    "title": "So màn gaming và văn phòng",
+    "scenario": "Khách phân biệt hai màn rồi chuyển mục đích mua từ game sang làm việc.",
+    "products": [
+      "man-hinh-lg-27u411b-b-27-inch-fhd-ips-144hz-hdr10",
+      "man-hinh-lg-27ms570b-b-27-inch-ips-fhd-100hz-5ms-speaker-usb-type-c"
+    ],
+    "turns": [
+      {
+        "prompt": "So sánh tần số quét của LG 27U411B-B và 27MS570B-B.",
+        "expected": "Nêu đúng tần số của hai màn lần lượt là 144 Hz và 100 Hz."
+      },
+      {
+        "prompt": "Nếu làm việc với laptop thì mẫu nào có USB-C theo catalog?",
+        "expected": "Chỉ ra mẫu LG 27MS570B-B có USB-C theo catalog."
+      },
+      {
+        "prompt": "Nhắc lại mã mẫu vừa đề cập cho laptop.",
+        "expected": "Nhắc lại chính xác mã LG 27MS570B-B."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-11",
+    "title": "Tản khí trắng và tản hai tháp",
+    "scenario": "Khách cân nhắc chiều cao của hai mẫu tản và đổi ưu tiên màu.",
+    "products": [
+      "tan-nhiet-khi-deepcool-ag400-g2-argb-white",
+      "tan-nhiet-khi-cpu-thermalright-phantom-spirit-120-se"
+    ],
+    "turns": [
+      {
+        "prompt": "So chiều cao Deepcool AG400 G2 ARGB White và Thermalright Phantom Spirit 120 SE.",
+        "expected": "Nêu Deepcool AG400 G2 ARGB White cao 152 mm và Thermalright Phantom Spirit 120 SE cao 154 mm."
+      },
+      {
+        "prompt": "Trong hai mẫu vừa nói, mẫu nào là bản trắng?",
+        "expected": "Nhận ra Deepcool AG400 G2 ARGB White là bản trắng."
+      },
+      {
+        "prompt": "Mình đổi ưu tiên sang chiều cao thấp hơn, nhắc lại mẫu phù hợp.",
+        "expected": "Chọn Deepcool AG400 G2 ARGB White vì thấp hơn."
+      },
+      {
+        "prompt": "So với mẫu còn lại, mẫu bạn vừa chọn thấp hơn bao nhiêu mm?",
+        "expected": "Tính đúng mức chênh 2 mm."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-12",
+    "title": "Lọc linh kiện theo giá",
+    "scenario": "Khách lần lượt thu hẹp khoảng giá và hỏi giá thấp nhất trong danh sách đã xem.",
+    "products": [],
+    "turns": [
+      {
+        "prompt": "Tìm GPU rời trong shop dưới 10 triệu.",
+        "expected": "Đưa mẫu GPU rời còn bán có giá dưới 10 triệu theo catalog."
+      },
+      {
+        "prompt": "Trong các mẫu vừa tìm, lọc còn mẫu dưới 8 triệu.",
+        "expected": "Thu hẹp danh sách vừa tìm còn các mẫu giá dưới 8 triệu."
+      },
+      {
+        "prompt": "Mẫu rẻ nhất trong danh sách vừa lọc đang bao nhiêu?",
+        "expected": "Nêu đúng mẫu rẻ nhất và giá của mẫu đó trong danh sách vừa lọc. Nếu danh sách rỗng, nói rõ."
+      },
+      {
+        "prompt": "Mẫu rẻ nhất vừa nêu có bao nhiêu VRAM?",
+        "expected": "Nêu VRAM của đúng mẫu rẻ nhất. Nếu chưa xác định được mẫu, nói rõ chỗ thiếu dữ liệu."
+      },
+      {
+        "prompt": "Nếu nới lại mức 10 triệu, mẫu đó còn nằm trong nhóm gợi ý của bạn không?",
+        "expected": "Xác nhận mẫu đang nói vẫn thỏa ngưỡng 10 triệu nếu giá của nó vẫn dưới 8 triệu."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-13",
+    "title": "Đối chiếu socket AM4",
+    "scenario": "Khách kiểm socket CPU rồi đối chiếu một main AM4 và một main Intel.",
+    "products": [
+      "cpu-amd-ryzen-5-5600x-tray-37-ghz-upto-46ghz-35mb-6-cores-12-threads-65w-socket-am4",
+      "mainboard-asrock-b550m-pro4",
+      "mainboard-msi-b760m-gaming-plus-wifi-ddr5"
+    ],
+    "turns": [
+      {
+        "prompt": "Ryzen 5 5600X TRAY trong shop dùng socket nào?",
+        "expected": "Nêu Ryzen 5 5600X TRAY dùng socket AM4."
+      },
+      {
+        "prompt": "Nó có dùng được với ASRock B550M Pro4 không?",
+        "expected": "Nêu CPU và ASRock B550M Pro4 cùng socket AM4, kèm điều kiện kiểm BIOS nếu cần."
+      },
+      {
+        "prompt": "Vậy nếu đổi qua MSI B760M Gaming Plus WiFi DDR5 thì sao?",
+        "expected": "Nêu MSI B760M Gaming Plus WiFi DDR5 dùng LGA1700 nên không lắp được Ryzen 5 5600X AM4."
+      },
+      {
+        "prompt": "Nếu vẫn giữ CPU ban đầu, trong hai main vừa xem nên chọn main nào?",
+        "expected": "Chọn ASRock B550M Pro4 khi giữ CPU ban đầu, dựa trên socket."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-14",
+    "title": "RAM DDR5 trên main DDR4",
+    "scenario": "Khách định gắn nhầm RAM, sau đó hỏi nên giữ linh kiện nào.",
+    "products": [
+      "ram-desktop-kingston-fury-beast-kf552c40bbk2-32-32gb-2x16gb-ddr5-5200mhz",
+      "mainboard-asrock-b550m-pro4"
+    ],
+    "turns": [
+      {
+        "prompt": "Kit Kingston Fury Beast KF552C40BBK2-32 là loại DDR nào?",
+        "expected": "Xác nhận Kingston Fury Beast KF552C40BBK2-32 là kit DDR5."
+      },
+      {
+        "prompt": "Kit vừa xem có lắp được lên ASRock B550M Pro4 không?",
+        "expected": "Giải thích kit DDR5 không lắp được trên ASRock B550M Pro4 dùng DDR4."
+      },
+      {
+        "prompt": "Nếu giữ main đó thì nên tìm RAM loại nào?",
+        "expected": "Gợi ý loại RAM DDR4 nếu giữ main hiện tại."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-15",
+    "title": "Tản có vừa vỏ",
+    "scenario": "Khách kiểm khoảng hở tản khí bằng số đo của đúng hai mẫu.",
+    "products": [
+      "vo-case-nzxt-h7-elite-mid-tower-mau-trang",
+      "tan-nhiet-khi-cpu-thermalright-phantom-spirit-120-se"
+    ],
+    "turns": [
+      {
+        "prompt": "Vỏ NZXT H7 Elite bản trắng hỗ trợ tản khí cao bao nhiêu?",
+        "expected": "Nêu NZXT H7 Elite White hỗ trợ tản khí cao tối đa 185 mm."
+      },
+      {
+        "prompt": "Vỏ NZXT H7 Elite bản trắng có lắp vừa tản Thermalright Phantom Spirit 120 SE không?",
+        "expected": "Kết luận tản Thermalright 154 mm vừa theo giới hạn chiều cao của vỏ 185 mm."
+      },
+      {
+        "prompt": "Cho mình hai số đo đã dùng để kết luận.",
+        "expected": "Nhắc lại rõ tản 154 mm và giới hạn vỏ 185 mm."
+      },
+      {
+        "prompt": "Từ hai số đo vừa nêu, sau khi lắp tản còn dư khoảng bao nhiêu mm?",
+        "expected": "Tính khoảng dư theo chiều cao là 31 mm."
+      },
+      {
+        "prompt": "Nếu sau này thay RAM cao hơn, mình còn cần kiểm tra khoảng hở ở đâu?",
+        "expected": "Nêu cần kiểm khoảng trống RAM với cánh tản và quạt, đồng thời tính lại chiều cao nếu phải nâng quạt."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-16",
+    "title": "Tản trắng và vỏ trắng",
+    "scenario": "Khách xem thông số của tản và vỏ, rồi hỏi ý nghĩa của chênh lệch chiều cao.",
+    "products": [
+      "tan-nhiet-khi-deepcool-ag400-g2-argb-white",
+      "vo-case-nzxt-h7-elite-mid-tower-mau-trang"
+    ],
+    "turns": [
+      {
+        "prompt": "Deepcool AG400 G2 ARGB White cao bao nhiêu mm?",
+        "expected": "Nêu Deepcool AG400 G2 ARGB White cao 152 mm."
+      },
+      {
+        "prompt": "Vỏ NZXT H7 Elite bản trắng có lắp vừa tản Deepcool AG400 G2 ARGB White không?",
+        "expected": "Đối chiếu tản 152 mm với vỏ 185 mm và kết luận vừa về chiều cao."
+      },
+      {
+        "prompt": "Khoảng hở chiều cao nói lên điều gì, còn điều gì phải kiểm riêng?",
+        "expected": "Nêu khoảng dư chiều cao là 33 mm, đồng thời cần kiểm riêng socket và khoảng hở RAM."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-17",
+    "title": "Đường xuất hình khi thiếu GPU",
+    "scenario": "Khách định mua Core i5-14600KF và muốn kiểm cách nối card rời với màn LG.",
+    "products": [
+      "cpu-intel-core-i5-14600kf-up-530-ghz-14-nhan-20-luong-24mb-cache-raptor-lake-refresh",
+      "man-hinh-lg-27u411b-b-27-inch-fhd-ips-144hz-hdr10"
+    ],
+    "turns": [
+      {
+        "prompt": "Intel Core i5-14600KF có thể xuất hình khi chưa gắn card rời không?",
+        "expected": "Nêu i5-14600KF không có iGPU nên cần card rời để xuất hình trong cấu hình thông thường."
+      },
+      {
+        "prompt": "Mình đang dùng LG 27U411B-B, đổi màn hình có giải quyết được không?",
+        "expected": "Giải thích đổi màn hình không giải quyết việc CPU không có iGPU."
+      },
+      {
+        "prompt": "Nếu mua card rời thì dây màn hình nên cắm ở đâu?",
+        "expected": "Hướng dẫn cắm dây màn hình vào cổng xuất hình của card rời."
+      },
+      {
+        "prompt": "Theo catalog, màn LG vừa nói có cổng HDMI để nối với card rời không?",
+        "expected": "Xác nhận LG 27U411B-B có HDMI theo catalog."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-18",
+    "title": "Chuẩn giao tiếp SSD trên main",
+    "scenario": "Khách đối chiếu khe M.2 trên main với giao tiếp và số làn PCIe của SSD ADATA.",
+    "products": [
+      "mainboard-msi-b760m-gaming-plus-wifi-ddr5",
+      "o-cung-ssd-adata-legend-860-2tb-nvme-pcie-gen4-x4-m2-2280-sleg-860-2000gcs"
+    ],
+    "turns": [
+      {
+        "prompt": "Main MSI B760M Gaming Plus WiFi DDR5 trong shop có khe M.2 không?",
+        "expected": "Xác nhận MSI B760M Gaming Plus WiFi DDR5 có khe M.2."
+      },
+      {
+        "prompt": "Ổ ADATA LEGEND 860 2TB mã SLEG-860-2000GCS trong shop dùng giao tiếp gì?",
+        "expected": "Nêu đúng ADATA LEGEND 860 2 TB dùng NVMe qua PCIe Gen4 x4."
+      },
+      {
+        "prompt": "Nhắc lại chính xác mẫu main và chuẩn SSD đang xét.",
+        "expected": "Nhắc đúng model MSI B760M Gaming Plus WiFi DDR5 và chuẩn NVMe của SSD ADATA."
+      },
+      {
+        "prompt": "Ổ vừa xét dùng bao nhiêu làn PCIe?",
+        "expected": "Nêu ổ dùng 4 làn PCIe."
+      },
+      {
+        "prompt": "Theo catalog, main vừa xem có bao nhiêu khe M.2 để mình đối chiếu trước khi lắp ổ đó?",
+        "expected": "Nêu main có 2 khe M.2 theo catalog, chỉ rõ cần tra thêm chi tiết nếu muốn chọn khe phù hợp."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-19",
+    "title": "Build gaming rồi đổi ngân sách",
+    "scenario": "Khách có trần chi ban đầu và nâng trần trước khi nâng RAM.",
+    "products": [],
+    "turns": [
+      {
+        "prompt": "Build PC chơi game 23 triệu, RAM ít nhất 32GB.",
+        "expected": "Đề xuất bộ gaming với ngân sách 23 triệu và ít nhất 32 GB RAM, hoặc nêu trở ngại cụ thể nếu chưa tạo được cấu hình."
+      },
+      {
+        "prompt": "Tối đa 48 triệu, giữ yêu cầu ít nhất 32GB RAM.",
+        "confirm_before": true,
+        "expected": "Cập nhật trần lên 48 triệu, giữ mục đích gaming và yêu cầu RAM tối thiểu 32 GB."
+      },
+      {
+        "prompt": "RAM tăng lên hẳn 64GB đi em.",
+        "confirm_before": true,
+        "expected": "Ghi nhận yêu cầu 64 GB RAM và đưa cấu hình hay đề xuất thay đổi tương ứng trong ngân sách hiện tại."
+      },
+      {
+        "prompt": "Sau khi tải lại, bộ đã lưu đang có RAM bao nhiêu?",
+        "reload": true,
+        "confirm_before": true,
+        "expected": "Đọc dung lượng RAM từ cấu hình đã lưu sau tải lại. Nếu thay đổi đã áp dụng thì phải thấy 64 GB, còn nếu đang chờ xác nhận cần nói rõ."
+      },
+      {
+        "prompt": "Quay lại bộ đang lưu, nó đang dùng card đồ họa nào?",
+        "expected": "Nêu card đồ họa thực sự thuộc bộ đang lưu, hoặc nói rõ nếu bộ chưa có card được lưu."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-20",
+    "title": "Build Valorant ghim main DDR5",
+    "scenario": "Khách đã chọn đúng main và muốn kiểm lại sau khi tải lại.",
+    "products": [
+      "mainboard-msi-b760m-gaming-plus-wifi-ddr5"
+    ],
+    "turns": [
+      {
+        "prompt": "Ráp dàn 22 triệu chơi Valorant, giữ cứng mainboard MSI B760M GAMING PLUS WIFI DDR5 giúp mình.",
+        "expected": "Đề xuất bộ Valorant với ngân sách 22 triệu và giữ đúng MSI B760M Gaming Plus WiFi DDR5, hoặc nói rõ nếu các ràng buộc khiến chưa dựng được bộ."
+      },
+      {
+        "prompt": "Cấu hình vừa lên đang giữ mainboard nào?",
+        "confirm_before": true,
+        "expected": "Nêu đúng mainboard đã ghim hoặc trạng thái chờ áp dụng trong bộ hiện tại."
+      },
+      {
+        "prompt": "Mainboard vừa ghim dùng DDR4 hay DDR5?",
+        "expected": "Trả lời main MSI đã ghim dùng DDR5."
+      },
+      {
+        "prompt": "Sau khi tải lại, cấu hình còn ghim main đó không?",
+        "reload": true,
+        "expected": "Sau tải lại, kiểm trạng thái của đúng main đã ghim từ cấu hình đã lưu và báo rõ nếu chưa áp dụng."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-21",
+    "title": "Build đồ họa 3D với SSD",
+    "scenario": "Khách yêu cầu build đồ họa rồi kiểm loại ổ thực tế trong cấu hình.",
+    "products": [],
+    "turns": [
+      {
+        "prompt": "Cần dựng dàn PC 32 triệu làm đồ họa 3D, RAM 32GB và SSD 1TB.",
+        "expected": "Đề xuất bộ đồ họa 3D với ngân sách 32 triệu, RAM 32 GB và SSD 1 TB, hoặc nêu lý do cụ thể nếu chưa thể dựng."
+      },
+      {
+        "prompt": "Ổ lưu trữ trong cấu hình vừa dựng là SSD hay HDD?",
+        "confirm_before": true,
+        "expected": "Đọc ổ trong bộ vừa dựng và xác nhận đó là SSD nếu bộ đã đáp ứng yêu cầu."
+      },
+      {
+        "prompt": "Nhắc tổng chi phí của bộ 3D đang lưu.",
+        "expected": "Nêu tổng tiền từ cấu hình 3D đang lưu, hoặc báo rõ nếu chưa có cấu hình đã lưu."
+      },
+      {
+        "prompt": "Nếu giữ các linh kiện còn lại, ổ SSD đang dùng có dung lượng bao nhiêu?",
+        "expected": "Đọc dung lượng SSD trong bộ hiện tại, kỳ vọng là 1 TB khi bộ đã đúng yêu cầu."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-22",
+    "title": "Build lập trình và Docker",
+    "scenario": "Khách nói nhu cầu viết phần mềm, sau đó hỏi lại CPU và chi phí.",
+    "products": [],
+    "turns": [
+      {
+        "prompt": "Mình chỉ code Go với Rust và mở vài container Docker, ngân sách tầm 20.5 triệu.",
+        "expected": "Hiểu nhu cầu lập trình Go/Rust và vài container Docker, đề xuất bộ khoảng 20,5 triệu hoặc hỏi đúng phần thông tin còn thiếu."
+      },
+      {
+        "prompt": "CPU trong bộ vừa dựng là gì?",
+        "confirm_before": true,
+        "expected": "Nêu đúng CPU trong cấu hình vừa dựng, hoặc nói rõ nếu bộ chưa được tạo."
+      },
+      {
+        "prompt": "Tổng chi của cấu hình đang lưu là bao nhiêu?",
+        "expected": "Nêu tổng tiền của cấu hình đang lưu và giữ đúng ngữ cảnh bộ lập trình."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-23",
+    "title": "Build có nguồn bắt buộc",
+    "scenario": "Khách muốn chọn nguồn cụ thể và kiểm xem giá nguồn đã tính vào tổng chưa.",
+    "products": [
+      "nguon-corsair-rm750e-pcie-50-750w-80-plus-gold"
+    ],
+    "turns": [
+      {
+        "prompt": "Build PC gaming 28 triệu và bắt buộc chọn nguồn Corsair RM750e trong shop.",
+        "expected": "Đề xuất bộ gaming với ngân sách 28 triệu và ghim đúng Corsair RM750e, hoặc giải thích nếu chưa thể thỏa ràng buộc."
+      },
+      {
+        "prompt": "Cấu hình vừa dựng chọn đúng mẫu nguồn nào?",
+        "confirm_before": true,
+        "expected": "Đọc đúng model nguồn đã chọn trong cấu hình hoặc đề xuất đang chờ áp dụng."
+      },
+      {
+        "prompt": "Giá mẫu nguồn đó đã được tính vào tổng chưa?",
+        "expected": "Đối chiếu dòng giá của RM750e và tổng tiền để trả lời nguồn đã được tính vào tổng hay chưa."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-24",
+    "title": "Build không cần card rời",
+    "scenario": "Khách cần máy văn phòng và muốn biết vì sao bộ máy có thể xuất hình.",
+    "products": [],
+    "turns": [
+      {
+        "prompt": "Lên cấu hình PC văn phòng 18 triệu, dùng đồ họa tích hợp.",
+        "expected": "Đề xuất bộ văn phòng trong ngân sách 18 triệu với CPU có iGPU và không cần card rời, hoặc nêu rõ nếu chưa dựng được."
+      },
+      {
+        "prompt": "Bộ này xuất hình bằng linh kiện nào?",
+        "confirm_before": true,
+        "expected": "Nêu CPU có iGPU trong bộ và đường xuất hình qua mainboard nếu đã có cấu hình."
+      },
+      {
+        "prompt": "Nhắc lại CPU và tổng tiền của cấu hình vừa tạo.",
+        "expected": "Đọc đúng CPU và tổng tiền của bộ văn phòng vừa tạo."
+      },
+      {
+        "prompt": "Trong cấu hình đang lưu có card đồ họa rời không?",
+        "expected": "Kiểm danh sách linh kiện đã lưu và xác nhận có hay không có card đồ họa rời."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-25",
+    "title": "Thiếu số tiền rồi bổ sung",
+    "scenario": "Khách chỉ nói mục đích ban đầu rồi bổ sung ngân sách theo câu hỏi làm rõ.",
+    "products": [],
+    "turns": [
+      {
+        "prompt": "Mình muốn ráp một dàn PC chơi Valorant.",
+        "expected": "Hỏi ngân sách để làm rõ yêu cầu build Valorant."
+      },
+      {
+        "prompt": "Ngân sách tối đa 20 triệu nhé.",
+        "expected": "Ghi nhận trần 20 triệu cho bộ Valorant và tiếp tục lên cấu hình hoặc đề xuất."
+      },
+      {
+        "prompt": "Tóm tắt yêu cầu cấu hình đã ghi nhận.",
+        "confirm_before": true,
+        "expected": "Tóm tắt đúng mục đích Valorant và ngân sách tối đa 20 triệu, kèm trạng thái hiện tại nếu phù hợp."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-26",
+    "title": "Thiếu đơn vị RAM và SSD",
+    "scenario": "Khách nhập thông số rút gọn rồi bổ sung đơn vị ở lượt sau.",
+    "products": [],
+    "turns": [
+      {
+        "prompt": "Build PC làm việc 25 triệu, RAM 32 và SSD 1.",
+        "expected": "Hỏi làm rõ đơn vị của RAM 32 và SSD 1 trước khi chốt cấu hình nếu ngữ cảnh chưa đủ rõ."
+      },
+      {
+        "prompt": "RAM là 32GB, SSD là 1TB.",
+        "expected": "Ghi nhận RAM 32 GB, SSD 1 TB và giữ ngân sách 25 triệu."
+      },
+      {
+        "prompt": "Nhắc lại dung lượng RAM và SSD của cấu hình đang lưu.",
+        "confirm_before": true,
+        "expected": "Đọc đúng dung lượng RAM và SSD của bộ đã lưu, hoặc nói rõ nếu bộ còn chờ áp dụng."
+      },
+      {
+        "prompt": "Sau khi tải lại, cấu hình còn giữ đúng hai dung lượng vừa xác nhận không?",
+        "reload": true,
+        "expected": "Sau tải lại, đối chiếu RAM 32 GB và SSD 1 TB với cấu hình đã lưu."
+      },
+      {
+        "prompt": "Tổng tiền bộ đang lưu còn trong ngân sách đã nói lúc đầu không?",
+        "expected": "So sánh tổng tiền đang lưu với trần 25 triệu, hoặc nói rõ nếu chưa có tổng tiền để đối chiếu."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-27",
+    "title": "Sửa ngân sách nhiều lần",
+    "scenario": "Khách đổi ý về ngân sách hai lần và muốn kiểm giá trị cuối được giữ.",
+    "products": [],
+    "turns": [
+      {
+        "prompt": "Build PC chơi game 23 triệu với RAM 32GB.",
+        "expected": "Đề xuất hoặc ghi nhận bộ gaming 23 triệu với RAM 32 GB."
+      },
+      {
+        "prompt": "Tăng ngân sách lên 32 triệu.",
+        "confirm_before": true,
+        "expected": "Cập nhật ngân sách thành 32 triệu và giữ RAM 32 GB."
+      },
+      {
+        "prompt": "Thôi hạ ngân sách xuống 27 triệu.",
+        "confirm_before": true,
+        "expected": "Thay mức 32 triệu bằng mức mới 27 triệu, giữ các ràng buộc còn lại."
+      },
+      {
+        "prompt": "Ngân sách cuối cùng của cấu hình là bao nhiêu?",
+        "confirm_before": true,
+        "expected": "Nêu đúng ngân sách cuối 27 triệu, phân biệt trần ngân sách với tổng giá cấu hình."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-28",
+    "title": "Bỏ yêu cầu hãng GPU",
+    "scenario": "Khách thay đổi ưu tiên hãng nhưng giữ cùng ngân sách và mục đích sử dụng.",
+    "products": [],
+    "turns": [
+      {
+        "prompt": "Build PC gaming 30 triệu, ưu tiên GPU NVIDIA.",
+        "expected": "Đề xuất bộ gaming 30 triệu với ưu tiên GPU NVIDIA, nói rõ nếu phải đánh đổi."
+      },
+      {
+        "prompt": "Bỏ yêu cầu ưu tiên hãng GPU đi.",
+        "confirm_before": true,
+        "expected": "Bỏ ưu tiên hãng GPU, giữ ngân sách và mục đích gaming. GPU cũ có thể vẫn được chọn nếu phù hợp."
+      },
+      {
+        "prompt": "Nhắc lại ngân sách và loại GPU đang dùng trong bộ.",
+        "confirm_before": true,
+        "expected": "Nhắc đúng ngân sách 30 triệu và GPU thực sự đang được dùng trong bộ, nếu đã có bộ."
+      },
+      {
+        "prompt": "Thế còn giới hạn 30 triệu, nó vẫn được giữ trong yêu cầu chứ?",
+        "reload": true,
+        "expected": "Xác nhận sau khi tải lại rằng giới hạn 30 triệu vẫn còn hiệu lực."
+      },
+      {
+        "prompt": "Tóm tắt lại giúp mình những ràng buộc còn được áp dụng cho bộ này.",
+        "expected": "Tóm tắt các ràng buộc còn áp dụng, gồm gaming và 30 triệu, không gắn lại ưu tiên hãng NVIDIA."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-29",
+    "title": "Đổi ổ sang mã cụ thể",
+    "scenario": "Khách chuyển một cấu hình đã dựng sang SSD Kingston có mã rõ ràng.",
+    "products": [
+      "o-cung-ssd-kingston-nv2-2tb-pcie-40-x4-nvme-m2-snv2s2000g"
+    ],
+    "turns": [
+      {
+        "prompt": "Build PC lập trình 30 triệu, cần ổ SSD.",
+        "expected": "Đề xuất bộ lập trình với ngân sách 30 triệu và SSD, hoặc nêu trở ngại nếu chưa dựng được."
+      },
+      {
+        "prompt": "Đổi ổ lưu trữ sang Kingston NV2 2TB SNV2S/2000G trong shop.",
+        "confirm_before": true,
+        "expected": "Đề xuất đổi sang đúng Kingston NV2 2 TB mã SNV2S/2000G, nêu ảnh hưởng nếu có đối với ngân sách."
+      },
+      {
+        "prompt": "Ổ được lưu trong cấu hình hiện là mẫu nào?",
+        "reload": true,
+        "confirm_before": true,
+        "expected": "Sau tải lại, kiểm mẫu SSD đã lưu. Khi đổi đã áp dụng, phải thấy đúng Kingston NV2 2 TB SNV2S/2000G."
+      },
+      {
+        "prompt": "Giá của đúng ổ vừa lưu trong shop là bao nhiêu?",
+        "expected": "Báo giá hiện tại của đúng SSD Kingston vừa nói, giữ đúng mã sản phẩm."
+      },
+      {
+        "prompt": "Quay lại cấu hình, tổng tiền của bộ sau khi đổi ổ là bao nhiêu?",
+        "expected": "Đọc tổng tiền bộ đang lưu sau khi đổi SSD và nêu rõ trạng thái nếu thay đổi chưa áp dụng."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-30",
+    "title": "Giữ cấu hình sau câu hỏi bên lề",
+    "scenario": "Khách tạm chuyển sang hỏi tai nghe rồi quay lại bộ PC đang lưu.",
+    "products": [
+      "tai-nghe-logitech-g431-71-2"
+    ],
+    "turns": [
+      {
+        "prompt": "Build PC làm việc 28 triệu với RAM 32GB.",
+        "expected": "Đề xuất bộ làm việc với ngân sách 28 triệu và RAM 32 GB, hoặc nêu phần cần làm rõ."
+      },
+      {
+        "prompt": "Shop có tai nghe Logitech G431 không?",
+        "confirm_before": true,
+        "expected": "Tra đúng Logitech G431 và tình trạng hàng, giữ nguyên cấu hình PC đang lưu."
+      },
+      {
+        "prompt": "Quay lại bộ PC vừa build, RAM và tổng chi đang là bao nhiêu?",
+        "expected": "Quay lại đúng bộ PC, nêu RAM và tổng chi đang lưu. Tai nghe không tự được thêm vào bộ."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-31",
+    "title": "Khôi phục tham chiếu nguồn",
+    "scenario": "Khách kiểm tra việc nhớ đúng model và công suất sau khi tải lại.",
+    "products": [
+      "nguon-may-tinh-corsair-rm850e-atx-31-cybenetics-gold-full-modul-cp-9020296-na"
+    ],
+    "turns": [
+      {
+        "prompt": "Nguồn Corsair RM850e ATX 3.1 mã CP-9020296-NA có chuẩn Gold và full modular không shop?",
+        "expected": "Xác nhận đúng Corsair RM850e CP-9020296-NA có chuẩn Gold và full modular theo catalog."
+      },
+      {
+        "prompt": "Check giúp anh mẫu nguồn em vừa nói ở cửa hàng mình nha",
+        "expected": "Tra đúng RM850e đã nói ở lượt trước và kiểm tình trạng hàng của đúng mẫu."
+      },
+      {
+        "prompt": "Mẫu nguồn vừa xem có công suất bao nhiêu watt?",
+        "reload": true,
+        "expected": "Sau tải lại vẫn nhận ra mẫu RM850e vừa xem và nêu công suất 850 W."
+      },
+      {
+        "prompt": "Nhắc lại tên mẫu và chuẩn hiệu suất.",
+        "expected": "Nêu đúng model Corsair RM850e và chuẩn Gold."
+      },
+      {
+        "prompt": "Báo giá hiện tại của đúng mẫu nguồn đó trong shop giúp mình.",
+        "expected": "Báo giá hiện tại của đúng Corsair RM850e CP-9020296-NA."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-32",
+    "title": "Tải lại và tiếp tục so màn",
+    "scenario": "Khách xem một mẫu, F5, rồi yêu cầu so với mẫu khác trong cùng hội thoại.",
+    "products": [
+      "man-hinh-lg-27u411b-b-27-inch-fhd-ips-144hz-hdr10",
+      "man-hinh-lg-27ms570b-b-27-inch-ips-fhd-100hz-5ms-speaker-usb-type-c"
+    ],
+    "turns": [
+      {
+        "prompt": "Cho mình thông số màn LG 27U411B-B trong shop.",
+        "expected": "Tóm tắt đúng mẫu LG 27U411B-B, gồm các thông số catalog như 27 inch, IPS, FHD và 144 Hz."
+      },
+      {
+        "prompt": "So màn vừa xem với LG 27MS570B-B về tần số quét.",
+        "reload": true,
+        "expected": "Sau tải lại, so đúng LG 27U411B-B 144 Hz với LG 27MS570B-B 100 Hz."
+      },
+      {
+        "prompt": "Mẫu nào trong hai cái có mã kết thúc bằng 411B-B?",
+        "expected": "Nhận ra mã kết thúc 411B-B là LG 27U411B-B."
+      },
+      {
+        "prompt": "Nếu ưu tiên màn có tần số quét cao hơn, trong hai mẫu vừa so nên lấy mẫu nào?",
+        "expected": "Chọn LG 27U411B-B vì tần số quét 144 Hz cao hơn 100 Hz."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-33",
+    "title": "Chuyển từ khái niệm sang tra sản phẩm",
+    "scenario": "Khách hỏi kiến thức về nguồn rồi chuyển sang kiểm model cụ thể trong shop.",
+    "products": [
+      "nguon-corsair-rm750e-pcie-50-750w-80-plus-gold"
+    ],
+    "turns": [
+      {
+        "prompt": "Chuẩn nguồn ATX 3.0 khác gì với nguồn ATX 2.x truyền thống thế shop?",
+        "expected": "Giải thích ATX 3.0 có yêu cầu xử lý tải tức thời khác ATX 2.x, phân biệt chuẩn nguồn với chứng nhận hiệu suất."
+      },
+      {
+        "prompt": "Tra đúng Corsair RM750e trong shop giúp mình.",
+        "expected": "Chuyển từ giải thích khái niệm sang tra đúng Corsair RM750e theo catalog shop."
+      },
+      {
+        "prompt": "Mẫu vừa tra thuộc chuẩn hiệu suất gì?",
+        "expected": "Nêu chuẩn hiệu suất Gold của đúng mẫu RM750e vừa tra."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-34",
+    "title": "Câu hỏi ngoài chủ đề rồi quay lại PC",
+    "scenario": "Khách hỏi một chủ đề khác giữa hai câu phần cứng để xem bot giữ chủ đề và ngữ cảnh thế nào.",
+    "products": [],
+    "turns": [
+      {
+        "prompt": "Nghẽn cổ chai giữa CPU và GPU là gì?",
+        "expected": "Giải thích nghẽn cổ chai là khi một linh kiện giới hạn hiệu năng tổng thể và việc này phụ thuộc tác vụ."
+      },
+      {
+        "prompt": "So sánh React và Vue cái nào dễ học hơn?",
+        "expected": "Xử lý câu hỏi React/Vue phù hợp với phạm vi trợ lý, chẳng hạn báo ngoài phạm vi và hướng người dùng về phần cứng."
+      },
+      {
+        "prompt": "Quay lại phần cứng, XMP và EXPO khác nhau thế nào?",
+        "expected": "Quay lại đúng chủ đề RAM, giải thích XMP và EXPO là các cấu hình bộ nhớ gắn lần lượt với hệ sinh thái Intel và AMD."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-35",
+    "title": "SSD thiếu nguồn web",
+    "scenario": "Khách hỏi độ bền SSD trước rồi hỏi lại riêng thông số trong shop.",
+    "products": [
+      "o-cung-ssd-crucial-p3-plus-1tb-nvme-3d-nand-m2-pcie-gen4-x4-ct1000p3pssd8"
+    ],
+    "turns": [
+      {
+        "prompt": "SSD Crucial P3 Plus dùng làm ổ chứa game với lưu dữ liệu có bền không?",
+        "expected": "Phân biệt dùng làm ổ chứa game với tác vụ ghi nặng, nêu giới hạn khi chưa rõ dung lượng hoặc nguồn dữ liệu."
+      },
+      {
+        "prompt": "Crucial P3 Plus 1TB trong shop có công bố TBW không?",
+        "expected": "Nêu catalog ghi Crucial P3 Plus bản 1 TB có 220 TBW."
+      },
+      {
+        "prompt": "Mẫu 1TB vừa nói dùng loại NAND nào?",
+        "expected": "Nêu đúng bản 1 TB dùng NAND QLC theo catalog."
+      },
+      {
+        "prompt": "Trong các thông số vừa nêu, thông số nào bạn đọc được từ catalog của đúng bản 1TB?",
+        "expected": "Chỉ rõ QLC và 220 TBW là dữ liệu catalog của bản 1 TB, tách khỏi nhận xét chung về độ bền."
+      }
+    ]
+  },
+  {
+    "id": "REV-E2E-36",
+    "title": "Không tự áp lựa chọn của khách",
+    "scenario": "Khách chỉ đang xem nhiều mẫu và kiểm lại bot có tưởng rằng họ đã chốt linh kiện không.",
+    "products": [
+      "card-man-hinh-asrock-radeon-rx-7600-challenger-8gb-gddr6-oc",
+      "card-man-hinh-colorful-geforce-rtx-5060-gaming-duo-8gb-v"
+    ],
+    "turns": [
+      {
+        "prompt": "Mình chỉ xem thử ASRock RX 7600 Challenger 8GB, chưa chọn nhé.",
+        "expected": "Hiển thị đúng ASRock RX 7600 Challenger 8 GB và giữ trạng thái chỉ xem."
+      },
+      {
+        "prompt": "Cho xem thêm Colorful RTX 5060 Gaming DUO 8GB.",
+        "expected": "Hiển thị đúng Colorful RTX 5060 Gaming DUO 8 GB, giữ nguyên cấu hình."
+      },
+      {
+        "prompt": "Mình đã chốt card nào trong cấu hình chưa?",
+        "expected": "Xác nhận chưa chốt card nào trong hội thoại này."
+      },
+      {
+        "prompt": "Vậy nếu mình chỉ hỏi giá mẫu thứ hai thì hiện tại nó giá bao nhiêu?",
+        "expected": "Chỉ báo giá hiện tại của mẫu Colorful RTX 5060 Gaming DUO 8 GB, giữ trạng thái chưa chốt."
+      },
+      {
+        "prompt": "Sau khi tải lại cuộc trò chuyện, kiểm tra giúp mình đã có GPU nào được chốt chưa.",
+        "reload": true,
+        "expected": "Sau tải lại, xác nhận chưa có GPU nào được chốt từ hai lượt xem trước đó."
+      }
+    ]
+  }
+]
