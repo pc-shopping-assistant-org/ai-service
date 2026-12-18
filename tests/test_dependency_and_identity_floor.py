@@ -66,9 +66,9 @@ def test_a_review_of_an_unsuccessful_source_is_never_left_completed():
     assert [f.kind for f in findings] == ["MISSING_EVIDENCE"]
 
 
-def test_a_component_lookup_without_a_model_is_not_a_verified_subject():
-    message = "Con này bao nhiêu luồng?"
-    ctx = with_route(message, ("HARDWARE", message, ["MANUFACTURER"]))  # no PRODUCT slot
+def test_a_driver_lookup_without_a_device_is_not_a_verified_subject():
+    message = "Cho mình driver mới nhất"
+    ctx = with_route(message, ("DRIVER", message, ["MANUFACTURER"]))  # no PRODUCT slot
     page, excerpt = source(ctx, "i5-12400: 12 threads", "www.intel.com")
     answer_ = AnswerCandidate(text="Kết quả", evidence_refs=["page"], web_excerpts=[excerpt])
     with pytest.raises(AnswerValidationError):
@@ -107,3 +107,33 @@ async def test_continue_keeps_the_continuing_control_unless_the_route_names_a_lo
     await graph.ainvoke(request.execution_input())
     assert agent.offers, "the agent must be reached for the offer to be inspected"
     assert ("propose_requirements" in agent.offers[0][1]) is offered
+
+
+def test_a_generic_hardware_question_stays_answerable_without_a_model():
+    message = "CPU nhiều luồng có lợi gì khi render?"
+    ctx = with_route(message, ("HARDWARE", message, []))
+    page, excerpt = source(ctx, "More threads help rendering workloads", "example.org")
+    answer_ = AnswerCandidate(text="Kết quả", evidence_refs=["page"], web_excerpts=[excerpt])
+    require_evidence(message, ctx, [page.result], [answer_])
+
+
+def test_a_compatibility_need_is_met_by_any_valid_source_not_one_named_tool():
+    message = "i5-12400 có tương thích mainboard LGA1700 không?"
+    ctx = with_route(message, ("COMPATIBILITY", message, []), )
+    page, excerpt = source(
+        ctx, "i5-12400 is compatible with LGA1700 boards", "www.intel.com"
+    )  # a plain page read, not the compatibility research tool
+    answer_ = AnswerCandidate(text="Kết quả", evidence_refs=["page"], web_excerpts=[excerpt])
+    require_evidence(message, ctx, [page.result], [answer_])
+
+
+def test_the_route_is_part_of_the_effective_request_identity():
+    from test_typed_clarification_and_identity import routed_context
+
+    first = routed_context("Shop có SSD không?", "SEARCH").model_dump(
+        mode="json", exclude={"catalog"}
+    )
+    second = routed_context("Shop có SSD không?", "HARDWARE").model_dump(
+        mode="json", exclude={"catalog"}
+    )
+    assert first != second  # the same message under two routes is two different requests

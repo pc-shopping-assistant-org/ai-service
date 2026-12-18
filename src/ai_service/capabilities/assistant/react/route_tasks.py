@@ -11,9 +11,11 @@ renumbered: a clause that cannot be anchored, is merged into an earlier one, or 
 downgraded keeps its position, so ``uses`` always resolves to the task it named.
 """
 
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import lru_cache
 from typing import Any
 
 from ai_service.capabilities.assistant.requirements.tasks import (
@@ -306,9 +308,23 @@ def route_projection(
     Only clauses that anchored in ``message`` and survived merging appear, with the anchored
     span, the task index they became and their own sources. A route the offer does not trust
     (unclear, clarification, mutation mismatch) yields None so the wording floor applies.
+
+    The working context is rebuilt at every step, so the resolution is memoised on its inputs.
     """
     if not route:
         return None
+    found = _project(
+        json.dumps(route, sort_keys=True, default=str),
+        message,
+        json.dumps(registered, sort_keys=True, default=str) if registered else "",
+    )
+    return found.model_copy(deep=True) if found else None
+
+
+@lru_cache(maxsize=128)
+def _project(route_json: str, message: str, registered_json: str) -> RouteProjection | None:
+    route = json.loads(route_json)
+    registered = json.loads(registered_json) if registered_json else None
     try:
         parsed = TurnRoute.model_validate(route)
     except ValueError:
@@ -327,7 +343,7 @@ def route_projection(
     spans = {(t["start"], t["end"]): i for i, t in enumerate(tasks)}
     kinds = {t["kind"] for t in tasks}
     # Resolve exactly as registration did: a BUILD clause without authority is not a task.
-    graph = resolve_route(parsed, message, allow_build=not registered or "BUILD" in kinds)
+    graph = resolve_route(parsed, message, allow_build=not tasks or "BUILD" in kinds)
     clauses = []
     for resolved in graph.clauses:
         if resolved.task_index is None or resolved.merged_into is not None:
@@ -342,7 +358,7 @@ def route_projection(
                 quote=task.quote,
                 start=task.start,
                 end=task.end,
-                task=spans.get((task.start, task.end)) if registered else resolved.task_index,
+                task=spans.get((task.start, task.end)) if tasks else resolved.task_index,
                 sources=list(source.sources),
             )
         )

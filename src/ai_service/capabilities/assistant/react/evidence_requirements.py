@@ -352,10 +352,9 @@ def _uncovered_text(message: str, route: RouteProjection) -> str:
     return " ".join(piece.strip() for piece in pieces if piece.strip(" .,;:!?\n"))
 
 
-# Research tools whose subject is a specific component, so the subject must carry a model.
-_COMPONENT_BOUND = frozenset({
-    ToolName.RESEARCH_HARDWARE, ToolName.RESEARCH_COMPATIBILITY, ToolName.RESEARCH_DRIVER,
-})
+# A driver is always for one device, so an unnamed device cannot be verified (the answer is a
+# clarification). Generic hardware and compatibility questions stay answerable without a model.
+_COMPONENT_BOUND = frozenset({ToolName.RESEARCH_DRIVER})
 _NO_LOOKUP = frozenset({"GENERAL", "UNCLEAR", "BUILD", "SAVED_BUILD", "COMPARE"})
 
 
@@ -527,11 +526,16 @@ def _supports(
     if not need.tools - _CATALOG_READS:
         return False
     models = _models(need.subject)
-    # An empty set is not a verified subject: a lookup about a component needs to name the model
-    # it is about, or the page could be about anything.
+    # An empty set is not a verified subject: a driver lookup must name the device it is for.
     if not models and need.tools & _COMPONENT_BOUND:
         return False
-    if isinstance(payload, ResearchResult) and payload.tool not in need.tools:
+    # A routed need accepts research from any tool; its domain, identity and content checks below
+    # decide. Only the wording floor, which has no route to say otherwise, pins the tool.
+    if (
+        need.official is None
+        and isinstance(payload, ResearchResult)
+        and payload.tool not in need.tools
+    ):
         return False
     # Routed needs carry the source requirement as data; wording is read only for the floor.
     manufacturer = None if need.official is not None else _MANUFACTURER.search(need.clause)
