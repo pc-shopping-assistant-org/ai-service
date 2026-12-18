@@ -6,17 +6,23 @@ from uuid import uuid4
 import pytest
 from agent_task_proposals import WithTaskProposals
 from langgraph.checkpoint.memory import InMemorySaver
+from test_build_authority_graph import build_route
 from test_flexible_publication import base_snapshot
 from test_flexible_reference_continuation import pending_reference
 from test_react_graph import Budget
 from test_react_tools import Catalog, context
 from test_requirement_pipeline import requirement, rows, state
 from test_setup_preferences import accessory
+from test_turn_routing import Router
 from test_waiting_publication import Proposer
 
 from ai_service.application.errors import BackendUnavailableError
 from ai_service.application.ports.stateful_conversation import (
     AcceptedConversationSnapshot,
+)
+from ai_service.capabilities.assistant.react.action_policy import (
+    ActionPolicyConfig,
+    RoutingMode,
 )
 from ai_service.capabilities.assistant.react.actions import (
     AskClarificationAction,
@@ -51,6 +57,22 @@ class OfflineHardware:
 
 def unloaded_context():
     return context().model_copy(update={"catalog_ready": False}, deep=True)
+
+
+ROUTING = ActionPolicyConfig(routing_mode=RoutingMode.LLM, routing_recovery=True)
+
+
+def routed(message):
+    """The user's own BUILD request, as the route a real turn stores: it is the only source of
+    direct requirement authority."""
+    return Router(build_route(message))
+
+
+def answering_pending(reply):
+    """A free-text reply the route reads as the answer to the open BUILD question."""
+    return Router(
+        build_route(reply).model_copy(update={"pending_relation": "CONTINUE"})
+    )
 
 
 def binding(ctx, message):
@@ -98,6 +120,8 @@ async def test_missing_build_goals_clarify_without_hardware_dependency(registere
         publication=source,
         task_catalog=products if registered else None,
         catalog_loader=OfflineHardware(),
+        router=routed(message),
+        action_policy=ROUTING,
     )
     result = await graph.ainvoke({"message": message})
     snapshot = AcceptedConversationSnapshot.model_validate(result["accepted_snapshot"])
@@ -169,6 +193,8 @@ async def test_unloaded_catalog_does_not_prove_missing_component_metadata():
         conversation_revision=0,
         publication=source,
         catalog_loader=OfflineHardware(),
+        router=routed(message),
+        action_policy=ROUTING,
     )
     result = await graph.ainvoke({"message": message})
     snapshot = AcceptedConversationSnapshot.model_validate(result["accepted_snapshot"])
@@ -199,7 +225,7 @@ async def test_budget_reply_publishes_only_remaining_question_in_one_model_call(
         async def decide(self, *args):
             return FlexibleDecision(action=AskClarificationAction())
 
-    async def run(model, trusted, publication, revision):
+    async def run(model, trusted, publication, revision, router=None):
         graph = build_flexible_graph(
             model,
             ToolDispatcher(products, service),
@@ -209,12 +235,14 @@ async def test_budget_reply_publishes_only_remaining_question_in_one_model_call(
             conversation_revision=revision,
             publication=publication,
             catalog_loader=OfflineHardware(),
+            router=router,
+            action_policy=ROUTING,
         )
         result = await graph.ainvoke({"message": publication.request_message})
-        assert result["model_calls"] == 1
+        assert result["model_calls"] == (1 if router is None else 2)  # + the route
         return AcceptedConversationSnapshot.model_validate(result["accepted_snapshot"])
 
-    initial = await run(Ask(), ctx, source, 0)
+    initial = await run(Ask(), ctx, source, 0, routed("Build PC"))
     assert initial.flexible.status == "WAITING_INPUT"
     assert initial.flexible.clarification.missing_fields == [
         "BUDGET_REQUIRED",
@@ -254,7 +282,9 @@ async def test_budget_reply_publishes_only_remaining_question_in_one_model_call(
     next_ctx = ctx.model_copy(
         update={"run_id": uuid4(), "requirements": initial.requirement_state}
     )
-    updated = await run(BudgetReply(), next_ctx, continuation, 1)
+    updated = await run(
+        BudgetReply(), next_ctx, continuation, 1, answering_pending(reply)
+    )
     assert updated.flexible.status == "WAITING_INPUT"
     assert updated.flexible.clarification.missing_fields == ["USE_CASE_REQUIRED"]
     assert "ngân sách" not in updated.flexible.assistant_message.lower()
@@ -328,6 +358,8 @@ async def test_catalog_blockers_publish_canonical_questions(realistic_catalog, r
         Budget(),
         conversation_revision=0,
         publication=source,
+        router=routed(source.request_message),
+        action_policy=ROUTING,
     )
     terminal = await graph.ainvoke({"message": source.request_message})
     published = AcceptedConversationSnapshot.model_validate(
@@ -420,6 +452,8 @@ async def test_admitted_build_goals_load_candidates_after_merge_and_publish(
         publication=source,
         catalog_loader=Hardware(),
         checkpointer=InMemorySaver(),
+        router=routed(message),
+        action_policy=ROUTING,
     )
     config = {"configurable": {"thread_id": str(ctx.conversation_id)}}
     if resume:
