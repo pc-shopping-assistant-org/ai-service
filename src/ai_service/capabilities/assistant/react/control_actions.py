@@ -132,13 +132,18 @@ def allowed_controls(
         controls.append(ControlName.ASK_CLARIFICATION)
     # Eligibility to propose is not authority: a proposal is staged for confirmation unless
     # the turn also holds direct authority (see FlexiblePublicationInput.build_mutation_allowed).
-    # Intent narrowing comes from the route through ``offered_controls`` below.
+    # The flag is set from the route by the graph (never from wording).
     can_propose_build = (
-        context is None
-        or (
+        context is not None
+        and (
             context.execution_allowed
             and context.read_catalog_allowed
             and not context.read_only_turn
+            and (
+                context.build_mutation_allowed
+                or context.pending_build_continuation_available
+                or context.build_proposal_allowed
+            )
             and (
                 context.pending is None
                 or (

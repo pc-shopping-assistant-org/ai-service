@@ -129,13 +129,11 @@ async def test_grounded_product_lookup_leaves_pending_build_resolution_intact():
     "Đề xuất cấu hình PC văn phòng",
     "Recommend a full gaming PC",
 ])
-def test_whole_system_advice_is_a_build_request(message):
-    from ai_service.capabilities.assistant.react.action_policy import (
-        is_read_request,
-        requests_build,
-    )
+def test_whole_system_advice_is_never_a_read_only_request(message):
+    # Whether it is a BUILD is the router's call (see test_build_authority_route.py);
+    # the read-only guard must still never classify it as a product read.
+    from ai_service.capabilities.assistant.react.action_policy import is_read_request
 
-    assert requests_build(message)
     assert not is_read_request(message)
 
 
@@ -147,10 +145,12 @@ def test_whole_system_advice_is_a_build_request(message):
     "Tìm dàn PC có sẵn tại shop",
     "Dàn PC chơi game này có nâng cấp được không?",
 ])
-def test_advice_about_parts_or_existing_machine_does_not_start_build(message):
-    from ai_service.capabilities.assistant.react.action_policy import requests_build
+def test_advice_about_parts_or_existing_machine_has_no_authority_without_a_route(message):
+    from ai_service.capabilities.assistant.react.action_policy import (
+        derive_build_mutation_authority,
+    )
 
-    assert not requests_build(message)
+    assert not derive_build_mutation_authority(message)
 
 
 @pytest.mark.asyncio
@@ -205,14 +205,10 @@ def test_empty_search_projection_is_scoped_and_not_a_false_absence_claim():
 
 
 def test_saved_build_and_history_provide_references_without_locking_the_turn():
-    from ai_service.capabilities.assistant.react.action_policy import (
-        requests_build,
-    )
+    from ai_service.capabilities.assistant.react.action_policy import is_read_request
 
-    message = "Cấu hình đã lưu chạy game này bao nhiêu FPS?"
-    assert not requests_build(message)
-    message = "Thay GPU trong cấu hình sang RTX 4070"
-    assert requests_build(message)
+    assert is_read_request("Cấu hình đã lưu chạy game này bao nhiêu FPS?")
+    assert not is_read_request("Thay GPU trong cấu hình sang RTX 4070")
 
 
 @pytest.mark.asyncio

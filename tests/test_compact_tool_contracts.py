@@ -56,7 +56,10 @@ async def test_flat_requirement_tool_binds_quote_and_quantity_without_nested_val
 def test_fresh_chat_exposes_no_business_clarification_or_schema_metadata():
     _, chat_tools = build_react_request("Xin chào", [], (), None, context())
     assert {tool["name"] for tool in chat_tools} == set()
-    _, tools = build_react_request("Build PC", [], (), None, context())
+    # Offering the control follows the route-derived eligibility flag, not the wording.
+    eligible = context()
+    eligible.build_proposal_allowed = True
+    _, tools = build_react_request("Build PC", [], (), None, eligible)
     names = {tool["name"] for tool in tools}
     assert names == {"propose_requirements"}
     proposal = tools[0]["parameters"]

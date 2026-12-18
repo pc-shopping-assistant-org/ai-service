@@ -805,6 +805,11 @@ class ToolContext(Contract):
     build_mutation_allowed: bool = Field(
         default=False, exclude_if=lambda value: not value
     )
+    # The route did not rule out a build, so a proposal may be offered. Not authority:
+    # without build_mutation_allowed the proposal is only staged for confirmation.
+    build_proposal_allowed: bool = Field(
+        default=False, exclude_if=lambda value: not value
+    )
     pending_build_continuation_available: bool = Field(
         default=False, exclude_if=lambda value: not value
     )

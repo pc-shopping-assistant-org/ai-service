@@ -361,6 +361,9 @@ class FlexibleRuntime:
     def current(self, state: FlexibleState) -> ToolContext:
         value = self._working_context(state)
         value.build_mutation_allowed = self.build_mutation_allowed(state, value)
+        value.build_proposal_allowed = (
+            not value.read_only_turn and self.proposal_eligible(state)
+        )
         value.pending_build_continuation_available = (
             self.pending_build_continuation_task_id(state, value) is not None
         )

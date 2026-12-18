@@ -22,7 +22,6 @@ from test_saved_build_explanation import saved_context
 
 from ai_service.capabilities.assistant.react.action_policy import (
     derive_build_mutation_authority,
-    requests_build,
 )
 from ai_service.capabilities.assistant.react.actions import (
     AskClarificationAction,
@@ -816,15 +815,13 @@ async def test_fresh_request_authority_without_injected_tasks(message, saved, di
     assert not published.flexible or published.flexible.status != "WAITING_INPUT"
 
 
-def test_genuine_implicit_build_fails_closed_under_conservative_requests_build_guard():
-    """Conservative containment: unchanged requests_build() does not match implicit
-    phrasing without explicit build verbs; mutation authority fails closed instead
-    of leaking into standalone shopping."""
+def test_genuine_implicit_build_without_a_route_is_only_staged():
+    """Without a validated route there is no direct authority (fail closed), but the model may
+    still propose: the proposal is staged for confirmation, never admitted directly."""
     implicit_message = "Cần máy tính làm đồ họa 3D tầm 30 triệu"
-    assert requests_build(implicit_message) is False
     assert derive_build_mutation_authority(implicit_message) is False
     ctx = context()
-    assert ControlName.PROPOSE_REQUIREMENTS not in allowed_controls([], ctx, None, implicit_message)
+    assert ControlName.PROPOSE_REQUIREMENTS in allowed_controls([], ctx, None, implicit_message)
 
 
 # ---------------------------------------------------------------------------
