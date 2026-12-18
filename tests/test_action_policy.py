@@ -430,12 +430,15 @@ async def test_recovery_uses_the_policy_pinned_before_a_flag_change():
 
 
 @pytest.mark.asyncio
+@pytest# The former "semantic" cases steered an exposed research_driver call to compatibility from the
+# message wording. That steering was removed; what stays is that a tool the route filtered out
+# is recovered from the model's own selection, in parallel with other calls.
 @pytest.mark.parametrize(
     ("recovery", "parallel"),
-    [(False, False), (True, False), (False, True)],
-    ids=["semantic", "routing", "semantic_parallel"],
+    [(True, False), (True, True)],
+    ids=["routing", "routing_parallel"],
 )
-async def test_repair_distinguishes_wrong_exposed_action_from_filtered_required_action(
+async def test_filtered_tool_requested_by_the_model_is_recovered_once(
     monkeypatch,
     recovery,
     parallel,
@@ -527,9 +530,6 @@ async def test_repair_distinguishes_wrong_exposed_action_from_filtered_required_
         await graph.ainvoke({"message": message})
     assert sum(event["event"] == "routing_recovery" for event in events) == int(
         recovery
-    )
-    assert sum(event["event"] == "semantic_repair" for event in events) == int(
-        not recovery
     )
     assert catalog.calls == int(parallel)
 
