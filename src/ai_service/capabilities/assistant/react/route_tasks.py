@@ -285,30 +285,3 @@ def independent_of_pending(route: Mapping[str, Any] | None) -> bool:
     relevant = found[0].relevant()
     return bool(relevant) and RequestIntent.BUILD not in relevant
 
-
-def routed_lookup(route: Mapping[str, Any] | None) -> bool:
-    """A valid route asks for non-build business work: a plain response cannot answer it.
-
-    Greeting, concept, unclear and build-only routes are conversation or have their own path.
-    """
-    if not route:
-        return False
-    try:
-        parsed = TurnRoute.model_validate(route)
-    except ValueError:
-        return False
-    return bool(
-        parsed.relevant()
-        - {RequestIntent.GENERAL, RequestIntent.BUILD, RequestIntent.UNCLEAR}
-    )
-
-
-def route_product_quotes(route: Mapping[str, Any] | None) -> list[str]:
-    """Verbatim PRODUCT slot quotes of a valid stored route: the resolved product references."""
-    if not route:
-        return []
-    try:
-        parsed = TurnRoute.model_validate(route)
-    except ValueError:
-        return []
-    return [slot.quote for slot in parsed.slots if slot.kind == "PRODUCT"][:16]

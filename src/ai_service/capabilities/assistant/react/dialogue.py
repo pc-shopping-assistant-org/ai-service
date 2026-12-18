@@ -21,9 +21,7 @@ from .contracts import (
     ToolContext,
     ToolRecord,
 )
-from .evidence_requirements import (
-    require_evidence,
-)
+from .evidence_requirements import non_claim, require_evidence
 from .published_state import FlexiblePublishedState
 from .submissions import is_negative_lookup_result, is_unavailable_tool_result
 from .task_resolution import public_task_options
@@ -97,7 +95,7 @@ def validate_response(
         if current or action != expected:
             raise ValueError("Invalid lookup clarification")
         return ConversationResponse(text=expected.text)
-    if action.evidence_refs:
+    if action.evidence_refs or not non_claim(action.text):
         require_evidence(
             user_message or context.task_message or "", context,
             [row.result for row in current if row.result], [action],
@@ -169,6 +167,7 @@ def validate_response(
     if (
         (has_structured_lookup_evidence or has_negative_or_unavailable_lookup)
         and not continuing_pending
+        and not non_claim(action.text)
     ):
         raise ValueError(
             "Verified catalog, research, or comparison evidence must be submitted via submit_result"

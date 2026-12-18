@@ -129,8 +129,7 @@ async def test_route_only_filters_the_existing_offer(message, prediction, tools)
     assert state["working_requirements"] == ctx.requirements.model_dump(mode="json")
     assert not state["ledger"] and not state["control_history"]
     assert [r[1] for r in budget.reservations].count(ROUTER_OPERATION) == 1
-    # A routed lookup cannot be closed by the scripted plain reply, so it is repaired.
-    assert state["model_calls"] >= 2
+    assert state["model_calls"] == 2
 
 
 @pytest.mark.asyncio
@@ -179,15 +178,16 @@ async def test_followup_preserves_verbatim_slots_in_native_provider():
 
 
 @pytest.mark.asyncio
-async def test_routed_lookup_cannot_be_answered_by_a_plain_response():
-    # Wording is never read: the stored route alone says this turn asks for business work.
-    ctx, agent = context(), Agent(claim=True)
-    router = Router(route("HARDWARE", sources=["MANUFACTURER"]))
+@pytest.mark.parametrize("mode", ["off", "llm"])
+async def test_wrong_general_route_cannot_publish_a_business_claim(mode):
+    ctx, agent, router = context(), Agent(claim=True), Router(route("GENERAL"))
     message = "Theo Intel thì i5-12400 có bao nhiêu luồng?"
-    state = await graph(ctx, message, agent, router, "llm").ainvoke({"message": message})
-    assert state["repairs"] >= 1 and "999" not in state["response"]["text"]
+    state = await graph(ctx, message, agent, router, mode).ainvoke({"message": message})
+    assert state["repairs"] == 1 and "999" not in state["response"]["text"]
+    assert len(router.inputs) == int(mode == "llm")
     assert "research_hardware" in agent.offers[-1][0]
-
+    if mode == "llm":
+        assert not agent.offers[0][0]
 
 
 @pytest.mark.asyncio
