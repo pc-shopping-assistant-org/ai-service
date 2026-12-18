@@ -91,7 +91,10 @@ from ai_service.capabilities.assistant.react.submission_normalization import (
     grounded_submission_candidate,
 )
 from ai_service.capabilities.assistant.react.submissions import (
+    ResultSelection,
+    SubmitResults,
     catalog_choices,
+    derive_final_action,
     evidence_requirements,
     is_negative_lookup_result,
     is_unavailable_tool_result,
@@ -223,8 +226,6 @@ def build_loop_nodes(
         return state["message"]
 
     def _canonical_build_fallback(state: FlexibleState) -> FlexibleState | None:
-        if state.get("repairs", 0) < runtime.limits.max_repairs:
-            return None
         if state.get("requirement_admission_pending") or runtime.unresolved_tasks(
             state
         ):
@@ -296,6 +297,76 @@ def build_loop_nodes(
             },
         )
 
+    def _unresolved_lookup_fallback(state: FlexibleState) -> FlexibleState | None:
+        """Publish what the lookups already prove when a refused answer cannot improve.
+
+        The honest outcome is the one the model could have submitted itself: the calls whose
+        typed result is empty or unavailable, cited for a single requested task and checked by
+        the same validator. Anything else (several tasks, partial research, no such call)
+        publishes nothing here.
+        """
+        if (
+            state.get("requirement_admission_pending")
+            or runtime.unresolved_tasks(state)
+            or len(runtime.current(state).completion_requirements) > 1
+        ):
+            return None
+        ctx = runtime.current(state)
+        transcript = project_current_tools(runtime.records(state), ctx)
+        calls = [
+            entry.call.call_id
+            for entry in transcript
+            if entry.result is not None
+            and entry.result.constraints_revision == ctx.requirements.revision
+            and (
+                is_negative_lookup_result(entry.result)
+                or is_unavailable_tool_result(entry.result)
+            )
+        ]
+        if not calls:
+            return None
+        try:
+            action = derive_final_action(
+                SubmitResults(
+                    results=[
+                        # Placeholder only: an unresolved answer's text is the validator's own.
+                        ResultSelection(
+                            text="INSUFFICIENT_EVIDENCE",
+                            supporting_tool_call_ids=calls[:20],
+                        )
+                    ]
+                ),
+                transcript,
+                context=ctx,
+            )
+            answer = validate_final_answer(
+                action,
+                [entry.result for entry in transcript if entry.result],
+                ctx,
+                ctx.completion_requirements,
+                dispatcher.service,
+                user_message=evidence_message(state),
+                records=transcript,
+            )
+        except (ValueError, InvalidTaskAnswer):
+            return None
+        logger.warning(
+            "[%s] react.repair_stalled_unresolved_lookup_fallback calls=%s repairs=%s/%s",
+            str(ctx.run_id)[:8],
+            calls[:8],
+            state.get("repairs", 0),
+            runtime.limits.max_repairs,
+        )
+        return runtime.bounded(
+            state,
+            {
+                "decision": FlexibleDecision(action=action).model_dump(mode="json"),
+                "answer": answer.model_dump(mode="json"),
+                "repair_feedback": None,
+                "phase": ReActPhase.READY_TO_PUBLISH.code,
+            },
+        )
+
     def repair_or_fallback(
         state: FlexibleState,
         code: Any,
@@ -305,8 +376,14 @@ def build_loop_nodes(
         reason: SubmissionReason | None = None,
         next_actions: list[ActionKind] | None = None,
     ) -> FlexibleState:
-        if state.get("repairs", 0) >= runtime.limits.max_repairs:
+        stalled = runtime.stalled(
+            state, code, missing,
+            task_indices=task_indices, reason=reason, next_actions=next_actions,
+        )
+        if stalled or state.get("repairs", 0) >= runtime.limits.max_repairs:
             fallback = _canonical_build_fallback(state)
+            if fallback is None and stalled:
+                fallback = _unresolved_lookup_fallback(state)
             if fallback is not None:
                 return fallback
         return runtime.repair(

@@ -927,7 +927,8 @@ def test_failed_graph_turn_preserves_model_calls_tool_calls_and_repairs_telemetr
                     }
                 )
                 return AIMessage(content="", tool_calls=tool_calls)
-            # Subsequent steps: submit invalid unknown ref repeatedly until repair budget exhausts
+            # Subsequent steps: submit invalid unknown refs, each attempt different (an identical
+            # repeat with nothing new ends the turn earlier), until the repair budget exhausts
             bad_calls = [
                 {
                     "id": f"sub_{self._step}",
@@ -935,7 +936,7 @@ def test_failed_graph_turn_preserves_model_calls_tool_calls_and_repairs_telemetr
                     "args": {
                         "results": [
                             {
-                                "explanation": "Sản phẩm giá tốt.",
+                                "explanation": f"Sản phẩm giá tốt, lần {self._step}.",
                                 "refs": ["catalog:product:nonexistent"],
                             }
                         ]
