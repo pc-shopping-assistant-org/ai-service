@@ -27,7 +27,6 @@ from .action_policy import (
     _MANUFACTURER,
     _PART,
     _SOFTWARE,
-    _build_clause,
     _independent_software_request,
     _shop_lookup,
     catalog_repair_hint,
@@ -450,6 +449,20 @@ class EvidenceNeed:
     subject: str
 
 
+def _in_build_task(clause: str, context: ToolContext) -> bool:
+    """The clause belongs to a BUILD task of this turn (typed tasks, never wording).
+
+    A single BUILD task owns the whole message; with registered tasks only the BUILD
+    task's own quote does. Before any BUILD task exists nothing is excluded.
+    """
+    if not any(task.kind == "BUILD" for task in context.completion_requirements):
+        return False
+    drafts = context.requested_tasks.tasks if context.requested_tasks else []
+    if not drafts:
+        return True
+    return any(d.kind == "BUILD" and clause in _fold(d.quote) for d in drafts)
+
+
 def evidence_needs(message: str, context: ToolContext) -> list[EvidenceNeed]:
     needs = []
     for clause in request_clauses(message):
@@ -465,7 +478,7 @@ def evidence_needs(message: str, context: ToolContext) -> list[EvidenceNeed]:
         if fit:
             needs.append(EvidenceNeed(ToolName.RESEARCH_COMPATIBILITY, clause, subject))
         workload = bool(
-            not _build_clause(clause)
+            not _in_build_task(clause, context)
             and not driver
             and not fit
             and not _models(subject)

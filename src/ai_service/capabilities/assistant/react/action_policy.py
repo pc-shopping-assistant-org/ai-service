@@ -197,22 +197,6 @@ _CLAUSES = re.compile(
     r"doi|thay|nang cap|cho minh|cho toi|tai|lay|gui|tu van|goi y|xem|bao gia|hoi|"
     r"find|compare|research|check|replace|upgrade|download|send|get|show)\b)"
 )
-_BUILD = re.compile(
-    r"^(?:build|rap|lap|dung|tao|len|assemble|configure)\b"
-    r"(?:\s+(?:giup minh|giup toi|cho minh|cho toi|mot|bo|a|me))*"
-    r"\s+(?:pc|may tinh|cau hinh|dan pc|setup|tron bo|dan may)\b"
-    r"|^(?:build|rap|lap|dung|len|assemble)\s+\d+(?:[.,]\d+)*"
-    r"\s*(?:trieu|tr|vnd|dong|usd|dollars?)\b"
-    r"|^(?:doi|thay|nang cap|giam|tang|chuyen|replace|upgrade|change)\b"
-    r".*\b(?:trong (?:bo|dan|cau hinh)|cau hinh|ngan sach|in (?:my|the) build)\b"
-)
-_SYSTEM_ADVICE = re.compile(
-    r"^(?:tu van|goi y|de xuat|chon|recommend|suggest)\b"
-    r"(?:\s+(?:giup|cho|minh|toi|em|mot|nguyen|tron|me|a|complete|full))*"
-    r"\s+(?:dan pc|bo pc|dan may|bo may tinh|cau hinh pc|pc(?= (?:de|cho|choi|lam|gaming|van phong)\b)|"
-    r"pc hoan chinh|pc tron bo|pc build|gaming pc|desktop pc)\b"
-)
-_SYSTEM_NEED = re.compile(r"^(?:mot|nguyen) (?:bo pc|dan pc|bo may tinh|dan may)\b")
 _READ = re.compile(
     r"^(?:tim|liet ke|xem|search|find|show|so sanh|compare|tra cuu|kiem tra|"
     r"explain|research|check|look up|giai thich|nho giai thich)\b"
@@ -227,10 +211,6 @@ _PART = re.compile(
     r"\b(?:gpu|cpu|mainboard|bo mach|main|ssd|ram|psu|nguon|tan(?: nhiet)?|"
     r"vga|rtx|gtx|ryzen|radeon|geforce|linh kien|san pham|case|cooler|card|"
     r"man hinh|monitor|chuot|ban phim|tai nghe|keyboard|mouse)\b"
-)
-_SAVED_TARGET = re.compile(
-    r"\b(?:(?:cau hinh(?: pc)?|dan may|dan pc|bo pc)(?: nay| cu| cua minh| da luu| truoc)|"
-    r"(?:my|the|saved|previous) build)\b"
 )
 _SEARCH = re.compile(r"^(?:tim (?!hieu\b)|liet ke |xem |search(?: for)? |find |show )")
 _LOOKUP = re.compile(
@@ -301,33 +281,13 @@ def request_clauses(message: str) -> tuple[str, ...]:
     )
 
 
-def _build_clause(clause: str) -> bool:
-    """Wording check kept only for read-only and evidence-need classification.
-
-    It grants no BUILD authority (that comes from the turn route). Removing it needs the
-    route-derived clause kinds in those heuristics first (S3C: evidence_needs).
-    """
-    if _BUILD.search(clause):
-        return True
-    if _SAVED_TARGET.search(clause) or _FIT.search(clause):
-        return False
-    if _SYSTEM_ADVICE.search(clause):
-        return True
-    return bool(
-        _SYSTEM_NEED.search(clause) and not _SHOP.search(clause)
-        and re.search(r"\b(?:ngan sach|tam|duoi|toi da|khoang)\s+\d", clause)
-        and not re.search(r"\b(?:co|khong|nao|gi|sao|bao nhieu)\b", clause)
-    )
-
-
 def is_read_request(message: str) -> bool:
     """Every clause is a product read; fail closed when any clause may write.
 
-    Only ever restricts (read-only turns cannot mutate); BUILD authority is the route's.
+    Only ever restricts (read-only turns cannot mutate); BUILD authority is the route's, and
+    wording never decides what is a build.
     """
     clauses = request_clauses(message)
-    if any(_build_clause(clause) for clause in clauses):
-        return False
     return bool(clauses) and all(
         (_READ.search(clause) or _store_scope(clause)
          or official_request(clause) or _independent_software_request(clause)
@@ -427,7 +387,7 @@ def _store_scope(clause: str) -> bool:
 
 
 def _shop_lookup(clause: str) -> bool:
-    return not _build_clause(clause) and _store_scope(clause)
+    return _store_scope(clause)
 
 
 def requires_catalog(message: str) -> bool:
