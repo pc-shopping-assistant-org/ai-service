@@ -88,6 +88,26 @@ BENCHMARK_REQUEST_TIMEOUT=120
 BENCHMARK_OUTPUT_DIR=benchmark/results
 ```
 
+**Optional Gemini key failover**
+
+Set `BENCHMARK_GEMINI_API_KEYS=first-key,second-key` in the ignored
+`benchmark/.env`. A nonempty list overrides the single key. Whitespace,
+duplicates and blank entries are ignored. One distinct key keeps legacy behavior.
+Use only credentials authorized for the configured endpoint. Keys in the
+same Google project share quota.
+
+The CLI keeps the active key across cases. HTTP 429 suspends it for
+`Retry-After` or `BENCHMARK_GEMINI_KEY_COOLDOWN` seconds (default 60).
+HTTP 401 or a structured `API_KEY_INVALID` disables it for this process.
+Other 400/403 errors do not rotate keys. Timeouts and 5xx retain the current key.
+Switching uses the existing two retries. A router call has zero retries, so
+its replacement key applies to the next call. Preflight only lists models.
+
+If all credentials become unavailable, the runner exits before checkpointing
+the interrupted case. After cooldown or updating credentials, replace
+`--run-id NAME` with `--resume-run NAME` and keep the other arguments unchanged.
+Key availability is process-local. Resume starts with the first configured key.
+
 **OpenAI-Compatible Gateway / Proxy:**
 
 ```env

@@ -22,6 +22,18 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import httpx
+from langchain_core.messages import (
+    AIMessage,
+    BaseMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+    convert_to_messages,
+)
+from langchain_core.runnables import RunnableLambda
+from langchain_core.utils.function_calling import convert_to_openai_tool
+from pydantic import BaseModel
+
 from ai_service.application.ports.hardware import ComponentCategory, ComponentSpec
 from ai_service.application.ports.stateful_conversation import (
     AcceptedConversationSnapshot,
@@ -40,12 +52,12 @@ from ai_service.capabilities.assistant.provenance import CatalogRowV1, canonical
 from ai_service.capabilities.assistant.react.contracts import (
     CompletionRequirement,
     DialogueTurn,
-    dialogue_product_refs,
     ProductEvidence,
     ReactLimits,
     SavedBuildEvidence,
     ToolContext,
     ToolRecord,
+    dialogue_product_refs,
 )
 from ai_service.capabilities.assistant.react.public_views import public_tool_products
 from ai_service.capabilities.assistant.react.snapshot_publication import (
@@ -75,24 +87,15 @@ from ai_service.infrastructure.providers.react_model import (
 from ai_service.infrastructure.providers.requirement_extractor import (
     NativeRequirementExtractor,
 )
-from langchain_core.messages import (
-    AIMessage,
-    BaseMessage,
-    HumanMessage,
-    SystemMessage,
-    ToolMessage,
-    convert_to_messages,
-)
-from langchain_core.runnables import RunnableLambda
-from langchain_core.utils.function_calling import convert_to_openai_tool
-from pydantic import BaseModel
 
-from .adapters.base import AdapterResponse, ModelToolCall
 from .action_policy_metrics import action_turn_measurement
-from .structured_assertions import extract_published_facts
+from .adapters.base import AdapterResponse, ModelToolCall
+from .adapters.gemini_adapter import GeminiKeyPool
 from .adapters.openai_compatible import OpenAICompatibleAdapter
 from .mock_engine import MockToolEngine
 from .production_contract import canonical_tool_name
+from .structured_assertions import extract_published_facts
+
 
 def extract_published_product_cards(
     ledger: list[dict[str, Any]],
@@ -335,26 +338,47 @@ async def _post_with_transient_retries(
     headers: dict[str, str],
     events: list[dict[str, Any]],
     max_retries: int = 2,
+    key_pool: GeminiKeyPool | None = None,
 ) -> httpx.Response:
     """POST with two automatic retries for 429, 5xx and timeouts."""
     retry_number = 0
     while True:
+        rejected = None
+        if key_pool:
+            key = key_pool.current()
+            if key is None:
+                raise httpx.RequestError("No available Gemini credentials")
+            headers = {**headers, "Authorization": f"Bearer {key}"}
         try:
             response = await client.post(url, json=payload, headers=headers)
+            if key_pool and response.is_error:
+                rejected = key_pool.reject(response)
+                # A proxy may echo credentials in its error body or request ID.
+                response = httpx.Response(
+                    response.status_code,
+                    request=response.request,
+                    headers={"retry-after": response.headers.get("retry-after", "")},
+                )
             response.raise_for_status()
             return response
         except (httpx.TimeoutException, httpx.HTTPStatusError) as exc:
             retryable, reason = _retryable_provider_failure(exc)
+            switched = False
+            if key_pool and rejected:
+                if key_pool.current() is None:
+                    raise
+                retryable, reason, switched = True, rejected, True
             if not retryable or retry_number >= max_retries:
                 raise
             retry_number += 1
-            delay = _retry_delay_seconds(exc, retry_number)
+            delay = 0.0 if switched else _retry_delay_seconds(exc, retry_number)
             events.append(
                 {
                     "event": "provider_retry",
                     "retry_number": retry_number,
                     "max_retries": max_retries,
                     "reason": reason,
+                    **({"key_switched": True} if switched else {}),
                     "delay_seconds": delay,
                     **_provider_error_metadata(exc),
                 }
@@ -1038,7 +1062,9 @@ class BenchmarkNativeChatModel:
         top_p: float,
         max_tokens: int,
         transport: httpx.AsyncBaseTransport | None = None,
+        key_pool: GeminiKeyPool | None = None,
     ) -> None:
+        self.key_pool = key_pool
         self.model_name = model_name
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
@@ -1168,6 +1194,7 @@ class BenchmarkNativeChatModel:
                 payload=payload,
                 headers=headers,
                 events=self.events,
+                **({"key_pool": self.key_pool} if self.key_pool else {}),
                 **({"max_retries": 0} if structured_output == "TurnRoute" else {}),
             )
             data = response.json()
@@ -1288,6 +1315,7 @@ class BenchmarkProductionProvider:
             model_name=adapter.model_name,
             base_url=adapter.base_url,
             api_key=adapter.api_key,
+            key_pool=getattr(adapter, "key_pool", None),
             timeout=adapter.timeout,
             temperature=float(adapter.kwargs.get("temperature", 0.0)),
             top_p=float(adapter.kwargs.get("top_p", 0.95)),
@@ -1708,8 +1736,12 @@ class ProductionAgentRuntime:
             requirement_extractor = NativeRequirementExtractor(self.provider, attempts)
             policy_kwargs: dict[str, Any] = {}
             if self.action_policy_mode in {"C", "D"} or self.routing_mode:
-                from ai_service.capabilities.assistant.react.action_policy import ActionPolicyConfig
-                from ai_service.infrastructure.providers.task_extractor import NativeTaskExtractor
+                from ai_service.capabilities.assistant.react.action_policy import (
+                    ActionPolicyConfig,
+                )
+                from ai_service.infrastructure.providers.task_extractor import (
+                    NativeTaskExtractor,
+                )
 
                 policy_kwargs["router"] = NativeTaskExtractor(self.provider, attempts)
                 policy_kwargs["action_policy"] = ActionPolicyConfig(
