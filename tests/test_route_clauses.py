@@ -154,6 +154,38 @@ def test_duplicate_clauses_merge_and_uses_follow_the_survivor():
     assert graph.edges == ((1, 0),)
 
 
+def test_an_edge_that_a_merge_turns_backwards_is_dropped():
+    # Clause 2 merges into task 0, so "uses clause 1" would make task 0 depend on a later task.
+    message = "Tìm chuột Logitech dưới 500k và review RTX 5070"
+    graph = resolve_route(
+        route(
+            RouteClause(kind=SEARCH, quote="Tìm chuột Logitech dưới 500k"),
+            RouteClause(kind=RequestIntent.HARDWARE, quote="review RTX 5070"),
+            RouteClause(kind=SEARCH, quote="chuột Logitech dưới 500k", uses=[1]),
+        ),
+        message,
+        allow_build=False,
+    )
+    assert len(graph.draft.tasks) == 2
+    assert graph.edges == ()
+    assert graph.issues == ((2, DependencyIssue.INVALID_INDEX),)
+
+
+def test_two_clauses_merged_into_one_task_state_one_edge():
+    message = "Tìm chuột Logitech dưới 500k rồi so sánh chúng"
+    graph = resolve_route(
+        route(
+            RouteClause(kind=SEARCH, quote="Tìm chuột Logitech dưới 500k"),
+            RouteClause(kind=COMPARE, quote="so sánh chúng", uses=[0]),
+            RouteClause(kind=COMPARE, quote="so sánh", uses=[0]),
+        ),
+        message,
+        allow_build=False,
+    )
+    assert graph.clauses[2].merged_into == 1
+    assert graph.edges == ((1, 0),)
+
+
 def test_build_quote_that_swallows_another_task_is_trimmed_not_shared():
     message = "Build PC 20 triệu và tìm chuột dưới 500k"
     graph = resolve_route(
