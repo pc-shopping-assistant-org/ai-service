@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from test_explicit_user_admission import draft
 
 from ai_service.capabilities.assistant.react.action_policy import (
     RequestIntent,
@@ -31,10 +32,6 @@ from ai_service.capabilities.assistant.react.route_tasks import (
 )
 from ai_service.capabilities.assistant.requirements.contracts import (
     CanonicalRequirementState,
-)
-from ai_service.capabilities.assistant.requirements.resolver import (
-    DraftItem,
-    RequirementDraft,
 )
 from ai_service.capabilities.assistant.requirements.user_admission import (
     UserRequirementReceipt,
