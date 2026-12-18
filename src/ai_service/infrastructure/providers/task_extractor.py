@@ -118,7 +118,7 @@ class NativeTaskExtractor:
             "including numbers and units. Never invent IDs, budget, OS or requirements. "
             "Use [] for absent slots. Flag clarification only when routing itself is unclear. "
             "Also list every separate task of user_message, in order, as clauses "
-            "{kind, quote, uses}: quote is an exact span of user_message covering only that "
+            "{kind, quote, uses, sources}: quote is an exact span of user_message covering only that "
             "task, and uses lists the zero-based positions of EARLIER clauses whose results "
             "this clause consumes (for example a pronoun that refers to them); use [] "
             "when it is independent. Never reference a later clause. Give each clause its own "
