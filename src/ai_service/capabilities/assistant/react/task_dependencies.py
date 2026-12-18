@@ -13,7 +13,8 @@ the per-task validators have accepted them. Four outcomes are kept apart:
   example a web review of a catalog product, which carries no product id). The edge
   is skipped, never guessed from names.
 
-Known limits: the product relation is a subset test, not equality or a count, and an
+Known limits: the product relation is a subset test against the union of the completed
+sources, not equality or a count, and it is skipped when either side names no product; an
 edge only has evidence to compare inside one constraints revision (a revision change
 already drops the source results from the ledger).
 """
@@ -87,7 +88,6 @@ def check_task_dependencies(
                 findings.append(DependencyFinding(dependent, "MISSING_EVIDENCE"))
             continue
         dependent_outputs = _selected(answers[dependent], ledger)
-        source_outputs = _selected(answers[source], ledger)
         compared_outputs = [
             payload for payload in dependent_outputs if isinstance(payload, ComparisonResult)
         ]
@@ -97,7 +97,17 @@ def check_task_dependencies(
                 for payload in compared_outputs
                 for product in payload.products
             }
-            available = _product_ids(source_outputs, set(answers[source].evidence_refs))
+            # Several lookups can feed one comparison, so its products only have to lie in
+            # the union of the products its completed sources selected.
+            available = set().union(
+                *(
+                    _product_ids(_selected(answers[other], ledger), set(answers[other].evidence_refs))
+                    for later, other in edges
+                    if later == dependent
+                    and 0 <= other < dependent
+                    and answers[other].status == "COMPLETED"
+                )
+            )
             if available and compared and not compared <= available:
                 findings.append(
                     DependencyFinding(

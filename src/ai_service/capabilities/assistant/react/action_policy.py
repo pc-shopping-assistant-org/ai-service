@@ -320,19 +320,21 @@ def _build_clause(clause: str) -> bool:
     )
 
 
-def request_access(message: str) -> tuple[bool, bool]:
-    """Bind read-only and build guards once, independently of the soft tool offer."""
+def is_read_request(message: str) -> bool:
+    """Every clause is a product read; fail closed when any clause may write.
+
+    Only ever restricts (read-only turns cannot mutate); BUILD authority is the route's.
+    """
     clauses = request_clauses(message)
     if any(_build_clause(clause) for clause in clauses):
-        return False, True
-    read_only = bool(clauses) and all(
+        return False
+    return bool(clauses) and all(
         (_READ.search(clause) or _store_scope(clause)
          or official_request(clause) or _independent_software_request(clause)
          or _FIT.search(clause))
         and not _WRITE_CLAUSE.search(clause)
         for clause in clauses
     )
-    return read_only, False
 
 
 def derive_build_mutation_authority(
@@ -496,10 +498,6 @@ def catalog_feedback(
                     "If unresolved, submit its ID in calls without product refs."
                 )
     return hint
-
-
-def is_read_request(message: str) -> bool:
-    return request_access(message)[0]
 
 
 def relevant_offer(

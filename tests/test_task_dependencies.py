@@ -194,3 +194,24 @@ def test_dependent_review_of_a_different_build_is_contradictory_for_any_task_kin
     assert [(f.task_index, f.reason) for f in findings] == [
         (1, SubmissionReason.BUILD_REF)
     ]
+
+
+def test_comparison_may_use_the_union_of_several_lookup_sources():
+    first, second = product("First"), product("Second")
+    lookups = [
+        completed("a", "search_catalog", CatalogResult(products=[first]), [first.evidence_ref]),
+        completed("b", "search_catalog", CatalogResult(products=[second]), [second.evidence_ref]),
+    ]
+    both = completed(
+        "compare",
+        "compare_products",
+        ComparisonResult(products=[first, second]),
+        [first.evidence_ref, second.evidence_ref],
+    )
+    tasks = [TASKS[0], TASKS[0], TASKS[1]]
+    answers = [
+        answer(refs=[first.evidence_ref]),
+        answer(refs=[second.evidence_ref]),
+        answer(refs=[first.evidence_ref, second.evidence_ref]),
+    ]
+    assert check_task_dependencies([(2, 0), (2, 1)], tasks, answers, [*lookups, both]) == []

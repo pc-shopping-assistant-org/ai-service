@@ -710,9 +710,7 @@ def build_loop_nodes(
         # Staging needs no direct authority; the route only decides whether a build was
         # asked for at all. A bound continuation answers its own pending question.
         return (
-            expected_id is not None
-            or ctx.build_proposal_allowed
-            or ctx.build_mutation_allowed
+            expected_id is not None or ctx.build_proposal_allowed
         ) and can_stage_requirements(
             read_only_turn=ctx.read_only_turn,
             continuation_task_id=action.continuation_task_id,
