@@ -170,6 +170,28 @@ def _budget_repair_hint(
     return f"{hint} Copy the exact quote that supports the proposed amount and unit."
 
 
+def lookup_unresolved(
+    transcript: list[ToolRecord],
+    context: ToolContext,
+    message: str,
+) -> bool:
+    """The tools offered so far answered a lookup with nothing and the evidence still falls short.
+
+    Typed signals only: a completed lookup with no result, or an adapter that was unavailable
+    (a rejected or malformed call is a submission problem, not a missing source). Evidence that
+    already supports every request of the turn, for instance from a sibling call of the same
+    batch, means the lookup is resolved and the route's narrower offer stays.
+    """
+    results = [row.result for row in transcript if row.result is not None]
+    if not any(
+        is_negative_lookup_result(result) or is_unavailable_tool_result(result)
+        for result in results
+    ):
+        return False
+    completed = [result for result in results if result.status == "COMPLETED"]
+    return not ledger_supports_evidence_needs(message, context, completed)
+
+
 @dataclass(frozen=True, slots=True)
 class LoopNodes:
     prepare_agent: AsyncNode
@@ -646,6 +668,27 @@ def build_loop_nodes(
             relevant = eligible
             widened = "empty_lane" if intents else widened
             intents = frozenset()
+        elif (
+            policy.mode == RoutingMode.LLM
+            and policy.routing_recovery
+            and intents
+            and set(eligible.tools) - set(relevant.tools)
+            and lookup_unresolved(
+                transcript,
+                ctx,
+                runtime.publication.request_message
+                if runtime.publication
+                else state["message"],
+            )
+        ):
+            # Progressive disclosure: the routed lane found nothing, so the rest of this step's
+            # hard offer becomes readable. Only tools widen; controls keep the route's own
+            # gating, so no proposal or mutation path opens here. Derived from the ledger each
+            # step, it needs no state and cannot add a model, tool or repair call by itself.
+            relevant = ActionOffer(
+                step=eligible.step, tools=eligible.tools, controls=relevant.controls
+            )
+            widened = "unresolved_lookup"
         offered_tools = tuple(
             name
             for name in eligible.tools

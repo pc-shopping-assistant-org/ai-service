@@ -44,7 +44,11 @@ from .contracts import (
     WebExcerpt,
     result_web_pages,
 )
-from .submissions import is_unavailable_tool_result, matches_lookup
+from .submissions import (
+    is_negative_lookup_result,
+    is_unavailable_tool_result,
+    matches_lookup,
+)
 
 _SOURCES = ResearchSourcePolicy()
 _STOCK = re.compile(r"\b(?:con hang|het hang|ton kho|in stock|out of stock)\b")
@@ -282,6 +286,8 @@ class EvidenceNeed:
     task: int | None = None
     # False when the clause named its sources and the store is not among them.
     catalog_ok: bool = True
+    # True when the lookup's own tools came back empty and the store's reads were opened for it.
+    disclosed: bool = False
 
     @property
     def tool(self) -> ToolName:
@@ -303,6 +309,58 @@ class EvidenceNeed:
 
 def _need(tool: ToolName, clause: str, subject: str) -> EvidenceNeed:
     return EvidenceNeed(frozenset({tool}), clause, subject)
+
+
+def disclosed_needs(
+    needs: list[EvidenceNeed], ledger: Sequence[ToolResult], context: ToolContext
+) -> list[EvidenceNeed]:
+    """Progressive disclosure, as the validator sees it.
+
+    The offer opens the store's reads once a lookup came back empty (see `lookup_unresolved`);
+    a need must then accept what those reads return, or the validator would keep demanding the
+    tool the lane already exhausted. An official-source request, a clause that excluded the
+    store, and a need the store's reads already serve are left exactly as they were, and the
+    identity checks of `_supports` still apply (a disclosed need must also be covered whole,
+    see `_covers_subject`).
+    """
+    from dataclasses import replace
+
+    current = [i for i in ledger if i.constraints_revision == context.requirements.revision]
+    return [
+        replace(need, tools=need.tools | _CATALOG_READS, disclosed=True)
+        if (
+            need.catalog_ok
+            and not need.needs_official()
+            and not need.tools & _CATALOG_READS
+            and any(
+                item.tool in need.tools
+                and (is_negative_lookup_result(item) or is_unavailable_tool_result(item))
+                for item in current
+            )
+        )
+        else need
+        for need in needs
+    ]
+
+
+def _covers_subject(
+    need: EvidenceNeed, ledger: Sequence[ToolResult], answers: list[AnswerCandidate]
+) -> bool:
+    """A disclosed need names parts the answer must all stand on (never one of two)."""
+    wanted = _models(need.subject)
+    refs = {ref for answer in answers for ref in answer.evidence_refs}
+    named: set[str] = set()
+    for item in ledger:
+        payload = item.result
+        if item.status != "COMPLETED" or not isinstance(
+            payload, (CatalogResult, DetailsResult, ComparisonResult)
+        ):
+            continue
+        products = [payload.product] if isinstance(payload, DetailsResult) else payload.products
+        for product in products:
+            if product.evidence_ref in refs:
+                named |= _models(_fold(product.name))
+    return wanted <= named
 
 
 def _in_build_task(clause: str, context: ToolContext) -> bool:
@@ -645,7 +703,7 @@ def ledger_supports_evidence_needs(
 ) -> bool:
     """Verify whether already-completed current-revision ledger records actually contain
     canonical content satisfying EVERY EvidenceNeed (never treating READABLE alone as sufficient)."""
-    needs = evidence_needs(message, context)
+    needs = disclosed_needs(evidence_needs(message, context), ledger, context)
     if not needs:
         return False
     current = [
@@ -773,7 +831,7 @@ def require_evidence(
 ) -> None:
     from .outcomes import AnswerValidationError
 
-    needs = evidence_needs(message, context)
+    needs = disclosed_needs(evidence_needs(message, context), ledger, context)
     for need in needs:
         if unresolved:
             same_tool_count = sum(1 for other in needs if other.tools == need.tools)
@@ -789,7 +847,7 @@ def require_evidence(
             _supports(need, item, answer, context, allow_missing_specs)
             for item in ledger
             for answer in scoped
-        ):
+        ) or (need.disclosed and not _covers_subject(need, ledger, scoped)):
             hint = f"{need.tool.value}: cite matching current evidence for {need.clause[:120]} or report insufficient evidence."
             if need.tool == ToolName.SEARCH_CATALOG:
                 current = [r for r in ledger if r.constraints_revision == context.requirements.revision]
