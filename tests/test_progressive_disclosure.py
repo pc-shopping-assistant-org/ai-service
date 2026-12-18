@@ -259,20 +259,20 @@ async def test_catalog_answer_is_accepted_after_the_lane_found_nothing():
 
 
 @pytest.mark.asyncio
-async def test_an_official_source_request_is_not_relaxed_by_disclosure():
-    monitor = product("Màn hình AOC 24G4E 24 inch", "catalog:aoc:1", panel="IPS")
+async def test_an_official_source_request_does_not_open_a_tool_the_validator_rejects():
     model = ScriptedModel(
         call("res", "research_hardware", {"model": "AOC 24G4E"}),
-        call("shop", "search_catalog", {"query": "AOC 24G4E"}),
-        answer_from("catalog:aoc:1"),
         give_up("res"),
     )
     result, events, _ = await run(
-        model, intents("HARDWARE", sources=("MANUFACTURER",)), products=Shop(monitor)
+        model, intents("HARDWARE", sources=("MANUFACTURER",))
     )
-    # Store facts never stand in for an official source: the catalog answer is rejected and the
-    # honest outcome is the missing source, exactly as without disclosure.
-    assert [code for code, _ in repairs(events)] == ["MISSING_EVIDENCE"]
+    # Store facts never stand in for an official source, so opening the catalog would only
+    # invite an answer the validator rejects. The lane stays as routed and the honest
+    # outcome (the source is missing) is published, exactly as before disclosure.
+    assert model.allowed[1] == LANE
+    assert widenings(events) == []
+    assert repairs(events) == []
     assert result["answer"]["outcome"] == "INSUFFICIENT_EVIDENCE"
 
 

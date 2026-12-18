@@ -71,6 +71,7 @@ from ai_service.capabilities.assistant.react.evidence_requirements import (
     ledger_supports_evidence_needs,
     needs_catalog,
     non_claim,
+    store_can_resolve,
 )
 from ai_service.capabilities.assistant.react.outcomes import (
     AnswerValidationError,
@@ -175,12 +176,13 @@ def lookup_unresolved(
     context: ToolContext,
     message: str,
 ) -> bool:
-    """The tools offered so far answered a lookup with nothing and the evidence still falls short.
+    """The offered tools answered a lookup with nothing and the store could still resolve it.
 
     Typed signals only: a completed lookup with no result, or an adapter that was unavailable
-    (a rejected or malformed call is a submission problem, not a missing source). Evidence that
-    already supports every request of the turn, for instance from a sibling call of the same
-    batch, means the lookup is resolved and the route's narrower offer stays.
+    (a rejected or malformed call is a submission problem, not a missing source). Nothing opens
+    when evidence already supports every request of the turn (for instance from a sibling call
+    of the same batch) or when the validator would not accept store evidence for what is still
+    open, as with an official-source request: a tool the validator rejects is not a way out.
     """
     results = [row.result for row in transcript if row.result is not None]
     if not any(
@@ -188,8 +190,7 @@ def lookup_unresolved(
         for result in results
     ):
         return False
-    completed = [result for result in results if result.status == "COMPLETED"]
-    return not ledger_supports_evidence_needs(message, context, completed)
+    return store_can_resolve(message, context, results)
 
 
 @dataclass(frozen=True, slots=True)

@@ -698,6 +698,47 @@ def requests_catalog_specs(
     return requests_general_catalog_specs(message)
 
 
+def _current_completed(ledger: Sequence[ToolResult], context: ToolContext) -> list[ToolResult]:
+    return [
+        item
+        for item in ledger
+        if item.status == "COMPLETED"
+        and item.constraints_revision == context.requirements.revision
+        and item.evidence_refs
+    ]
+
+
+def _ledger_supports_need(
+    need: EvidenceNeed, current: list[ToolResult], context: ToolContext
+) -> bool:
+    for item in current:
+        if isinstance(item.result, (CatalogResult, DetailsResult, ComparisonResult)):
+            candidate = AnswerCandidate(
+                text="probe",
+                evidence_refs=list(item.evidence_refs),
+            )
+        else:
+            excerpts = [
+                WebExcerpt(
+                    evidence_ref=page.evidence_ref,
+                    quote=page.content.strip()[:1800],
+                )
+                for page in result_web_pages(item.result)
+                if page.status == WebPageReadStatus.READABLE
+                and page.evidence_ref
+                and page.content
+                and page.content.strip()
+            ][:8]
+            candidate = AnswerCandidate(
+                text="probe",
+                evidence_refs=list(item.evidence_refs),
+                web_excerpts=excerpts,
+            )
+        if _supports(need, item, candidate, context, allow_missing_specs=False):
+            return True
+    return False
+
+
 def ledger_supports_evidence_needs(
     message: str, context: ToolContext, ledger: list[ToolResult]
 ) -> bool:
@@ -706,49 +747,30 @@ def ledger_supports_evidence_needs(
     needs = disclosed_needs(evidence_needs(message, context), ledger, context)
     if not needs:
         return False
-    current = [
-        item
-        for item in ledger
-        if item.status == "COMPLETED"
-        and item.constraints_revision == context.requirements.revision
-        and item.evidence_refs
-    ]
+    current = _current_completed(ledger, context)
     if not current:
         return False
-    for need in needs:
-        supported = False
-        for item in current:
-            if isinstance(item.result, (CatalogResult, DetailsResult, ComparisonResult)):
-                candidate = AnswerCandidate(
-                    text="probe",
-                    evidence_refs=list(item.evidence_refs),
-                )
-                if _supports(need, item, candidate, context, allow_missing_specs=False):
-                    supported = True
-                    break
-            else:
-                excerpts = [
-                    WebExcerpt(
-                        evidence_ref=page.evidence_ref,
-                        quote=page.content.strip()[:1800],
-                    )
-                    for page in result_web_pages(item.result)
-                    if page.status == WebPageReadStatus.READABLE
-                    and page.evidence_ref
-                    and page.content
-                    and page.content.strip()
-                ][:8]
-                candidate = AnswerCandidate(
-                    text="probe",
-                    evidence_refs=list(item.evidence_refs),
-                    web_excerpts=excerpts,
-                )
-                if _supports(need, item, candidate, context, allow_missing_specs=False):
-                    supported = True
-                    break
-        if not supported:
-            return False
-    return True
+    return all(_ledger_supports_need(need, current, context) for need in needs)
+
+
+def store_can_resolve(
+    message: str, context: ToolContext, ledger: list[ToolResult]
+) -> bool:
+    """Some request of the turn is still open and the store's reads would satisfy it.
+
+    Progressive disclosure may only open tools whose evidence the validator accepts. An
+    official-source request, a clause that excluded the store, and a lookup the store's own
+    lane already served all stay out; so does a need the ledger already supports.
+    """
+    current = _current_completed(ledger, context)
+    return any(
+        need.catalog_ok
+        and not need.needs_official()
+        and (need.disclosed or ToolName.SEARCH_CATALOG not in need.tools)
+        and need.tools & _CATALOG_READS
+        and not _ledger_supports_need(need, current, context)
+        for need in disclosed_needs(evidence_needs(message, context), ledger, context)
+    )
 
 
 def _unresolved_covers(
