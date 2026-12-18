@@ -9,7 +9,9 @@ from agent_task_proposals import WithTaskProposals
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import create_async_engine
+from test_build_authority_graph import ROUTING, build_route
 from test_flexible_graph_postgres import Budget, Catalog, Model
+from test_turn_routing import Router
 
 from ai_service.application.call_attempts import AttemptBoundary
 from ai_service.capabilities.assistant.react.contracts import ToolContext
@@ -149,6 +151,10 @@ async def test_v2_managed_run_publishes_snapshot_message_and_head_once(
                     publication=FlexiblePublicationInput.for_request(accepted, request),
                     task_catalog=products,
                     checkpointer=saver,
+                    # The BUILD task the model registers needs the anchored BUILD clause of
+                    # the stored route; the lookup turn needs none.
+                    router=Router(build_route(request.message)) if waiting else None,
+                    action_policy=ROUTING if waiting else None,
                 )
                 compiled[claim.run_id] = graph
                 return DurableConversationGraph(

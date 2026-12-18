@@ -39,6 +39,7 @@ from .submissions import (
     is_unavailable_tool_result,
     only_other_models,
 )
+from .task_dependencies import check_task_dependencies
 
 _WEB_RESEARCH_TOOLS = frozenset(
     {
@@ -643,14 +644,14 @@ def validate_final_answer(
     records: Sequence[ToolRecord] | None = None,
 ) -> FlexibleAnswer:
     """Canonical final-action policy shared by graph and publication preparation."""
-    from .action_policy import requires_catalog
-    from .evidence_requirements import require_evidence
+    from .evidence_requirements import needs_catalog, require_evidence
 
     if user_message:
         context = context.model_copy(update={"task_message": user_message})
     result = _validate_outcome(action, ledger, context, required, service)
-    candidates = [part.answer for part in action.task_answers
-                  if part.outcome in {"ANSWERED", "BUILT"}] if action.task_answers else [action.answer]
+    answered = [part for part in action.task_answers if part.outcome in {"ANSWERED", "BUILT"}]
+    candidates = [part.answer for part in answered] if action.task_answers else [action.answer]
+    candidate_tasks = [part.task_index for part in answered] if action.task_answers else None
     unresolved: list[ToolRecord | ToolResult] = []
     seen_unresolved_ids: set[str] = set()
     by_id = {item.tool_call_id: item for item in ledger}
@@ -680,7 +681,7 @@ def validate_final_answer(
         call_id in by_id and _is_failed_web_result(by_id[call_id])
         for call_id in result.supporting_tool_call_ids
     ):
-        catalog_required = requires_catalog(context.task_message or "") or any(
+        catalog_required = needs_catalog(context.task_message or "", context) or any(
             task.kind == "COMPARE" for task in required
         )
         catalog_refs = {
@@ -734,6 +735,7 @@ def validate_final_answer(
             context.task_message or "", context, ledger, candidates,
             allow_missing_specs=result.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING",
             unresolved=unresolved or None,
+            answer_tasks=candidate_tasks,
         )
     return result
 
@@ -809,7 +811,7 @@ def _validate_outcome(
             validated.partial_research
             or any(task.kind != "BUILD" for task in required)
             or any(
-                need.tool in _WEB_RESEARCH_TOOLS
+                bool(need.tools & _WEB_RESEARCH_TOOLS)
                 for need in evidence_needs(context.task_message or "", context)
             )
         )
@@ -882,6 +884,11 @@ def validate_task_answers(
                     "task_message": context.requested_tasks.tasks[index].quote
                 }
             )
+        if context.route is not None:
+            # The task sees only the route facts that were anchored inside its own clause.
+            task_context = task_context.model_copy(
+                update={"route": context.route.for_task(index)}
+            )
         try:
             if part.outcome == "BUILT" and task.kind != "BUILD":
                 raise ValueError(
@@ -899,6 +906,21 @@ def validate_task_answers(
         except ValueError as exc:
             raise InvalidTaskAnswer([index]) from exc
         answers.append(result)
+    findings = check_task_dependencies(context.task_dependencies, tasks, answers, ledger)
+    if contradictions := [f for f in findings if f.kind == "CONTRADICTORY"]:
+        raise InvalidTaskAnswer(
+            sorted({f.task_index for f in contradictions}),
+            detail=AnswerValidationError(
+                "Task output conflicts with the task it uses",
+                repair_code="TASK_INCOMPLETE",
+                missing_fields=["submit_result.refs"],
+                reason=contradictions[0].reason,
+            ),
+        )
+    # A dependent task cannot stay COMPLETED on top of a source without usable evidence.
+    dependency_unavailable = {
+        f.task_index for f in findings if f.kind == "MISSING_EVIDENCE"
+    }
     builds = {answer.build_ref for answer in answers if answer.build_ref is not None}
     reports = [answer.search_evidence for answer in answers if answer.search_evidence]
     if len(builds) > 1 or any(report != reports[0] for report in reports):
@@ -907,6 +929,7 @@ def validate_task_answers(
         outcome="MULTI_TASK",
         status="COMPLETED"
         if all(answer.status == "COMPLETED" for answer in answers)
+        and not dependency_unavailable
         else "UNRESOLVED",
         text="\n\n".join(
             f"{index + 1}. {tasks[index].kind}\n{answer.text}"
@@ -924,6 +947,13 @@ def validate_task_answers(
         search_evidence=reports[0] if reports else None,
         task_outcomes=[
             TaskOutcome(
+                task=tasks[index],
+                status="UNRESOLVED",
+                outcome="DEPENDENCY_UNAVAILABLE",
+                reason="DEPENDENCY_UNAVAILABLE",
+            )
+            if index in dependency_unavailable
+            else TaskOutcome(
                 task=tasks[index],
                 status=answer.status,
                 outcome="INSUFFICIENT_EVIDENCE"

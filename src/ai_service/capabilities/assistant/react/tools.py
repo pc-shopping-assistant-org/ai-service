@@ -739,9 +739,12 @@ def _verify_catalog_explanation_grounding(
     products: Sequence[ProductEvidence],
     *,
     catalog_only: bool = False,
+    user_message: str = "",
 ) -> None:
     """Reject catalog explanations that contradict verified prices/specs or state
-    unsupported numeric technical/FPS claims on catalog-only data."""
+    unsupported numeric technical/FPS claims on catalog-only data.
+
+    An FPS figure the user wrote is a target to restate, not a benchmark claim."""
     from ai_service.capabilities.assistant.requirements.units import (
         MEASUREMENT,
         UNIT_ALIASES,
@@ -750,12 +753,21 @@ def _verify_catalog_explanation_grounding(
     if not explanation_text or not products:
         return
     if catalog_only:
+        user_fps = {
+            m.group(1).replace(",", ".")
+            for m in MEASUREMENT.finditer(user_message.casefold())
+            if UNIT_ALIASES.get(m.group(2).casefold(), (None, 0))[0] == "FPS"
+        }
         for match in MEASUREMENT.finditer(explanation_text.casefold()):
-            if UNIT_ALIASES.get(match.group(2).casefold(), (None, 0))[0] == "FPS":
+            if (
+                UNIT_ALIASES.get(match.group(2).casefold(), (None, 0))[0] == "FPS"
+                and match.group(1).replace(",", ".") not in user_fps
+            ):
                 raise AnswerValidationError(
                     "Catalog-only explanation cannot assert unsupported FPS measurements",
                     repair_code="MISSING_EVIDENCE",
                     missing_fields=["submit_result.explanation"],
+                    reason=SubmissionReason.SPEC,
                 )
     normalized_names = [_normalize_hardware_text(p.name) for p in products]
     token_sets = [set(_MODEL_DIGIT_TOKEN_RE.findall(name)) for name in normalized_names]
@@ -912,6 +924,21 @@ def validate_answer(
                 if not builds
                 else ["submit_result.build_ref"]
             ),
+        )
+    if candidate.build_ref is not None and any(
+        isinstance(p, ResearchResult)
+        and p.tool == ToolName.RESEARCH_PC_BUILD
+        and p.build_source_ref != f"build:{candidate.build_ref}"
+        for p in selected_results
+    ):
+        # research_pc_build defaults to the saved build when build_ref is omitted.
+        # A part that presents build X must not cite a review of a different build;
+        # reviewing the saved build belongs to a part without this build_ref.
+        raise AnswerValidationError(
+            "Build research does not belong to the submitted build",
+            reason=SubmissionReason.BUILD_REF,
+            repair_code="MISSING_EVIDENCE",
+            missing_fields=["research_pc_build.build_ref"],
         )
     for task in required:
         task = CompletionRequirement.model_validate(task.model_dump())
@@ -1202,6 +1229,7 @@ def validate_answer(
             continue
 
     from .evidence_requirements import (
+        attributes_unanswered,
         catalog_fields,
         requests_general_catalog_specs,
     )
@@ -1243,12 +1271,21 @@ def validate_answer(
     )
     task_message = context.task_message or ""
     general_spec_request = requests_general_catalog_specs(task_message)
+    slots = context.route.attributes_for(None) if context.route is not None else []
+    if catalog_only and fallback_catalog_products and attributes_unanswered(slots, candidate):
+        # The user asked for attributes; bind each to a catalog key or report it missing.
+        raise AnswerValidationError(
+            "Bind each requested attribute to a catalog key, or report it missing",
+            repair_code="MISSING_EVIDENCE",
+            missing_fields=["submit_result.specs"],
+        )
     if fallback_catalog_products and (catalog_only or bindings or candidate.specs):
         targets = {pid for task in required for pid in task.product_ids}
         for product in fallback_catalog_products:
             present_fields, incomplete = catalog_fields(
                 task_message, candidate, product,
                 catalog_only=catalog_only, general_spec_request=general_spec_request,
+                asked=bool(slots), scope=fallback_catalog_products,
             )
             if not present_fields and not incomplete:
                 continue
@@ -1521,7 +1558,8 @@ def validate_answer(
         )
     if explanation_text and fallback_catalog_products:
         _verify_catalog_explanation_grounding(
-            explanation_text, fallback_catalog_products, catalog_only=catalog_only
+            explanation_text, fallback_catalog_products, catalog_only=catalog_only,
+            user_message=task_message,
         )
     sections: list[str] = []
     if explanation_text:

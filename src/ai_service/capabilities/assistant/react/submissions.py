@@ -199,8 +199,8 @@ def catalog_choices(
         for product in products:
             if target and product.product_id not in target:
                 continue
-            if product.evidence_ref in result.evidence_refs and matches_lookup(
-                message, row, product
+            if product.evidence_ref in result.evidence_refs and (
+                target or matches_lookup(message, row, product)
             ):
                 choices[product.evidence_ref] = CatalogChoice(
                     row.call.call_id, product.evidence_ref, product.name,
@@ -272,6 +272,23 @@ def is_unavailable_tool_result(result: ToolResult) -> bool:
         ToolError.CATALOG_UNAVAILABLE,
         ToolError.WEB_SEARCH_UNAVAILABLE,
     }
+
+
+def is_unresolved_lookup_result(result: ToolResult) -> bool:
+    """A lookup that left part of the request without evidence.
+
+    Empty, unavailable, or partial: a completed research whose section names subjects it could
+    not cover (`missing_subjects`). A partial result is not a tool failure and keeps the
+    evidence it did gather; this only says the lane has not settled every subject.
+    """
+    if is_negative_lookup_result(result) or is_unavailable_tool_result(result):
+        return True
+    payload = result.result
+    return (
+        result.status == "COMPLETED"
+        and isinstance(payload, ResearchResult)
+        and any(section.missing_subjects for section in payload.sections)
+    )
 
 
 def evidence_requirements(
@@ -350,6 +367,42 @@ def evidence_requirements(
     if started_build and not any(task.kind == "BUILD" for task in tasks):
         tasks.append(build_task)
     return tasks
+
+
+def reconcile_registered_tasks(
+    routed: list[CompletionRequirement],
+    value: object,
+    records: list[ToolRecord],
+    context: ToolContext,
+    *,
+    build_authorized: bool = False,
+) -> list[CompletionRequirement]:
+    """Routed tasks are the user's obligations; extra submitted parts are the model's own.
+
+    The router can miss a task the model then answers. Parts indexed beyond the routed
+    tasks are validated as supporting tasks derived from what they cite, exactly like
+    tool-driven registration, so a missed intent never rejects a proven answer. Routed
+    tasks are never dropped here: an omitted routed task stays incomplete.
+    """
+    if not routed or not value:
+        return routed
+    action = decode_flexible_decision(value).action
+    if not isinstance(action, FinalAnswerAction) or len(action.task_answers) <= len(
+        routed
+    ):
+        return routed
+    driven = evidence_requirements(
+        value, records, context, build_authorized=build_authorized
+    )
+    extras = sorted(
+        (
+            (part.task_index, driven[position])
+            for position, part in enumerate(action.task_answers)
+            if part.task_index >= len(routed) and position < len(driven)
+        ),
+        key=lambda item: item[0],
+    )
+    return [*routed, *(task for _, task in extras)]
 
 
 class ResultSelection(Contract):

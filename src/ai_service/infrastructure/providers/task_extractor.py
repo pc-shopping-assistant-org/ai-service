@@ -112,11 +112,20 @@ class NativeTaskExtractor:
             "HARDWARE=external specs/review, DRIVER=drivers, COMPATIBILITY=fit, "
             "WORKLOAD=app/game requirements, COMPARE=comparison, SAVED_BUILD=read saved PC, "
             "BUILD=create/change a full PC only (mutation_intent=true), UNCLEAR=uncertain. "
-            "Sources STORE for shop prices/stock, MANUFACTURER for official facts or drivers, "
-            "WEB for external research, [] for general concepts. "
+            "Set sources (STORE, MANUFACTURER, WEB) only when explicitly requested by the user. "
+            "Otherwise leave sources empty. "
             "Use previous context only for explicit references. Copy short exact slot quotes "
             "including numbers and units. Never invent IDs, budget, OS or requirements. "
-            "Use [] for absent slots. Flag clarification only when routing itself is unclear."
+            "One ATTRIBUTE slot per distinct attribute asked, quoted from the clause that asks it. "
+            "Use [] for absent slots. Flag clarification only when routing itself is unclear. "
+            "Also list every separate task of user_message, in order, as clauses "
+            "{kind, quote, uses, sources}: quote is an exact span of user_message covering only that "
+            "task, and uses lists the zero-based positions of EARLIER clauses whose results "
+            "this clause consumes (for example a pronoun that refers to them); use [] "
+            "when it is independent. Never reference a later clause. "
+            "When pending_question is present, set pending_relation: CONTINUE if user_message "
+            "answers or edits that question, INDEPENDENT if it is a separate request, UNCLEAR "
+            "if you cannot tell; otherwise omit it."
         )
         output = await self._generate(
             TurnRoute, prompt, payload, operation=LLMOperation.ACTION_ROUTE, max_retries=0

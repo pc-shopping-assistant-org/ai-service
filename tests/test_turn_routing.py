@@ -1,5 +1,6 @@
 from uuid import uuid4
 
+import httpx
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 from test_flexible_publication import base_snapshot
@@ -65,7 +66,9 @@ class Agent:
         )
 
 
-def graph(ctx, message, agent, router, mode="llm", saver=None, budget=None):
+def graph(
+    ctx, message, agent, router, mode="llm", saver=None, budget=None, task_catalog=None
+):
     return build_flexible_graph(
         agent,
         ToolDispatcher(Catalog(), PCBuildApplicationService()),
@@ -75,6 +78,7 @@ def graph(ctx, message, agent, router, mode="llm", saver=None, budget=None):
         conversation_revision=0,
         checkpointer=saver,
         router=router,
+        task_catalog=task_catalog,
         publication=FlexiblePublicationInput(
             accepted=base_snapshot(ctx),
             task_message_id=ctx.run_id,
@@ -235,3 +239,48 @@ async def test_lost_route_receipt_falls_back_but_budget_denial_propagates():
         await graph(ctx, message, agent, router, budget=Budget(denied=True)).ainvoke(
             {"message": message}
         )
+
+
+@pytest.mark.asyncio
+async def test_failed_route_traces_the_provider_cause_without_its_message():
+    request = httpx.Request("POST", "https://provider.test/v1/chat/completions")
+    response = httpx.Response(503, request=request, text="echoed-credential")
+    error = httpx.HTTPStatusError("upstream", request=request, response=response)
+    log = []
+    message = "Bạn tư vấn giúp"
+    with capture_actions(log.append):
+        await graph(context(), message, Agent(), Router(error)).ainvoke(
+            {"message": message}
+        )
+    event = next(e for e in log if e["event"] == "turn_route")
+    assert event["fallback"] and event["reason"] == "HTTPStatusError"
+    assert event["failure"] == "UPSTREAM_SERVER_ERROR" and event["status_code"] == 503
+    assert "echoed-credential" not in repr(event)
+
+
+@pytest.mark.asyncio
+async def test_classified_route_carries_no_failure_fields():
+    log = []
+    message = "Shop có ổ SSD nào?"
+    with capture_actions(log.append):
+        await graph(
+            context(), message, Agent(), Router(route("SEARCH", sources=["STORE"]))
+        ).ainvoke({"message": message})
+    event = next(e for e in log if e["event"] == "turn_route")
+    assert not event["fallback"] and "failure" not in event
+
+
+@pytest.mark.asyncio
+async def test_repair_cause_and_recovery_widening_are_traced():
+    agent, router = Agent(claim=True), Router(route("GENERAL"))
+    message = "Theo Intel thì i5-12400 có bao nhiêu luồng?"
+    log = []
+    with capture_actions(log.append):
+        await graph(context(), message, agent, router).ainvoke({"message": message})
+    offers = [e for e in log if e["event"] == "action_offer"]
+    repair = next(e for e in log if e["event"] == "react_repair")
+    assert repair["code"] == "MISSING_EVIDENCE"
+    assert isinstance(repair["missing_fields"], list) and "reason" in repair
+    assert offers[0]["widened"] is None and not offers[0]["broad_fallback"]
+    assert offers[-1]["widened"] == "missing_evidence_recovery"
+    assert offers[-1]["broad_fallback"]

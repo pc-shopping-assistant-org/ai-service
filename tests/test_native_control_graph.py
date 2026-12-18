@@ -4,14 +4,19 @@ from uuid import uuid4
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
+from test_build_authority_graph import ROUTING, build_route, routed
 from test_explicit_user_admission import draft
 from test_flexible_publication import base_snapshot
 from test_native_react_model import Provider
 from test_react_graph import Budget
 from test_react_tools import Catalog, context
+from test_turn_routing import Router
 
 from ai_service.capabilities.assistant.react.contracts import CompletionRequirement
 from ai_service.capabilities.assistant.react.model_contracts import RequirementInput
+from ai_service.capabilities.assistant.react.published_state import (
+    build_authority_digest,
+)
 from ai_service.capabilities.assistant.react.snapshot_publication import (
     FlexiblePublicationInput,
 )
@@ -134,6 +139,28 @@ async def test_started_build_requires_canonical_submission_instead_of_plain_fall
         nonlocal calls
         calls += 1
         if calls == 1:
+            # The message alone no longer starts a build from old requirements. The user's own
+            # routed requirement is admitted, and that is what starts the application build.
+            return AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "proposal",
+                        "name": "propose_requirements",
+                        "args": {
+                            "items": [
+                                RequirementInput.from_quoted(item).model_dump(
+                                    mode="json", exclude_defaults=True
+                                )
+                                for item in project_requirement_draft(
+                                    draft(), "RAM 32GB"
+                                ).items
+                            ],
+                        },
+                    }
+                ],
+            )
+        if calls == 2:
             return AIMessage(content="Cấu hình giá 1 VND, chơi mọi game.")
         assert provider.model.options["tool_choice"] == "submit_result"
         return AIMessage(
@@ -150,7 +177,7 @@ async def test_started_build_requires_canonical_submission_instead_of_plain_fall
         )
 
     provider.model.ainvoke = respond
-    message = "Build PC theo yêu cầu đã xác nhận"
+    message = "Build PC RAM 32GB theo yêu cầu đã xác nhận"
     graph = build_flexible_graph(
         NativeFlexibleModel(provider),
         ToolDispatcher(Catalog(), PCBuildApplicationService()),
@@ -159,6 +186,8 @@ async def test_started_build_requires_canonical_submission_instead_of_plain_fall
         Budget(),
         conversation_revision=0,
         task_catalog=Catalog(),
+        router=routed(message),
+        action_policy=ROUTING,
         publication=FlexiblePublicationInput(
             accepted=base_snapshot(trusted),
             task_message_id=uuid4(),
@@ -167,7 +196,7 @@ async def test_started_build_requires_canonical_submission_instead_of_plain_fall
         ),
     )
     terminal = await graph.ainvoke({"message": message})
-    assert calls == 2
+    assert calls == 3
     assert terminal["answer"]["outcome"] == "BUILT"
     assert "giá 1 VND" not in terminal["answer"]["text"]
     assert terminal["accepted_snapshot"]["public_build"] is not None
@@ -266,6 +295,8 @@ async def test_native_control_acknowledgement_precedes_later_tool_pairs(resume):
         Budget(),
         conversation_revision=0,
         checkpointer=InMemorySaver(),
+        router=routed("RAM 32GB; build PC"),
+        action_policy=ROUTING,
         publication=FlexiblePublicationInput(
             accepted=base_snapshot(trusted),
             task_message_id=uuid4(),
@@ -345,6 +376,8 @@ async def test_turn1_core_build_proposal_auto_clarifies_without_extra_model_call
         Budget(),
         conversation_revision=0,
         task_catalog=products,
+        router=routed(request.message),
+        action_policy=ROUTING,
         publication=FlexiblePublicationInput.for_request(
             accepted, request, owner=trusted.account_id
         ),
@@ -414,43 +447,7 @@ async def test_turn1_core_build_proposal_after_search_does_not_discard_search_re
                     }
                 ],
             )
-        if calls == 3:
-            return AIMessage(
-                content="",
-                tool_calls=[
-                    {
-                        "id": "search_after_budget",
-                        "name": "search_catalog",
-                        "args": {"query": "RAM"},
-                    }
-                ],
-            )
-        tool_messages = [
-            m
-            for m in messages
-            if isinstance(m, ToolMessage) and m.name == "search_catalog"
-        ]
-        refs = [
-            item["evidence_ref"]
-            for item in json.loads(tool_messages[-1].content)["result"]["products"]
-        ]
-        return AIMessage(
-            content="",
-            tool_calls=[
-                {
-                    "id": "submit",
-                    "name": "submit_result",
-                    "args": {
-                        "results": [
-                            {
-                                "explanation": "Đã tìm thấy RAM trong catalog.",
-                                "refs": refs,
-                            }
-                        ]
-                    },
-                }
-            ],
-        )
+        raise AssertionError("A staged proposal must end the turn")
 
     provider.model.ainvoke = respond
     flow = build_flexible_graph(
@@ -469,9 +466,17 @@ async def test_turn1_core_build_proposal_after_search_does_not_discard_search_re
         ),
     )
     terminal = await flow.ainvoke({"message": "Tìm RAM và build PC 20 tr"})
-    assert calls == 4
-    assert terminal["clarification"] is None
-    assert terminal["accepted_snapshot"]["flexible"]["answer"]["status"] == "COMPLETED"
+    # No routed BUILD clause: the budget is only staged for confirmation, never admitted,
+    # and the search that ran before it stays in the ledger of the waiting turn.
+    assert calls == 2
+    assert terminal["pending_proposal"] is not None
+    assert not terminal.get("user_receipts")
+    assert terminal["working_requirements"] == trusted.requirements.model_dump(
+        mode="json"
+    )
+    assert [entry["call"]["name"] for entry in terminal["ledger"]] == ["search_catalog"]
+    assert terminal["accepted_snapshot"]["flexible"]["status"] == "WAITING_INPUT"
+    assert terminal["accepted_snapshot"]["flexible"]["pending_proposal"] is not None
 
 
 @pytest.mark.asyncio
@@ -504,12 +509,20 @@ async def test_pending_build_unchanged_requirement_auto_clarifies_in_one_call():
     )
     trusted.requirements.goals[existing_budget.id] = existing_budget
     trusted.requirements.revision = 1
+    task_message_id = uuid4()
     accepted = base_snapshot(trusted).model_copy(
         update={
             "flexible": FlexiblePublishedState(
                 conversation_id=trusted.conversation_id,
-                task_message_id=uuid4(),
+                task_message_id=task_message_id,
                 task_message="Build PC 20 tr",
+                # Runtime-written provenance: a pending BUILD without it is never continued.
+                build_authority=build_authority_digest(
+                    trusted.conversation_id,
+                    task_message_id,
+                    "Build PC 20 tr",
+                    trusted.requirements.revision,
+                ),
                 status="WAITING_INPUT",
                 waiting_message="Bạn dùng PC chủ yếu để làm gì?",
                 waiting_tasks=[
@@ -565,6 +578,11 @@ async def test_pending_build_unchanged_requirement_auto_clarifies_in_one_call():
         [CompletionRequirement(kind="BUILD", constraints_revision=1)],
         Budget(),
         conversation_revision=1,
+        # The reply is read against the stored route: it answers the open BUILD question.
+        router=Router(
+            build_route("20 tr").model_copy(update={"pending_relation": "CONTINUE"})
+        ),
+        action_policy=ROUTING,
         publication=FlexiblePublicationInput(
             accepted=accepted,
             task_message_id=accepted.flexible.task_message_id,

@@ -17,12 +17,10 @@ from ai_service.capabilities.assistant.react.action_policy import (
     ActionOffer,
     RequestIntent,
     TurnRoute,
+    can_stage_requirements,
     catalog_feedback,
-    has_proposal_mutation_authority,
     relevant_offer,
     required_read,
-    requires_catalog,
-    semantic_feedback,
 )
 from ai_service.capabilities.assistant.react.actions import (
     ActionKind,
@@ -71,7 +69,9 @@ from ai_service.capabilities.assistant.react.dialogue import validate_response
 from ai_service.capabilities.assistant.react.evidence_requirements import (
     evidence_needs,
     ledger_supports_evidence_needs,
+    needs_catalog,
     non_claim,
+    store_can_resolve,
 )
 from ai_service.capabilities.assistant.react.outcomes import (
     AnswerValidationError,
@@ -82,6 +82,10 @@ from ai_service.capabilities.assistant.react.phases import ReActPhase
 from ai_service.capabilities.assistant.react.proposal_resolution import (
     resolve_requirement_proposal,
 )
+from ai_service.capabilities.assistant.react.route_tasks import (
+    continues_pending,
+    items_outside_build,
+)
 from ai_service.capabilities.assistant.react.submission_normalization import (
     grounded_submission_candidate,
 )
@@ -90,6 +94,7 @@ from ai_service.capabilities.assistant.react.submissions import (
     evidence_requirements,
     is_negative_lookup_result,
     is_unavailable_tool_result,
+    is_unresolved_lookup_result,
 )
 from ai_service.capabilities.assistant.react.tools import (
     ToolDispatcher,
@@ -165,6 +170,25 @@ def _budget_repair_hint(
             "cap is sufficient if the requested bound is unsupported."
         )
     return f"{hint} Copy the exact quote that supports the proposed amount and unit."
+
+
+def lookup_unresolved(
+    transcript: list[ToolRecord],
+    context: ToolContext,
+    message: str,
+) -> bool:
+    """The offered tools answered a lookup with nothing and the store could still resolve it.
+
+    Typed signals only: a completed lookup with no result, or an adapter that was unavailable
+    (a rejected or malformed call is a submission problem, not a missing source). Nothing opens
+    when evidence already supports every request of the turn (for instance from a sibling call
+    of the same batch) or when the validator would not accept store evidence for what is still
+    open, as with an official-source request: a tool the validator rejects is not a way out.
+    """
+    results = [row.result for row in transcript if row.result is not None]
+    if not any(is_unresolved_lookup_result(result) for result in results):
+        return False
+    return store_can_resolve(message, context, results)
 
 
 @dataclass(frozen=True, slots=True)
@@ -580,11 +604,18 @@ def build_loop_nodes(
         )
         policy = runtime.policy(state)
         intents: frozenset[RequestIntent] = frozenset()
+        # Why a routed offer became broad, for the trace only (None: not widened here).
+        widened: str | None = None
         if policy.mode == RoutingMode.LLM and state.get("turn_route"):
             intents = TurnRoute.model_validate(state["turn_route"]).relevant()
+            if continues_pending(state["turn_route"]):
+                # The reply answers the open question; what the router called its topic must
+                # not hide the control that continues it (authority is decided elsewhere).
+                intents = frozenset()
             if feedback and feedback.code == "MISSING_EVIDENCE" and policy.routing_recovery:
                 # Independent validation can contradict even a well-formed route.
                 # Only widen within this step's hard offer.
+                widened = "missing_evidence_recovery" if intents else None
                 intents = frozenset()
         # Proactively stop exposing tools once the tool call budget is exhausted, or
         # lock post-build synthesis to build inspection ONLY when explicit turn tasks
@@ -634,7 +665,29 @@ def build_loop_nodes(
         if (policy.mode == RoutingMode.LLM and eligible.tools and not relevant.tools
                 and intents != {RequestIntent.GENERAL}):
             relevant = eligible
+            widened = "empty_lane" if intents else widened
             intents = frozenset()
+        elif (
+            policy.mode == RoutingMode.LLM
+            and policy.routing_recovery
+            and intents
+            and set(eligible.tools) - set(relevant.tools)
+            and lookup_unresolved(
+                transcript,
+                ctx,
+                runtime.publication.request_message
+                if runtime.publication
+                else state["message"],
+            )
+        ):
+            # Progressive disclosure: the routed lane found nothing, so the rest of this step's
+            # hard offer becomes readable. Only tools widen; controls keep the route's own
+            # gating, so no proposal or mutation path opens here. Derived from the ledger each
+            # step, it needs no state and cannot add a model, tool or repair call by itself.
+            relevant = ActionOffer(
+                step=eligible.step, tools=eligible.tools, controls=relevant.controls
+            )
+            widened = "unresolved_lookup"
         offered_tools = tuple(
             name
             for name in eligible.tools
@@ -659,6 +712,7 @@ def build_loop_nodes(
             intents=sorted(intents),
             routing_mode=policy.mode.value,
             broad_fallback=policy.mode != RoutingMode.OFF and not intents,
+            widened=widened,
         )
         ctx.offered_controls = tuple(name.value for name in offer.controls)
         payload: dict[str, JsonValue] = {
@@ -706,9 +760,12 @@ def build_loop_nodes(
         state: FlexibleState, ctx: ToolContext, action: ProposeRequirementsAction
     ) -> bool:
         expected_id = runtime.pending_build_continuation_task_id(state, ctx)
-        return has_proposal_mutation_authority(
+        # Staging needs no direct authority; the route only decides whether a build was
+        # asked for at all. A bound continuation answers its own pending question.
+        return (
+            expected_id is not None or ctx.build_proposal_allowed
+        ) and can_stage_requirements(
             read_only_turn=ctx.read_only_turn,
-            build_mutation_allowed=ctx.build_mutation_allowed,
             continuation_task_id=action.continuation_task_id,
             expected_continuation_task_id=expected_id,
         )
@@ -893,7 +950,6 @@ def build_loop_nodes(
             current_allowed = allowed_tools(ctx, transcript)
             policy = runtime.policy(state)
             routing_tool: ToolName | None = None
-            semantic_hints: list[str] = []
             for call in calls:
                 error = None
                 rejection_reason = None
@@ -906,7 +962,7 @@ def build_loop_nodes(
                         error = ToolError.PREREQUISITE_MISSING
                     else:
                         try:
-                            args = TOOL_SCHEMAS[name].model_validate(call.arguments)
+                            TOOL_SCHEMAS[name].model_validate(call.arguments)
                         except ValidationError as exc:
                             error = ToolError.BAD_ARGUMENTS
                             bad_fields = [
@@ -929,16 +985,9 @@ def build_loop_nodes(
                                     and routing_tool is None
                                     and not state.get("routing_recovery_tool")
                                     and name in offer.filtered_tools
-                                    and required_read(
-                                        name, state["message"], ctx, transcript
-                                    )
+                                    and required_read(name, ctx, transcript)
                                 ):
                                     routing_tool = name
-                            elif policy.semantic_repair and (
-                                hint := semantic_feedback(args, state["message"], ctx)
-                            ):
-                                error = ToolError.SEMANTIC_MISMATCH
-                                semantic_hints.append(hint)
                 rejected = (
                     ToolResult(
                         tool_call_id=call.call_id,
@@ -963,22 +1012,15 @@ def build_loop_nodes(
                 )
             repair_update: FlexibleState = {"repair_feedback": None}
             if (
-                (routing_tool or semantic_hints)
+                routing_tool
                 and state.get("repairs", 0) < runtime.limits.max_repairs
                 and state.get("model_calls", 0) < runtime.limits.max_model_calls
                 and used_tool_calls + len(calls) < runtime.limits.max_tool_calls
             ):
-                hints = list(dict.fromkeys(semantic_hints))
-                if routing_tool:
-                    hints.append(f"Use {routing_tool.value} for the unresolved lookup.")
-                    observe_action("routing_recovery", action=routing_tool)
-                if semantic_hints:
-                    observe_action(
-                        "semantic_repair", rejected_calls=len(semantic_hints)
-                    )
+                hints = [f"Use {routing_tool.value} for the unresolved lookup."]
+                observe_action("routing_recovery", action=routing_tool)
                 repair_update = runtime.repair(state, "INVALID_ACTION", hints)
-                if routing_tool:
-                    repair_update["routing_recovery_tool"] = routing_tool.value
+                repair_update["routing_recovery_tool"] = routing_tool.value
             return runtime.bounded(
                 state,
                 repair_update
@@ -996,8 +1038,17 @@ def build_loop_nodes(
                     or state.get("requirement_admission_pending", False)
                 ),
             }
-        if (isinstance(action, (RespondAction, FinalAnswerAction)) and requires_catalog(state["message"])
-                and not (isinstance(action, RespondAction) and non_claim(action.text))):
+        # Registered or BUILD-scoped tasks are validated one by one against their own task, so the
+        # whole-message check below would only repeat that work with the other tasks' wording.
+        registered_tasks = bool((state.get("task_draft") or {}).get("tasks")) or any(
+            task.kind == "BUILD" for task in ctx.completion_requirements
+        )
+        if (isinstance(action, (RespondAction, FinalAnswerAction)) and not registered_tasks
+                and needs_catalog(state["message"], ctx)
+                and not (
+                    isinstance(action, RespondAction)
+                    and (action.clarification_fields or non_claim(action.text))
+                )):
             transcript = project_current_tools(entries, ctx)
             refs = (
                 action.evidence_refs if isinstance(action, RespondAction)
@@ -1014,7 +1065,10 @@ def build_loop_nodes(
                 negative_calls = tuple(dict.fromkeys(neg_list))
             else:
                 negative_calls = ()
-            hint = catalog_feedback(state["message"], transcript, refs, negative_calls)
+            hint = catalog_feedback(
+                state["message"], transcript, refs, negative_calls,
+                required=True,
+            )
             if hint:
                 if (
                     isinstance(action, RespondAction)
@@ -1522,6 +1576,27 @@ def build_loop_nodes(
                         )
                     ],
                 )
+        if (
+            action.source_text is None
+            and ctx.build_mutation_allowed
+            and not (raw_task_draft or {}).get("tasks")
+            and (
+                outside := items_outside_build(
+                    state.get("turn_route"), state["message"], list(action.draft.items)
+                )
+            )
+        ):
+            observe_action("action_rejected", reason="REQUIREMENT_OUTSIDE_BUILD_SPAN")
+            return repair_or_fallback(
+                state,
+                "INVALID_ACTION",
+                [
+                    (
+                        f"propose_requirements: item(s) {outside} quote text outside the PC build "
+                        "part of the message. Only quote requirements from the PC build part."
+                    )
+                ],
+            )
         if state.get("pending_proposal"):
             return repair_or_fallback(state, "PROPOSAL_CONFIRMATION_REQUIRED")
         if state.get("pending_draft"):
@@ -1583,6 +1658,8 @@ def build_loop_nodes(
                 ctx,
                 state["message"],
                 runtime.conversation_revision,
+                direct=ctx.build_mutation_allowed
+                or action.continuation_task_id is not None,
             )
             update: FlexibleState = {
                 "repair_feedback": None,
@@ -1722,6 +1799,7 @@ def build_loop_nodes(
                         "pending_proposal": result.pending.model_dump(mode="json")
                         if result.pending
                         else None,
+                        "requirement_admission_pending": False,
                         "phase": ReActPhase.WAITING_INPUT.code
                         if result.disposition == "NEEDS_CONFIRMATION"
                         else ReActPhase.REQUIREMENTS_UNCHANGED.code,

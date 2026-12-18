@@ -635,9 +635,17 @@ async def test_clarification_without_tools_and_structured_repair():
         missing_fields=["budget"],
         allowed_next_actions=[ActionKind.RESPOND, ActionKind.PROPOSE_REQUIREMENTS],
     )
-    decision = await NativeFlexibleModel(provider).decide("Build PC", [], (), feedback)
+    # The graph marks a turn the route did not rule BUILD out of; only then is a proposal offered.
+    eligible = context().model_copy(update={"build_proposal_allowed": True})
+    decision = await NativeFlexibleModel(provider).decide(
+        "Build PC", [], (), feedback, eligible
+    )
     assert decision.action.text == "Ngân sách bao nhiêu?"
-    assert [tool["name"] for tool in provider.model.tools] == ["propose_requirements"]
+    # The typed missing-input request (65e57b6) maps to RESPOND, which this repair allows.
+    assert [tool["name"] for tool in provider.model.tools] == [
+        "ask_clarification",
+        "propose_requirements",
+    ]
     assert feedback.model_dump_json() in provider.model.messages[0].content
 
 

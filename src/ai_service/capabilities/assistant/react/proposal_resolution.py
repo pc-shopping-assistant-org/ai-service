@@ -29,9 +29,19 @@ async def resolve_requirement_proposal(
     context: ToolContext,
     message: str,
     conversation_revision: int,
+    *,
+    direct: bool = True,
 ) -> RequirementAdmission | PendingResolution | UserRequirementReceipt:
+    """Admit user-sourced requirements directly only with ``direct`` authority.
+
+    ``direct`` defaults to True for the helper's historical contract; the graph always passes it
+    explicitly from the turn's authority.
+
+    Without it the same draft is resolved against the message and staged as a pending
+    proposal, so nothing changes until the user confirms the exact patch.
+    """
     saved_build = context.saved_build.snapshot if context.saved_build else None
-    if action.source_text is None:
+    if action.source_text is None and direct:
         receipt = admit_source_draft(
             context.requirements,
             action,

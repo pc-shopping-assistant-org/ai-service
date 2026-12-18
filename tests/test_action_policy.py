@@ -2,13 +2,17 @@ from uuid import uuid4
 
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
+from test_build_authority_graph import build_route
 from test_flexible_graph import ReadModel
 from test_flexible_publication import base_snapshot
 from test_flexible_unit_continuation import pending_amount
 from test_react_graph import Budget
 from test_react_tools import Catalog, context, state
 from test_requirement_pipeline import rows
+from test_turn_routing import Router
+from test_turn_routing import route as intents
 
+from ai_service.capabilities.assistant.react.action_policy import ActionPolicyConfig
 from ai_service.capabilities.assistant.react.actions import (
     ActionKind,
     FlexibleDecision,
@@ -122,24 +126,6 @@ async def test_grounded_product_lookup_leaves_pending_build_resolution_intact():
 
 
 @pytest.mark.parametrize("message", [
-    "Tư vấn giúp mình dàn PC chơi game, tầm 25 triệu",
-    "Gợi ý cho em một bộ PC làm đồ họa",
-    "Mình cần một bộ PC chơi game dưới 20 triệu",
-    "Tư vấn PC để học lập trình",
-    "Đề xuất cấu hình PC văn phòng",
-    "Recommend a full gaming PC",
-])
-def test_whole_system_advice_is_a_build_request(message):
-    from ai_service.capabilities.assistant.react.action_policy import (
-        is_read_request,
-        requests_build,
-    )
-
-    assert requests_build(message)
-    assert not is_read_request(message)
-
-
-@pytest.mark.parametrize("message", [
     "Tư vấn nguồn cho dàn PC 25 triệu",
     "Tư vấn giúp mình dàn PC đã lưu có chạy được game này không?",
     "Gợi ý bộ PC này cần cập nhật BIOS không?",
@@ -147,10 +133,12 @@ def test_whole_system_advice_is_a_build_request(message):
     "Tìm dàn PC có sẵn tại shop",
     "Dàn PC chơi game này có nâng cấp được không?",
 ])
-def test_advice_about_parts_or_existing_machine_does_not_start_build(message):
-    from ai_service.capabilities.assistant.react.action_policy import requests_build
+def test_advice_about_parts_or_existing_machine_has_no_authority_without_a_route(message):
+    from ai_service.capabilities.assistant.react.action_policy import (
+        derive_build_mutation_authority,
+    )
 
-    assert not requests_build(message)
+    assert not derive_build_mutation_authority(message)
 
 
 @pytest.mark.asyncio
@@ -204,17 +192,6 @@ def test_empty_search_projection_is_scoped_and_not_a_false_absence_claim():
     assert small["products"] == [] and "submitted_arguments" not in small
 
 
-def test_saved_build_and_history_provide_references_without_locking_the_turn():
-    from ai_service.capabilities.assistant.react.action_policy import (
-        requests_build,
-    )
-
-    message = "Cấu hình đã lưu chạy game này bao nhiêu FPS?"
-    assert not requests_build(message)
-    message = "Thay GPU trong cấu hình sang RTX 4070"
-    assert requests_build(message)
-
-
 @pytest.mark.asyncio
 async def test_known_tool_missing_from_offer_cannot_run_after_build(realistic_catalog):
     ctx = context(state(), rows(realistic_catalog))
@@ -226,15 +203,18 @@ async def test_known_tool_missing_from_offer_cannot_run_after_build(realistic_ca
 
     class Model:
         async def decide(self, message, transcript, allowed, repair, context):
-            assert "search_catalog" not in allowed
+            assert "research_driver" not in allowed
             if len(transcript) == 1:
                 return FlexibleDecision(
                     action={
                         "kind": "CALL_TOOL",
                         "call": {
                             "call_id": "not-offered",
-                            "name": "search_catalog",
-                            "arguments": {"query": "GPU"},
+                            "name": "research_driver",
+                            "arguments": {
+                                "component_name": "RTX 4060",
+                                "software_type": "VGA_DRIVER",
+                            },
                         },
                     }
                 )
@@ -265,6 +245,9 @@ async def test_known_tool_missing_from_offer_cannot_run_after_build(realistic_ca
             task_message=message,
             request_message=message,
         ),
+        # Running the BUILD needs authority, and that comes only from an anchored BUILD clause.
+        router=Router(build_route(message)),
+        action_policy=ActionPolicyConfig(routing_mode="llm", routing_recovery=False),
     )
     result = await graph.ainvoke({"message": message})
     assert catalog.calls == 0
@@ -374,18 +357,12 @@ async def test_plain_store_response_with_matching_products_repairs_submission_on
     assert result["repairs"] == 1 and catalog.calls == 1
 
 
-def test_explicit_chipset_driver_request_is_eligible_in_a_mixed_turn():
-    from ai_service.capabilities.assistant.react.action_policy import (
-        required_read,
-        semantic_feedback,
-    )
+def test_a_hidden_read_the_model_asked_for_is_recoverable_in_a_mixed_turn():
+    from ai_service.capabilities.assistant.react.action_policy import required_read
     from ai_service.capabilities.assistant.react.contracts import ToolName
-    from ai_service.capabilities.web_search.research_contracts import ResearchDriverArgs
 
-    args = ResearchDriverArgs(component_name="B650", software_type="CHIPSET_DRIVER")
-    message = "CPU Ryzen 7600 có tương thích với mainboard B650 không? Cho mình driver chipset cho main này."
-    assert semantic_feedback(args, message, context()) is None
-    assert required_read(ToolName.RESEARCH_COMPATIBILITY, message, context(), [])
+    # A hidden read the model asked for is recoverable once; recovery never consults wording.
+    assert required_read(ToolName.RESEARCH_COMPATIBILITY, context(), [])
 
 
 @pytest.mark.asyncio
@@ -432,18 +409,20 @@ async def test_recovery_uses_the_policy_pinned_before_a_flag_change():
     assert terminal["model_offer"]["tools"] == list(offers[0])
 
 
+# The former "semantic" cases steered an exposed research_driver call to compatibility from the
+# message wording. That steering was removed; what stays is that a tool the route filtered out
+# is recovered from the model's own selection, in parallel with other calls.
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("recovery", "parallel"),
-    [(False, False), (True, False), (False, True)],
-    ids=["semantic", "routing", "semantic_parallel"],
+    [(True, False), (True, True)],
+    ids=["routing", "routing_parallel"],
 )
-async def test_repair_distinguishes_wrong_exposed_action_from_filtered_required_action(
+async def test_filtered_tool_requested_by_the_model_is_recovered_once(
     monkeypatch,
     recovery,
     parallel,
 ):
-    from ai_service.capabilities.assistant.react.action_policy import ActionPolicyConfig
     from ai_service.infrastructure.action_observability import capture_actions
     from ai_service.infrastructure.graph import flexible_loop
 
@@ -520,7 +499,16 @@ async def test_repair_distinguishes_wrong_exposed_action_from_filtered_required_
             task_message=message,
             request_message=message,
         ),
+        # The turn is a compatibility question with an explanation (and a lookup when parallel):
+        # the route rules BUILD out, so no requirement proposal is offered. A second intent keeps
+        # the offer non-empty once the patched filter drops the compatibility tool.
+        router=Router(
+            intents("COMPATIBILITY", "SEARCH")
+            if parallel
+            else intents("COMPATIBILITY", "HARDWARE")
+        ),
         action_policy=ActionPolicyConfig(
+            routing_mode="llm",
             routing_recovery=True,
             semantic_repair=True,
         ),
@@ -530,9 +518,6 @@ async def test_repair_distinguishes_wrong_exposed_action_from_filtered_required_
         await graph.ainvoke({"message": message})
     assert sum(event["event"] == "routing_recovery" for event in events) == int(
         recovery
-    )
-    assert sum(event["event"] == "semantic_repair" for event in events) == int(
-        not recovery
     )
     assert catalog.calls == int(parallel)
 

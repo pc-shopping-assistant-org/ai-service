@@ -15,10 +15,10 @@ from ai_service.capabilities.assistant.provenance import CatalogRowV1, canonical
 from ai_service.capabilities.assistant.react.action_policy import (
     ActionOffer,
     ActionPolicyConfig,
+    RequestIntent,
+    TurnRoute,
     derive_build_mutation_authority,
     has_pending_build_continuation_authority,
-    is_read_request,
-    requests_build_from_saved_requirements,
 )
 from ai_service.capabilities.assistant.react.actions import (
     ActionKind,
@@ -41,11 +41,18 @@ from ai_service.capabilities.assistant.react.phases import ReActPhase, ReActPhas
 from ai_service.capabilities.assistant.react.resolution_reply import (
     apply_resolution_command,
 )
+from ai_service.capabilities.assistant.react.route_tasks import (
+    resolve_route,
+    route_projection,
+)
 from ai_service.capabilities.assistant.react.snapshot_publication import (
     FlexibleExecutionContext,
     FlexiblePublicationInput,
 )
-from ai_service.capabilities.assistant.react.submissions import evidence_requirements
+from ai_service.capabilities.assistant.react.submissions import (
+    evidence_requirements,
+    reconcile_registered_tasks,
+)
 from ai_service.capabilities.assistant.react.task_resolution import TaskResolution
 from ai_service.capabilities.assistant.react.tools import project_current_tools
 from ai_service.capabilities.assistant.requirements.admission import (
@@ -81,6 +88,9 @@ from ai_service.capabilities.assistant.stateful_contracts import (
 from ai_service.infrastructure.action_observability import observe_action
 
 FLEXIBLE_GRAPH_VERSION = "native-flexible-react-v2-managed"
+# Repair guidance is static contract text; bound it so a trace stays compact.
+REPAIR_TRACE_MAX_FIELDS = 6
+REPAIR_TRACE_FIELD_CHARS = 160
 
 
 class FlexibleModel(Protocol):
@@ -167,12 +177,6 @@ class FlexibleRuntime:
         self.clarifier = clarifier
         self.unit_clarifier = unit_clarifier
         self.action_policy = action_policy
-        # Bind the guard to the original request, never to model output, tool
-        # history or a mutable working requirement. Recovery rebuilds it from
-        # the same application-owned publication input.
-        self._read_only_request: bool | None
-        self._read_only_request = is_read_request(publication.request_message) if publication else None
-
         self._cached_catalog: list[CatalogRowV1] | None = (
             list(trusted.catalog) if trusted.catalog_ready else None
         )
@@ -205,6 +209,9 @@ class FlexibleRuntime:
 
     def context_digest_payload(self, ctx: ToolContext) -> dict[str, Any]:
         """Compact context representation for model-call idempotency hashing without dumping raw catalog rows."""
+        # The route changes what the model is asked (tool schema, obligations), so it is part of
+        # the request identity. The attempt ledger records this hash for audit and never rejects a
+        # reservation on a different one, so a call reserved before the field existed still resumes.
         payload = ctx.model_dump(mode="json", exclude={"catalog"})
         payload["catalog_hash"] = self.catalog_hash(ctx)
         return payload
@@ -221,10 +228,11 @@ class FlexibleRuntime:
 
     def _working_context(self, state: FlexibleState) -> ToolContext:
         value = self.base_context(state)
-        value.read_only_turn |= state.get("side_read", False) or (
-            self._read_only_request
-            if self._read_only_request is not None
-            else is_read_request(state.get("message", ""))
+        # A side read is decided from the stored route (independent_of_pending), never from
+        # the wording of the message.
+        value.read_only_turn |= bool(state.get("side_read", False))
+        value.route = route_projection(
+            state.get("turn_route"), state.get("message", ""), state.get("task_draft")
         )
         value.requirements = CanonicalRequirementState.model_validate(
             state.get("working_requirements", self.trusted.requirements.model_dump())
@@ -239,15 +247,31 @@ class FlexibleRuntime:
                 state.get("decision"), self.records(state), self.base_context(state)
             )
         if self.registering:
+            ctx = working if working is not None else self._working_context(state)
+            if working is None:
+                ctx.build_mutation_allowed = self.build_mutation_allowed(state, ctx)
             if (state.get("task_draft") or {}).get("tasks"):
-                return (
+                routed = (
                     TaskResolution.model_validate(state["task_resolution"]).requirements
                     if state.get("task_resolution")
                     else []
                 )
-            ctx = working if working is not None else self._working_context(state)
-            if working is None:
-                ctx.build_mutation_allowed = self.build_mutation_allowed(state, ctx)
+                return reconcile_registered_tasks(
+                    routed,
+                    state.get("decision"),
+                    self.records(state),
+                    ctx,
+                    build_authorized=(
+                        self.publication.authorizes_build(
+                            admitted_continuation=False,
+                            resolution_reply=False,
+                            side_read=bool(state.get("side_read")),
+                            route=state.get("turn_route"),
+                        )
+                        if self.publication is not None
+                        else False
+                    ),
+                )
             return evidence_requirements(
                 state.get("decision"),
                 self.records(state),
@@ -257,6 +281,7 @@ class FlexibleRuntime:
                         admitted_continuation=False,
                         resolution_reply=False,
                         side_read=bool(state.get("side_read")),
+                        route=state.get("turn_route"),
                     )
                     if self.publication is not None
                     else False
@@ -316,11 +341,32 @@ class FlexibleRuntime:
                     self._cached_catalog_hash = None
                     value.catalog = rows
             value.catalog_ready = True
+        value.task_dependencies = self._task_dependencies(state)
         return value
+
+    def _task_dependencies(self, state: FlexibleState) -> list[tuple[int, int]]:
+        """``uses`` edges of the stored route, valid only for the draft derived from it."""
+        draft = state.get("task_draft") or {}
+        if not draft.get("tasks") or not state.get("turn_route") or not self.publication:
+            return []
+        graph = resolve_route(
+            TurnRoute.model_validate(state["turn_route"]),
+            self.publication.task_message,
+            allow_build=self.publication.build_mutation_allowed(
+                side_read=bool(state.get("side_read")),
+                route=state.get("turn_route"),
+            ),
+        )
+        if graph.draft != TaskDraftBatch.model_validate(draft):
+            return []
+        return list(graph.edges)
 
     def current(self, state: FlexibleState) -> ToolContext:
         value = self._working_context(state)
         value.build_mutation_allowed = self.build_mutation_allowed(state, value)
+        value.build_proposal_allowed = (
+            not value.read_only_turn and self.proposal_eligible(state)
+        )
         value.pending_build_continuation_available = (
             self.pending_build_continuation_task_id(state, value) is not None
         )
@@ -371,7 +417,7 @@ class FlexibleRuntime:
         if context.read_only_turn or state.get("side_read") or self.publication is None:
             return None
         return self.publication.pending_build_continuation_task_id(
-            side_read=bool(state.get("side_read"))
+            side_read=bool(state.get("side_read")), route=state.get("turn_route")
         )
 
     def has_admitted_build_continuation(
@@ -402,14 +448,28 @@ class FlexibleRuntime:
             return False
         if self.publication is not None:
             return self.publication.build_mutation_allowed(
-                side_read=bool(state.get("side_read"))
+                side_read=bool(state.get("side_read")),
+                route=state.get("turn_route"),
             )
         return derive_build_mutation_authority(
             state.get("message", ""),
+            route=state.get("turn_route"),
             read_only_turn=context.read_only_turn,
             confirmation=bool(state.get("confirmation")),
             explicit_build_task=any(task.kind == "BUILD" for task in self.tasks),
         )
+
+    def proposal_eligible(self, state: FlexibleState) -> bool:
+        """The route did not rule a build out. No route (off, failed, broad) leaves the model free
+        to propose; that is safe because a proposal without direct authority is only staged."""
+        if self.publication is not None and self.publication.discard_pending:
+            # A discard turn only drops the pending work; it never proposes anything.
+            return False
+        raw = state.get("turn_route")
+        if not raw:
+            return True
+        relevant = TurnRoute.model_validate(raw).relevant()
+        return not relevant or RequestIntent.BUILD in relevant
 
     def has_build_request(self, state: FlexibleState, context: ToolContext) -> bool:
         if context.read_only_turn or state.get("side_read"):
@@ -420,6 +480,7 @@ class FlexibleRuntime:
             admitted_continuation=self.has_admitted_build_continuation(state, context),
             resolution_reply=bool(state.get("free_resolution_reply")),
             side_read=bool(state.get("side_read")),
+            route=state.get("turn_route"),
         )
 
     def may_start_build(self, state: FlexibleState, context: ToolContext) -> bool:
@@ -430,7 +491,6 @@ class FlexibleRuntime:
             or bool(state.get("user_receipts"))
             or bool(self.publication and self.publication.confirmation)
             or context.requirements != self.trusted.requirements
-            or requests_build_from_saved_requirements(state["message"])
         )
 
     def offer(self, state: FlexibleState) -> ActionOffer | None:
@@ -511,6 +571,11 @@ class FlexibleRuntime:
             code=str(code),
             phase=state.get("phase"),
             exhausted=count > self.limits.max_repairs,
+            missing_fields=[
+                str(item)[:REPAIR_TRACE_FIELD_CHARS]
+                for item in (missing or [])[:REPAIR_TRACE_MAX_FIELDS]
+            ],
+            reason=reason.name if reason is not None else None,
         )
         if count > self.limits.max_repairs:
             raise ValueError("REACT_VALIDATION_EXHAUSTED")
@@ -627,11 +692,8 @@ class FlexibleRuntime:
             "action_policy": self.action_policy.model_dump(mode="json"),
             "turn_route": None,
             "routing_recovery_tool": None,
-            "side_read": bool(
-                self.publication
-                and self.publication.dialogue_continuation
-                and self._read_only_request
-            ),
+            # Decided after the route (register_from_route / route_pending), not from wording.
+            "side_read": False,
             "answer": {},
             "response": None,
             "control_history": [],
@@ -669,8 +731,6 @@ class FlexibleRuntime:
                     "phase": ReActPhase.READY_TO_PUBLISH.code,
                 }
             )
-            return self.bounded(state, update)
-        if update["side_read"]:
             return self.bounded(state, update)
         if (
             state.get("pending_draft")

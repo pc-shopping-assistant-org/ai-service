@@ -91,7 +91,9 @@ class PostgresConversationStore:
                 assistant_text=row["content"],
                 products=dialogue_product_refs(raw_products),
             )
-            size += len(turn.user_text) + len(turn.assistant_text)
+            size += len(turn.user_text) + len(turn.assistant_text) + sum(
+                len(ref.name) + len(str(ref.product_id)) for ref in turn.products
+            )
             if size > MAX_DIALOGUE_CHARS:
                 break  # Keep complete recent turns; never cut a message mid-meaning.
             turns.append(turn)

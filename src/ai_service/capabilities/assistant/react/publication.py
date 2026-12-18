@@ -34,7 +34,6 @@ from ai_service.capabilities.pc_builder.application.service import (
 )
 
 from .action_policy import (
-    derive_build_mutation_authority,
     has_proposal_mutation_authority,
 )
 from .actions import FinalAnswerAction, decode_flexible_decision
@@ -68,11 +67,7 @@ def bind_publication_context(
     # Recompute from trusted inputs for both answer and waiting publication.
     # Confirmation authorizes only the immutable patch; any extra user receipt
     # in the same turn must independently hold requirement mutation authority.
-    mutation_allowed = not context.read_only_turn and (
-        derive_build_mutation_authority(user_message or "")
-        if build_mutation_allowed is None
-        else build_mutation_allowed
-    )
+    mutation_allowed = not context.read_only_turn and bool(build_mutation_allowed)
     context.build_mutation_allowed = mutation_allowed
     if (
         accepted.requirement_state is None

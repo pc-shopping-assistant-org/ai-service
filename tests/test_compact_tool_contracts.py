@@ -55,11 +55,23 @@ async def test_flat_requirement_tool_binds_quote_and_quantity_without_nested_val
 
 def test_fresh_chat_exposes_no_business_clarification_or_schema_metadata():
     _, chat_tools = build_react_request("Xin chào", [], (), None, context())
-    assert {tool["name"] for tool in chat_tools} == set()
-    _, tools = build_react_request("Build PC", [], (), None, context())
+    # The only control a bare turn gets is the typed missing-lookup-input request (65e57b6),
+    # offered without reading the wording; no BUILD or result control, no business question.
+    assert {tool["name"] for tool in chat_tools} == {"ask_clarification"}
+    clarification = chat_tools[0]["parameters"]
+    assert set(clarification["properties"]) == {"field"}
+    assert clarification["properties"]["field"]["enum"] == ["operating_system", "product_model"]
+    assert '"title":' not in json.dumps(clarification)
+    assert '"default":' not in json.dumps(clarification)
+    # Offering the control follows the route-derived eligibility flag, not the wording.
+    eligible = context()
+    eligible.build_proposal_allowed = True
+    _, tools = build_react_request("Build PC", [], (), None, eligible)
     names = {tool["name"] for tool in tools}
-    assert names == {"propose_requirements"}
-    proposal = tools[0]["parameters"]
+    assert names == {"ask_clarification", "propose_requirements"}
+    proposal = next(tool for tool in tools if tool["name"] == "propose_requirements")[
+        "parameters"
+    ]
     assert "items" in proposal["properties"] and "draft" not in proposal["properties"]
     assert '"title":' not in json.dumps(proposal)
     assert '"default":' not in json.dumps(proposal)
@@ -220,7 +232,15 @@ def test_model_tool_schema_trims_research_aliases_and_server_budget_while_preser
             provider_name=provider_name,
         )
         provider_schemas.append(tools[0]["parameters"])
-    assert provider_schemas[0] == provider_schemas[1] == provider_schemas[2] == hw_schema
+        # The provider gets the tool description once, as the tool's own, not repeated in
+        # its parameters (f6738e4).
+        assert tools[0]["description"] == hw_schema["description"]
+    assert (
+        provider_schemas[0]
+        == provider_schemas[1]
+        == provider_schemas[2]
+        == {key: value for key, value in hw_schema.items() if key != "description"}
+    )
 
     # Preset routing and source_preference interaction preserve model query & source policy
     policy = ResearchSourcePolicy()
@@ -286,3 +306,15 @@ def test_model_tool_schema_trims_research_aliases_and_server_budget_while_preser
     assert legacy.query == "1440p"
     assert legacy.max_sources == 2
 
+
+
+def test_business_tool_description_is_sent_once_in_provider_payload():
+    from ai_service.capabilities.assistant.react.contracts import ToolName
+
+    _, tools = build_react_request(
+        "Check PSU tier list", [], (ToolName.RESEARCH_HARDWARE,), None, context()
+    )
+    hardware = next(tool for tool in tools if tool["name"] == "research_hardware")
+    assert hardware["description"]
+    assert "description" not in hardware["parameters"]
+    assert "properties" in hardware["parameters"]

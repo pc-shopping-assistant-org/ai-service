@@ -5,6 +5,12 @@ from langgraph.checkpoint.memory import InMemorySaver
 from test_react_graph import Budget
 from test_react_tools import Catalog, context
 
+from ai_service.capabilities.assistant.react.action_policy import (
+    ActionPolicyConfig,
+    RequestIntent,
+    RouteClause,
+    TurnRoute,
+)
 from ai_service.capabilities.assistant.react.actions import FlexibleDecision
 from ai_service.capabilities.assistant.react.contracts import (
     CompletionRequirement,
@@ -18,6 +24,7 @@ from ai_service.capabilities.assistant.requirements.proposals import (
 from ai_service.capabilities.pc_builder.application.service import (
     PCBuildApplicationService,
 )
+from ai_service.config.enums import RoutingMode
 from ai_service.infrastructure.graph.flexible import build_flexible_graph
 
 
@@ -25,6 +32,7 @@ from ai_service.infrastructure.graph.flexible import build_flexible_graph
 @pytest.mark.parametrize("retry", ["omit", "lookup", "repeat"])
 async def test_unsupported_requirement_repair_preserves_user_request(retry):
     from test_flexible_publication import base_snapshot
+    from test_turn_routing import Router
 
     from ai_service.capabilities.assistant.react.contracts import ToolCall
     from ai_service.capabilities.assistant.react.control_actions import (
@@ -90,6 +98,15 @@ async def test_unsupported_requirement_repair_preserves_user_request(retry):
                 ctx,
             )
 
+    router = Router(
+        TurnRoute(
+            clauses=[RouteClause(kind=RequestIntent.BUILD, quote=message)],
+            slots=[],
+            sources=[],
+            mutation_intent=True,
+            requires_clarification=False,
+        )
+    )
     trusted = context()
     catalog = Catalog()
     compiled = build_flexible_graph(
@@ -106,10 +123,18 @@ async def test_unsupported_requirement_repair_preserves_user_request(retry):
             task_message=message,
             request_message=message,
         ),
+        # The user's own quoted requirements are admitted directly (and so can be repaired)
+        # only inside an anchored BUILD clause of the validated route.
+        router=router,
+        action_policy=ActionPolicyConfig(
+            routing_mode=RoutingMode.LLM, routing_recovery=True
+        ),
     )
     result = await compiled.ainvoke({"message": message})
     assert result["phase"] == "WAITING_INPUT"
-    assert result["model_calls"] == 2 and result["repairs"] == 1
+    # The single routing call is counted in the shared budget next to the two model calls.
+    assert len(router.inputs) == 1
+    assert result["model_calls"] - len(router.inputs) == 2 and result["repairs"] == 1
     assert result["tool_calls"] == catalog.calls == 0
     assert len(result["accepted_snapshot"]["requirement_state"]["goals"]) == 3
 

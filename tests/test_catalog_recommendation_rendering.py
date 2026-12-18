@@ -1568,3 +1568,75 @@ def test_catalog_explanation_grounding_errors_report_actionable_explanation_feed
 
 
 
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Tai nghe RKX 7.1 Gaming có hộp chất lượng thế nào?",
+        "Cho mình biết nhận xét về Tai nghe RKX 7.1 Gaming có hộp",
+        "Số lượng pin của Tai nghe RKX 7.1 Gaming có hộp là gì?",
+    ],
+)
+def test_ambiguous_vietnamese_words_do_not_create_core_or_thread_obligations(
+    message: str,
+) -> None:
+    """'luong'/'nhan' appear in chat luong, so luong and nhan xet. They are not a
+    request for cores/threads, so a catalog product without those fields stays answerable."""
+    assert requests_catalog_specs(message, None) is False
+    rkx = _five_headsets()[1]  # specifications={}
+    ctx, records = _make_turn(message, [rkx])
+    explanation = "Catalog chưa có đánh giá chi tiết cho Tai nghe RKX 7.1 Gaming có hộp (290.000 VND)."
+    ans = _submit_native(
+        message, ctx, records, explanation=explanation, refs=[rkx.evidence_ref], specs=[]
+    )
+    assert ans.reason != "PRODUCT_FOUND_BUT_SPEC_MISSING"
+    assert "Catalog chưa đủ dữ liệu để xác nhận toàn bộ thông số yêu cầu." not in ans.text
+
+
+def test_explicit_english_core_or_thread_request_still_requires_catalog_field() -> None:
+    assert requests_catalog_specs("How many cores does it have?", None) is True
+    assert requests_catalog_specs("How many threads does it have?", None) is True
+
+
+def test_user_stated_fps_target_may_be_restated_but_fabricated_fps_is_rejected() -> None:
+    from ai_service.capabilities.assistant.react.action_policy import (
+        RequestIntent,
+        RouteClause,
+        TurnRoute,
+    )
+    from ai_service.capabilities.assistant.react.route_tasks import route_projection
+
+    gprox = _five_headsets()[0]
+    msg = "Tai nghe Logitech G Pro X có hợp để chơi game cần 144 FPS không?"
+    restated = "Catalog không có số liệu FPS nên mình không xác nhận được mục tiêu 144 FPS của bạn."
+    # The product is the task's resolved subject and the route reads a store lookup: the catalog
+    # answer is then the evidence the task owes, and only its FPS grounding is under test.
+    ctx, records = _make_turn(
+        msg, [gprox],
+        required=[CompletionRequirement(kind="ANSWER", product_ids=[gprox.product_id])],
+    )
+    ctx.route = route_projection(
+        TurnRoute(
+            clauses=[RouteClause(kind=RequestIntent.SEARCH, quote=msg)], slots=[],
+            sources=["STORE"], mutation_intent=False, requires_clarification=False,
+        ).model_dump(mode="json"),
+        msg,
+    )
+    ok = _submit_native(msg, ctx, records, explanation=restated, refs=[gprox.evidence_ref], specs=[])
+    assert ok.status == "COMPLETED"
+
+    with pytest.raises(AnswerValidationError, match="FPS") as exc:
+        _submit_native(
+            msg, ctx, records,
+            explanation="Tai nghe này giúp bạn đạt 240 FPS ổn định.",
+            refs=[gprox.evidence_ref], specs=[],
+        )
+    assert exc.value.missing_fields == ["submit_result.explanation"]
+    assert exc.value.reason is not None
+
+    # Without a route the wording floor reads "144 FPS" as a workload question, which a catalog
+    # answer cannot satisfy however honestly it restates the figure.
+    ctx.route = None
+    with pytest.raises(AnswerValidationError, match="research_workload"):
+        _submit_native(msg, ctx, records, explanation=restated, refs=[gprox.evidence_ref], specs=[])

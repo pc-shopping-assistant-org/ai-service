@@ -10,24 +10,18 @@ from ai_service.capabilities.assistant.requirements.units import (
     MEASUREMENT,
     UNIT_ALIASES,
 )
-from ai_service.capabilities.assistant.stateful_contracts import Contract
-from ai_service.capabilities.web_search.research_contracts import (
-    ResearchCompatibilityArgs,
-    ResearchDriverArgs,
-    ResearchHardwareArgs,
-)
 from ai_service.capabilities.web_search.source_policy import (
     ResearchSourcePolicy,
     within_domains,
 )
 
 from .action_policy import (
+    _CATALOG_READS,
     _FIT,
     _FOLLOWUP_PRICE,
     _MANUFACTURER,
     _PART,
     _SOFTWARE,
-    _build_clause,
     _independent_software_request,
     _shop_lookup,
     catalog_repair_hint,
@@ -41,7 +35,7 @@ from .contracts import (
     DetailsResult,
     ProductEvidence,
     ResearchResult,
-    SearchCatalogArgs,
+    RouteProjection,
     SearchWebResult,
     ToolContext,
     ToolName,
@@ -50,7 +44,11 @@ from .contracts import (
     WebExcerpt,
     result_web_pages,
 )
-from .submissions import is_unavailable_tool_result, matches_lookup
+from .submissions import (
+    is_unavailable_tool_result,
+    is_unresolved_lookup_result,
+    matches_lookup,
+)
 
 _SOURCES = ResearchSourcePolicy()
 _STOCK = re.compile(r"\b(?:con hang|het hang|ton kho|in stock|out of stock)\b")
@@ -89,8 +87,19 @@ def _models(text: str) -> set[str]:
     }
 
 
-def _attributes(text: str) -> set[str]:
-    return {key for key, pattern in _ATTRIBUTES.items() if re.search(pattern, text)}
+# "nhan" and "luong" also occur in "chat luong", "so luong", "nhan xet". They stay
+# in _ATTRIBUTES to verify an explicit "N nhan / N luong" claim against evidence, but
+# must not turn a question into a mandatory cores/threads catalog field. A model that
+# really needs these values selects the catalog field itself.
+_REQUESTED_ATTRIBUTES = {
+    **_ATTRIBUTES,
+    "threads": r"\bthreads?\b",
+    "cores": r"\bcores?(?!\s+(?:i[3579]|ultra))\b",
+}
+
+
+def _attributes(text: str, patterns: dict[str, str] = _ATTRIBUTES) -> set[str]:
+    return {key for key, pattern in patterns.items() if re.search(pattern, text)}
 
 
 def _measurements(text: str, unit: str, field: str) -> set[Decimal]:
@@ -155,7 +164,8 @@ def _required_catalog_fields(
     # requested field or a checkpoint predates spec selection. Do not select a
     # field by substring of a different key.
     obligations = {
-        key: _ATTRIBUTES[key] for key in sorted(_attributes(request) - {"nvme"})
+        key: _ATTRIBUTES[key]
+        for key in sorted(_attributes(request, _REQUESTED_ATTRIBUTES) - {"nvme"})
     }
     obligations.update({
         key: field for key, (ask, field) in _LEGACY_CATALOG_FIELDS.items()
@@ -199,8 +209,15 @@ def _required_catalog_fields(
 def catalog_fields(
     message: str, candidate: AnswerCandidate, product: ProductEvidence,
     *, catalog_only: bool, general_spec_request: bool = False,
+    asked: bool = False, scope: Sequence[ProductEvidence] = (),
 ) -> tuple[dict[str, str], bool]:
-    """Resolve one product's canonical fields and whether required evidence is missing."""
+    """Resolve one product's canonical fields and whether required evidence is missing.
+
+    `asked` says the task's own attribute slots (see `attributes_for`) requested specs. A product
+    with no specifications is only reported missing then when no product of its task has any, so a
+    sibling the user did not ask about is never flagged. Whether a requested attribute was bound at
+    all is a task-level question (`attributes_unanswered`), not a per-product one.
+    """
     from .outcomes import AnswerValidationError
 
     bound = [b.key for b in candidate.catalog_bindings if b.ref == product.evidence_ref]
@@ -221,10 +238,26 @@ def catalog_fields(
             "Catalog field outside the selected snapshot", repair_code="MISSING_EVIDENCE",
             missing_fields=["submit_result.specs"],
         )
-    missing = any(key not in fields for key in required) or (
-        general_spec_request and (None in bound or (catalog_only and not product.specifications))
+    no_data = catalog_only and not product.specifications and (
+        general_spec_request or (asked and not any(p.specifications for p in scope))
     )
+    missing = any(key not in fields for key in required) or (
+        (general_spec_request or asked) and None in bound
+    ) or no_data
     return fields, missing
+
+
+def attributes_unanswered(slots: Sequence[str], candidate: AnswerCandidate) -> bool:
+    """The user asked for attributes, yet the answer binds nothing and reports no gap.
+
+    This is acknowledgement, not verification. The contract has no field linking a binding to the
+    slot it answers or to the product it is about, so neither "this key answers that slot" nor "this
+    product was asked about" can be checked, and the number of keys proves nothing (two slots may
+    name one key; one key may answer two). What is verified elsewhere: the key exists on the cited
+    product and the value shown is the snapshot's. An explicit missing report (key None) is never
+    completion: `catalog_fields` turns it into the spec-missing outcome.
+    """
+    return bool(slots) and not candidate.catalog_bindings and not candidate.specs
 
 
 def _os(text: str) -> set[str]:
@@ -235,235 +268,245 @@ def _os(text: str) -> set[str]:
 
 
 def _subject(clause: str, context: ToolContext) -> str:
-    if (
-        context.saved_build
-        and not _models(clause)
-        and re.search(r"\b(?:cau hinh|bo pc|dan may|saved build|my build)\b", clause)
-    ):
-        parts = [
-            part.name
-            for part in context.saved_build.snapshot.parts
-            if re.search(rf"\b{re.escape(part.slot.value.casefold())}\b", clause)
-        ]
-        if parts:
-            return _fold(" ".join([clause, *parts]))
-    if (
-        context.history
-        and not _models(clause)
-        and re.search(r"\b(?:nay|do|tren|vua roi|cua no|that|this|its)\b", clause)
-    ):
-        previous = _fold(context.history[-1].user_text)
-        if len(_models(previous)) == 1:
-            return (
-                clause + " " + " ".join(match[0] for match in _MODEL.finditer(previous))
-            )
+    """The clause plus the products its references resolve to (validated route slots)."""
+    if context.route and context.route.products and not _models(clause):
+        return _fold(" ".join([clause, *context.route.products]))
     return clause
-
-
-_LATEST_RELEASE = re.compile(r"\b(?:moi nhat|latest|newest|most recent)\b")
-_PINNED_RELEASE = re.compile(
-    r"\b(?:(?:driver|bios|firmware|version|phien ban|ban)\s+v?([a-z]*\d[\w.-]*)"
-    r"|v?(\d+(?:\.\d+)+))\b"
-)
-
-
-def _driver_version_conflict(version: str | None, clauses: tuple[str, ...]) -> str | None:
-    # The query preset defaults to latest. Never silently drop an explicit pin.
-    text = _OS.sub(" ", _MODEL.sub(" ", " ".join(clauses)))
-    pins = {a or b for a, b in _PINNED_RELEASE.findall(text)}
-    latest = _LATEST_RELEASE.search(text)
-    if version is None:
-        if pins and not latest:
-            return "Include the exact driver release requested by the user."
-        return None
-    value = version.casefold()
-    if value == "latest":
-        if latest:
-            return None
-        return "Use latest only for a newest-release request, otherwise copy the release or omit version."
-    if pins and value.removeprefix("v") in pins:
-        return None
-    if not pins and any(c.isdigit() for c in value) and re.search(
-        rf"(?<![\w.]){re.escape(value)}(?![\w.])", text
-    ):
-        return None
-    return "Copy the requested driver release, use latest for the newest release or omit version."
-
-
-_COMPOUND_BRAND_RE = re.compile(r"[,;/&|]|\b(?:or|hoac|and|va)\b")
-_EXPLICIT_UPPER_PRICE_RE = re.compile(
-    r"\b(?:duoi|khong qua|toi da|<=|under|below|max)\s*(\d+(?:[.,]\d+)?)\s*(trieu|tr|cu|k|nghin|ngan|vnd|dong)?\b"
-)
-_EXPLICIT_LOWER_PRICE_RE = re.compile(
-    r"\b(?:tren|tu|toi thieu|>=|over|above|min)\s*(\d+(?:[.,]\d+)?)\s*(trieu|tr|cu|k|nghin|ngan|vnd|dong)?\b"
-)
-
-
-def _parse_vnd_amount(raw: str, unit: str | None) -> int | None:
-    try:
-        val = float(raw.replace(",", "."))
-    except ValueError:
-        return None
-    u = (unit or "").casefold()
-    if u in {"trieu", "tr", "cu"}:
-        return round(val * 1_000_000)
-    if u in {"k", "nghin", "ngan"}:
-        return round(val * 1_000)
-    if val >= 100_000:
-        return round(val)
-    return None
-
-
-def _confirmed_price_bounds(
-    message: str, context: ToolContext
-) -> tuple[int | None, int | None]:
-    """Return confirmed (lower_bound_vnd, upper_bound_vnd) from user constraints.
-    Does NOT trigger on exploratory queries without explicit user price bounds."""
-    from ai_service.capabilities.assistant.requirements.contracts import QuantityValue
-
-    lower: int | None = None
-    upper: int | None = None
-    for goal in context.requirements.goals.values():
-        if (
-            goal.predicate == "budget"
-            and goal.strength == "HARD"
-            and isinstance(goal.value, QuantityValue)
-            and goal.value.unit == "VND"
-        ):
-            if goal.operator in {"LTE", "EQ"}:
-                upper = min(upper, goal.value.amount) if upper is not None else goal.value.amount
-            elif goal.operator == "GTE":
-                lower = max(lower, goal.value.amount) if lower is not None else goal.value.amount
-    folded_msg = _fold(message)
-    for match in _EXPLICIT_UPPER_PRICE_RE.finditer(folded_msg):
-        amt = _parse_vnd_amount(match.group(1), match.group(2))
-        if amt is not None:
-            upper = min(upper, amt) if upper is not None else amt
-    for match in _EXPLICIT_LOWER_PRICE_RE.finditer(folded_msg):
-        amt = _parse_vnd_amount(match.group(1), match.group(2))
-        if amt is not None:
-            lower = max(lower, amt) if lower is not None else amt
-    return lower, upper
-
-
-def argument_conflict(args: Contract, message: str, context: ToolContext) -> str | None:
-    if isinstance(args, SearchCatalogArgs):
-        from ai_service.capabilities.assistant.requirements.contracts import TextValue
-
-        if args.brand:
-            folded_brand = _fold(args.brand)
-            if _COMPOUND_BRAND_RE.search(folded_brand):
-                return (
-                    "Use one brand per search_catalog call; for multiple brands (OR), "
-                    "make separate calls or omit brand."
-                )
-            # Distinguish exploration vs confirmed user constraints: allow exploratory
-            # single brands, but block a brand that directly contradicts an explicit
-            # HARD brand requirement for the same subject/category.
-            for req in context.requirements.requirements.values():
-                if (
-                    req.strength != "HARD"
-                    or req.predicate != "brand"
-                    or not isinstance(req.value, TextValue)
-                ):
-                    continue
-                if args.category is not None and str(req.subject) != str(args.category):
-                    continue
-                req_brand = _fold(req.value.text)
-                if req.operator == "NEQ" and folded_brand == req_brand:
-                    return (
-                        f"brand='{args.brand}' contradicts the user's exclusion "
-                        f"constraint ({req.subject}.brand != {req.value.text})."
-                    )
-                if req.operator == "EQ" and args.category is not None and folded_brand != req_brand:
-                    return (
-                        f"brand='{args.brand}' contradicts the user's required brand "
-                        f"({req.subject}.brand == {req.value.text})."
-                    )
-        if (
-            args.min_price is not None
-            and args.max_price is not None
-            and args.min_price > args.max_price
-        ):
-            return "Invalid price filter: min_price cannot exceed max_price."
-        if args.min_price is not None or args.max_price is not None:
-            lower_bound, upper_bound = _confirmed_price_bounds(message, context)
-            if upper_bound is not None and args.min_price is not None and args.min_price > upper_bound:
-                return (
-                    f"min_price={args.min_price} contradicts the user's upper price "
-                    f"constraint ({upper_bound} VND)."
-                )
-            if lower_bound is not None and args.max_price is not None and args.max_price < lower_bound:
-                return (
-                    f"max_price={args.max_price} contradicts the user's lower price "
-                    f"constraint ({lower_bound} VND)."
-                )
-        return None
-    clauses = request_clauses(message)
-    if isinstance(args, ResearchDriverArgs):
-        clauses = (
-            tuple(c for c in clauses if _independent_software_request(c)) or clauses
-        )
-        supplied = args.component_name
-        if args.operating_system:
-            known = _os(" ".join(clauses))
-            if not known and context.history:
-                known = _os(_fold(context.history[-1].user_text))
-            if not known.intersection(_os(_fold(args.operating_system))):
-                return "Use the requested operating system or omit operating_system when unspecified."
-        # Keep decimal release numbers intact while separating unrelated sentences.
-        sentences = tuple(s for c in clauses for s in re.split(r"\.\s+", c))
-        software = tuple(s for s in sentences if _independent_software_request(s))
-        if conflict := _driver_version_conflict(args.version, software or clauses):
-            return conflict
-    elif isinstance(args, ResearchHardwareArgs):
-        clauses = tuple(c for c in clauses if official_request(c)) or clauses
-        supplied = " ".join(args.subjects)
-    elif isinstance(args, ResearchCompatibilityArgs):
-        clauses = tuple(c for c in clauses if _FIT.search(c)) or clauses
-        supplied = args.part_a + " " + args.part_b
-    else:
-        return None
-    requested = _models(" ".join(_subject(c, context) for c in clauses))
-    actual = _models(_fold(supplied))
-    if requested and actual - requested:
-        return "Preserve the exact model identifiers in the request. Ask if the model is ambiguous."
-    return None
 
 
 @dataclass(frozen=True)
 class EvidenceNeed:
-    tool: ToolName
+    """One requested lookup. Any evidence from `tools` can satisfy it, subject to `official`."""
+
+    tools: frozenset[ToolName]
     clause: str
     subject: str
+    official: bool | None = None
+    # Registered task this lookup belongs to; None when the route did not anchor one.
+    task: int | None = None
+    # False when the clause named its sources and the store is not among them.
+    catalog_ok: bool = True
+    # True when the lookup's own tools came back empty and the store's reads were opened for it.
+    disclosed: bool = False
+
+    @property
+    def tool(self) -> ToolName:
+        # Representative tool for hints only; the choice is deterministic, not a mapping.
+        research = self.tools - _CATALOG_READS
+        if research:
+            return min(research, key=lambda t: t.value)
+        return ToolName.SEARCH_CATALOG if ToolName.SEARCH_CATALOG in self.tools else min(
+            self.tools, key=lambda t: t.value
+        )
+
+    def needs_official(self) -> bool:
+        if self.official is not None:
+            return self.official
+        return (
+            official_request(self.clause) and ToolName.RESEARCH_WORKLOAD not in self.tools
+        ) or ToolName.RESEARCH_DRIVER in self.tools
+
+
+def _need(tool: ToolName, clause: str, subject: str) -> EvidenceNeed:
+    return EvidenceNeed(frozenset({tool}), clause, subject)
+
+
+def disclosed_needs(
+    needs: list[EvidenceNeed], ledger: Sequence[ToolResult], context: ToolContext
+) -> list[EvidenceNeed]:
+    """Progressive disclosure, as the validator sees it.
+
+    The offer opens the store's reads once a lookup came back empty (see `lookup_unresolved`);
+    a need must then accept what those reads return, or the validator would keep demanding the
+    tool the lane already exhausted. An official-source request, a clause that excluded the
+    store, and a need the store's reads already serve are left exactly as they were, and the
+    identity checks of `_supports` still apply (a disclosed need must also be covered whole,
+    see `_covers_subject`).
+    """
+    from dataclasses import replace
+
+    current = [i for i in ledger if i.constraints_revision == context.requirements.revision]
+    return [
+        replace(need, tools=need.tools | _CATALOG_READS, disclosed=True)
+        if (
+            need.catalog_ok
+            and not need.needs_official()
+            and not need.tools & _CATALOG_READS
+            and any(
+                item.tool in need.tools and is_unresolved_lookup_result(item)
+                for item in current
+            )
+        )
+        else need
+        for need in needs
+    ]
+
+
+def _covers_subject(
+    need: EvidenceNeed, ledger: Sequence[ToolResult], answers: list[AnswerCandidate]
+) -> bool:
+    """A disclosed need names parts the answer must all stand on (never one of two)."""
+    wanted = _models(need.subject)
+    refs = {ref for answer in answers for ref in answer.evidence_refs}
+    named: set[str] = set()
+    for item in ledger:
+        payload = item.result
+        if item.status != "COMPLETED" or not isinstance(
+            payload, (CatalogResult, DetailsResult, ComparisonResult)
+        ):
+            continue
+        products = [payload.product] if isinstance(payload, DetailsResult) else payload.products
+        for product in products:
+            if product.evidence_ref in refs:
+                named |= _models(_fold(product.name))
+    return wanted <= named
+
+
+def _in_build_task(clause: str, context: ToolContext) -> bool:
+    """The clause belongs to a BUILD task of this turn (typed tasks, never wording).
+
+    A single BUILD task owns the whole message; with registered tasks only the BUILD
+    task's own quote does. Before any BUILD task exists nothing is excluded.
+    """
+    if not any(task.kind == "BUILD" for task in context.completion_requirements):
+        return False
+    drafts = context.requested_tasks.tasks if context.requested_tasks else []
+    if not drafts:
+        return True
+    return any(d.kind == "BUILD" and clause in _fold(d.quote) for d in drafts)
 
 
 def evidence_needs(message: str, context: ToolContext) -> list[EvidenceNeed]:
+    """Route clauses own the text they anchored; the wording floor owns the rest.
+
+    A route that understood only part of the request must not hide the remainder, so the
+    text outside every anchored clause still goes through the floor. An older intents-only
+    route describes the whole message, so the floor only runs when it yields nothing.
+    """
+    route = context.route
+    if route is None or not (route.clauses or route.intents):
+        return _worded_needs(message, context)
+    routed = _routed_needs(message, context)
+    if not route.clauses:
+        return routed or _worded_needs(message, context)
+    rest = _uncovered_text(message, route)
+    return routed + _beyond_the_route(route, context) + (
+        _worded_needs(rest, context) if rest else []
+    )
+
+
+def _beyond_the_route(route: RouteProjection, context: ToolContext) -> list[EvidenceNeed]:
+    """A clause may be anchored wider than the one lookup it was labelled with.
+
+    Only a clause that spans several sentences is searched, and the wording floor can only add a
+    need from another family than the clause already has; it never repeats or contradicts the
+    route's own need.
+    """
+    from dataclasses import replace
+
+    from .action_policy import _LANES, RequestIntent
+
+    extra: list[EvidenceNeed] = []
+    for clause in route.clauses:
+        # A clause of one sentence is what the router labelled; only a quote spanning several
+        # sentences can hide a second lookup.
+        if clause.kind in _NO_LOOKUP or len(request_clauses(clause.quote)) < 2:
+            continue
+        lane = _LANES[RequestIntent(clause.kind)]
+        extra += [
+            replace(need, task=clause.task)
+            for need in _worded_needs(clause.quote, context)
+            if need.tools.isdisjoint(lane)
+        ]
+    return extra
+
+
+def _uncovered_text(message: str, route: RouteProjection) -> str:
+    """The message without the spans its anchored clauses cover (all of it if they do not fit)."""
+    spans = sorted(
+        (c.start, c.end) for c in route.clauses if message[c.start : c.end] == c.quote
+    )
+    pieces, cursor = [], 0
+    for start, end in spans:
+        if start > cursor:
+            pieces.append(message[cursor:start])
+        cursor = max(cursor, end)
+    pieces.append(message[cursor:])
+    return " ".join(piece.strip() for piece in pieces if piece.strip(" .,;:!?\n"))
+
+
+# A driver is always for one device, so an unnamed device cannot be verified (the answer is a
+# clarification). Generic hardware and compatibility questions stay answerable without a model.
+_COMPONENT_BOUND = frozenset({ToolName.RESEARCH_DRIVER})
+_NO_LOOKUP = frozenset({"GENERAL", "UNCLEAR", "BUILD", "SAVED_BUILD", "COMPARE"})
+
+
+def _routed_needs(message: str, context: ToolContext) -> list[EvidenceNeed]:
+    """Needs from the validated route: clause kinds and sources, never message wording.
+
+    A kind only says which evidence families can satisfy the lookup (the same lanes the
+    offer already uses); an unrouted, general, unclear, build or comparison clause yields no
+    need here, so the caller falls back to the wording floor or to task validation.
+    """
+    from .action_policy import _LANES, RequestIntent
+
+    route = context.route
+    if route is None:
+        return []
+    lookups = sum(
+        1 for c in route.clauses if c.kind not in _NO_LOOKUP
+    )
+    entries = [(c.kind, _fold(c.quote), c.task, c.sources) for c in route.clauses]
+    entries += [(kind, _fold(message), None, []) for kind in route.intents]
+    needs = []
+    for kind, clause, task, clause_sources in entries:
+        try:
+            intent = RequestIntent(kind)
+        except ValueError:
+            continue
+        if kind in _NO_LOOKUP:
+            continue
+        # Sources belong to a clause. The turn-level list only speaks for a turn with a single
+        # lookup; with several and no clause sources nothing can be required of one of them.
+        sources = clause_sources or (route.sources if lookups <= 1 else [])
+        needs.append(EvidenceNeed(
+            frozenset(_LANES[intent]), clause, _subject(clause, context),
+            official=intent == RequestIntent.DRIVER
+            or ("MANUFACTURER" in sources and intent != RequestIntent.WORKLOAD),
+            task=task,
+            catalog_ok=not sources or "STORE" in sources or intent == RequestIntent.SEARCH,
+        ))
+    return needs
+
+
+def _worded_needs(message: str, context: ToolContext) -> list[EvidenceNeed]:
+    """Wording floor for turns the route cannot describe (no route, general, unclear)."""
     needs = []
     for clause in request_clauses(message):
         subject = _subject(clause, context)
         if _shop_lookup(clause) or (_FOLLOWUP_PRICE.search(clause) and context.history):
-            needs.append(EvidenceNeed(ToolName.SEARCH_CATALOG, clause, subject))
+            needs.append(_need(ToolName.SEARCH_CATALOG, clause, subject))
         driver = _independent_software_request(clause)
         fit = _FIT.search(clause) and (
             _models(subject) or _PART.search(subject) or context.saved_build
         )
         if driver:
-            needs.append(EvidenceNeed(ToolName.RESEARCH_DRIVER, clause, subject))
+            needs.append(_need(ToolName.RESEARCH_DRIVER, clause, subject))
         if fit:
-            needs.append(EvidenceNeed(ToolName.RESEARCH_COMPATIBILITY, clause, subject))
+            needs.append(_need(ToolName.RESEARCH_COMPATIBILITY, clause, subject))
         workload = bool(
-            not _build_clause(clause)
+            not _in_build_task(clause, context)
             and not driver
             and not fit
             and not _models(subject)
             and _WORKLOAD_REQ.search(clause)
         )
         if workload:
-            needs.append(EvidenceNeed(ToolName.RESEARCH_WORKLOAD, clause, subject))
+            needs.append(_need(ToolName.RESEARCH_WORKLOAD, clause, subject))
         elif official_request(clause) and not driver and not fit:
-            needs.append(EvidenceNeed(ToolName.RESEARCH_HARDWARE, clause, subject))
+            needs.append(_need(ToolName.RESEARCH_HARDWARE, clause, subject))
     return needs
+
 
 
 def non_claim(text: str) -> bool:
@@ -492,6 +535,7 @@ def non_claim(text: str) -> bool:
     )
 
 
+
 def _catalog(
     need: EvidenceNeed, item: ToolResult, refs: set[str], context: ToolContext,
     answer: AnswerCandidate, allow_missing_specs: bool,
@@ -512,7 +556,9 @@ def _catalog(
     for product in products:
         if product.evidence_ref not in refs or (ids and product.product_id not in ids):
             continue
-        if not matches_lookup(need.subject, None, product):
+        # A resolved product id is the typed identity of the request; wording only decides when
+        # nothing was resolved.
+        if not ids and not matches_lookup(need.subject, None, product):
             continue
         if re.search(r"\b(?:gia|price)\b", need.clause) and product.price_vnd is None:
             continue
@@ -527,14 +573,18 @@ def _catalog(
         # Match a candidate to a target. Explicit task coverage (including every
         # product and ref in a comparison) is enforced separately by validate_answer.
         requested = _models(need.subject)
-        if requested and requested.isdisjoint(_models(_fold(product.name))):
+        if not ids and requested and requested.isdisjoint(_models(_fold(product.name))):
             continue
         has_web_evidence = bool(answer.web_excerpts) or any(
             ref.startswith(("web:", "fixed-web:")) for ref in answer.evidence_refs
         )
         if not allow_missing_specs and not has_web_evidence:
-            _, missing = catalog_fields(need.clause, answer, product, catalog_only=True)
-            if missing:
+            slots = context.route.attributes_for(need.task) if context.route else []
+            _, missing = catalog_fields(
+                need.clause, answer, product, catalog_only=True, asked=bool(slots),
+                scope=products,
+            )
+            if missing or attributes_unanswered(slots, answer):
                 continue
         return True
     return False
@@ -551,13 +601,31 @@ def _supports(
         or item.constraints_revision != context.requirements.revision
     ):
         return False
-    if need.tool == ToolName.SEARCH_CATALOG:
-        return _catalog(need, item, refs, context, answer, allow_missing_specs)
     payload = item.result
-    models = _models(need.subject)
-    if isinstance(payload, ResearchResult) and payload.tool != need.tool:
+    if isinstance(payload, (CatalogResult, DetailsResult, ComparisonResult)):
+        # Store facts never stand in for an official-source request.
+        return (
+            bool(need.tools & _CATALOG_READS)
+            and need.catalog_ok
+            and not (need.official and ToolName.SEARCH_CATALOG not in need.tools)
+            and _catalog(need, item, refs, context, answer, allow_missing_specs)
+        )
+    if not need.tools - _CATALOG_READS:
         return False
-    manufacturer = _MANUFACTURER.search(need.clause)
+    models = _models(need.subject)
+    # An empty set is not a verified subject: a driver lookup must name the device it is for.
+    if not models and need.tools & _COMPONENT_BOUND:
+        return False
+    # A routed need accepts research from any tool; its domain, identity and content checks below
+    # decide. Only the wording floor, which has no route to say otherwise, pins the tool.
+    if (
+        need.official is None
+        and isinstance(payload, ResearchResult)
+        and payload.tool not in need.tools
+    ):
+        return False
+    # Routed needs carry the source requirement as data; wording is read only for the floor.
+    manufacturer = None if need.official is not None else _MANUFACTURER.search(need.clause)
     domains = _SOURCES.official_domains(
         need.subject, manufacturer[1] if manufacturer else None
     )
@@ -566,10 +634,7 @@ def _supports(
             domains = _SOURCES.official_domains("Radeon")
         elif any(model.startswith("i") for model in models):
             domains = _SOURCES.official_domains("Intel")
-    official = (
-        (official_request(need.clause) and need.tool != ToolName.RESEARCH_WORKLOAD)
-        or need.tool == ToolName.RESEARCH_DRIVER
-    )
+    official = need.needs_official()
     for page in result_web_pages(payload):
         if page.status != WebPageReadStatus.READABLE or (
             official and not within_domains(page.final_url, domains)
@@ -593,11 +658,11 @@ def _supports(
             need.clause, content, answer
         ):
             continue
-        if need.tool == ToolName.RESEARCH_DRIVER and (
+        if ToolName.RESEARCH_DRIVER in need.tools and (
             not _SOFTWARE.search(content) or not _os(need.clause) <= _os(content)
         ):
             continue
-        if need.tool == ToolName.RESEARCH_COMPATIBILITY and not re.search(
+        if ToolName.RESEARCH_COMPATIBILITY in need.tools and not re.search(
             r"\b(?:compatible|compatibility|supports?|fits?|tuong thich|ho tro|lap duoc)\b",
             content,
         ):
@@ -622,13 +687,69 @@ def requests_catalog_specs(
 ) -> bool:
     """Return True only when the user explicitly asks for technical specs/attributes,
     not general product listing, price/availability, or open-ended comparisons."""
-    del context
+    if context is not None and context.route is not None and context.route.attributes_for(None):
+        return True  # the router read an ATTRIBUTE the wording floor may not know
     folded = _fold(message)
-    if _attributes(folded) - {"nvme"}:
+    if _attributes(folded, _REQUESTED_ATTRIBUTES) - {"nvme"}:
         return True
     if any(re.search(ask, folded) for ask, _ in _LEGACY_CATALOG_FIELDS.values()):
         return True
     return requests_general_catalog_specs(message)
+
+
+def _current_completed(ledger: Sequence[ToolResult], context: ToolContext) -> list[ToolResult]:
+    return [
+        item
+        for item in ledger
+        if item.status == "COMPLETED"
+        and item.constraints_revision == context.requirements.revision
+        and item.evidence_refs
+    ]
+
+
+def _ledger_supports_need(
+    need: EvidenceNeed, current: list[ToolResult], context: ToolContext
+) -> bool:
+    for item in current:
+        if isinstance(item.result, (CatalogResult, DetailsResult, ComparisonResult)):
+            candidate = AnswerCandidate(
+                text="probe",
+                evidence_refs=list(item.evidence_refs),
+            )
+        else:
+            excerpts = [
+                WebExcerpt(
+                    evidence_ref=page.evidence_ref,
+                    quote=page.content.strip()[:1800],
+                )
+                for page in result_web_pages(item.result)
+                if page.status == WebPageReadStatus.READABLE
+                and page.evidence_ref
+                and page.content
+                and page.content.strip()
+            ][:8]
+            candidate = AnswerCandidate(
+                text="probe",
+                evidence_refs=list(item.evidence_refs),
+                web_excerpts=excerpts,
+            )
+        if _supports(need, item, candidate, context, allow_missing_specs=False):
+            return True
+    return False
+
+
+def _need_resolved(
+    need: EvidenceNeed, current: list[ToolResult], context: ToolContext
+) -> bool:
+    """The completed evidence of the whole ledger settles the need (a disclosed one whole)."""
+    if not _ledger_supports_need(need, current, context):
+        return False
+    if not need.disclosed:
+        return True
+    probe = AnswerCandidate(
+        text="probe", evidence_refs=[ref for item in current for ref in item.evidence_refs]
+    )
+    return _covers_subject(need, current, [probe])
 
 
 def ledger_supports_evidence_needs(
@@ -636,52 +757,33 @@ def ledger_supports_evidence_needs(
 ) -> bool:
     """Verify whether already-completed current-revision ledger records actually contain
     canonical content satisfying EVERY EvidenceNeed (never treating READABLE alone as sufficient)."""
-    needs = evidence_needs(message, context)
+    needs = disclosed_needs(evidence_needs(message, context), ledger, context)
     if not needs:
         return False
-    current = [
-        item
-        for item in ledger
-        if item.status == "COMPLETED"
-        and item.constraints_revision == context.requirements.revision
-        and item.evidence_refs
-    ]
+    current = _current_completed(ledger, context)
     if not current:
         return False
-    for need in needs:
-        supported = False
-        for item in current:
-            if need.tool == ToolName.SEARCH_CATALOG:
-                candidate = AnswerCandidate(
-                    text="probe",
-                    evidence_refs=list(item.evidence_refs),
-                )
-                if _supports(need, item, candidate, context, allow_missing_specs=False):
-                    supported = True
-                    break
-            else:
-                excerpts = [
-                    WebExcerpt(
-                        evidence_ref=page.evidence_ref,
-                        quote=page.content.strip()[:1800],
-                    )
-                    for page in result_web_pages(item.result)
-                    if page.status == WebPageReadStatus.READABLE
-                    and page.evidence_ref
-                    and page.content
-                    and page.content.strip()
-                ][:8]
-                candidate = AnswerCandidate(
-                    text="probe",
-                    evidence_refs=list(item.evidence_refs),
-                    web_excerpts=excerpts,
-                )
-                if _supports(need, item, candidate, context, allow_missing_specs=False):
-                    supported = True
-                    break
-        if not supported:
-            return False
-    return True
+    return all(_need_resolved(need, current, context) for need in needs)
+
+
+def store_can_resolve(
+    message: str, context: ToolContext, ledger: list[ToolResult]
+) -> bool:
+    """Some request of the turn is still open and the store's reads would satisfy it.
+
+    Progressive disclosure may only open tools whose evidence the validator accepts. An
+    official-source request, a clause that excluded the store, and a lookup the store's own
+    lane already served all stay out; so does a need the ledger already supports.
+    """
+    current = _current_completed(ledger, context)
+    return any(
+        need.catalog_ok
+        and not need.needs_official()
+        and (need.disclosed or ToolName.SEARCH_CATALOG not in need.tools)
+        and need.tools & _CATALOG_READS
+        and not _need_resolved(need, current, context)
+        for need in disclosed_needs(evidence_needs(message, context), ledger, context)
+    )
 
 
 def _unresolved_covers(
@@ -696,14 +798,14 @@ def _unresolved_covers(
     item = entry.result if isinstance(entry, ToolRecord) else entry
     if (
         item is None
-        or item.tool != need.tool
+        or item.tool not in need.tools
         or item.constraints_revision != context.requirements.revision
     ):
         return False
     if is_unavailable_tool_result(item):
         return True
     payload = item.result
-    if need.tool == ToolName.SEARCH_CATALOG and isinstance(payload, CatalogResult):
+    if need.tools & _CATALOG_READS and isinstance(payload, CatalogResult):
         if record is not None:
             return matches_lookup(need.subject, record)
         return same_tool_need_count == 1
@@ -737,6 +839,21 @@ def _unresolved_covers(
     return same_tool_need_count == 1
 
 
+def _answers_for(
+    need: EvidenceNeed,
+    answers: list[AnswerCandidate],
+    answer_tasks: Sequence[int | None] | None,
+) -> list[AnswerCandidate]:
+    if (
+        need.task is None
+        or answer_tasks is None
+        or len(answer_tasks) != len(answers)
+        or any(task is None for task in answer_tasks)
+    ):
+        return answers
+    return [a for a, task in zip(answers, answer_tasks, strict=True) if task == need.task]
+
+
 def require_evidence(
     message: str,
     context: ToolContext,
@@ -745,23 +862,27 @@ def require_evidence(
     *,
     allow_missing_specs: bool = False,
     unresolved: Sequence[ToolRecord | ToolResult] | None = None,
+    answer_tasks: Sequence[int | None] | None = None,
 ) -> None:
     from .outcomes import AnswerValidationError
 
-    needs = evidence_needs(message, context)
+    needs = disclosed_needs(evidence_needs(message, context), ledger, context)
     for need in needs:
         if unresolved:
-            same_tool_count = sum(1 for other in needs if other.tool == need.tool)
+            same_tool_count = sum(1 for other in needs if other.tools == need.tools)
             if any(
                 _unresolved_covers(need, entry, context, same_tool_count)
                 for entry in unresolved
             ):
                 continue
+        # A lookup is satisfied by the answer of its own task. Without a task mapping the
+        # answers are pooled, as before.
+        scoped = _answers_for(need, answers, answer_tasks)
         if not any(
             _supports(need, item, answer, context, allow_missing_specs)
             for item in ledger
-            for answer in answers
-        ):
+            for answer in scoped
+        ) or (need.disclosed and not _covers_subject(need, ledger, scoped)):
             hint = f"{need.tool.value}: cite matching current evidence for {need.clause[:120]} or report insufficient evidence."
             if need.tool == ToolName.SEARCH_CATALOG:
                 current = [r for r in ledger if r.constraints_revision == context.requirements.revision]
@@ -770,3 +891,11 @@ def require_evidence(
             raise AnswerValidationError(
                 hint, repair_code="MISSING_EVIDENCE", missing_fields=[hint]
             )
+
+
+def needs_catalog(message: str, context: ToolContext) -> bool:
+    """The request asks for a store lookup (route sources and kinds first, wording as floor)."""
+    return any(
+        ToolName.SEARCH_CATALOG in need.tools
+        for need in evidence_needs(message, context)
+    )

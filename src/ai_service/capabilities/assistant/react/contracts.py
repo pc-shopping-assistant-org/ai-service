@@ -189,7 +189,7 @@ class CompareProductsArgs(Contract):
     product_ids: list[UUID] = Field(
         default_factory=list,
         max_length=MAX_SELECTED_PRODUCTS,
-        description="Known store product UUIDs when attached or already in context.",
+        description="Known store product UUIDs when attached, in context, or returned by search_catalog earlier in this turn.",
     )
     queries: list[Text] = Field(
         default_factory=list,
@@ -786,6 +786,65 @@ class PendingConversationContext(Contract):
     task_selection: PublicTaskClarificationV1 | None = None
 
 
+class RoutedClause(Contract):
+    """A clause the route anchored to a registered task (never an unanchored or merged one)."""
+
+    kind: Text = Field(max_length=32)
+    quote: Text = Field(max_length=200)
+    start: int = Field(default=0, ge=0)
+    end: int = Field(default=0, ge=0)
+    task: int | None = Field(default=None, ge=0, exclude_if=lambda value: value is None)
+    sources: list[Text] = Field(default_factory=list, max_length=3, exclude_if=lambda v: not v)
+    # ATTRIBUTE slot quotes the user wrote inside this clause: the scope the router already gave.
+    attributes: list[Text] = Field(default_factory=list, max_length=16, exclude_if=lambda v: not v)
+
+
+class RouteProjection(Contract):
+    """Semantic facts of the validated turn route that validators may not recover from wording.
+
+    The route is advisory for what to offer, but once validated its clauses are the user's
+    tasks. Kinds are RequestIntent values. `intents` are route intents no clause covers (older
+    routes), which apply to the whole message. `products` are verbatim PRODUCT slot quotes: what a
+    reference such as "that one" or "the saved GPU" resolves to.
+    """
+
+    clauses: list[RoutedClause] = Field(default_factory=list, max_length=8)
+    intents: list[Text] = Field(default_factory=list, max_length=10)
+    products: list[Text] = Field(default_factory=list, max_length=16)
+    # ATTRIBUTE slot quotes that lie inside no task clause (or on a route with no clauses).
+    attributes: list[Text] = Field(default_factory=list, max_length=16)
+    sources: list[Text] = Field(default_factory=list, max_length=3)
+
+    def attributes_for(self, task: int | None) -> list[str]:
+        """What the user asked to know in one task, from the scope the route anchored.
+
+        A slot belongs to the task clause that contains it. With a single task clause the whole
+        turn is that task. With several, a slot outside every clause belongs to no task in
+        particular and is not enforced on any of them: an attribute is never assumed to apply to
+        every task or every product.
+        """
+        if len(self.clauses) <= 1:
+            if any(c.task not in (None, task) and task is not None for c in self.clauses):
+                return []
+            pool = [*self.attributes, *(a for c in self.clauses for a in c.attributes)]
+        elif task is None:
+            return []
+        else:
+            pool = [a for c in self.clauses if c.task == task for a in c.attributes]
+        return pool
+
+    def for_task(self, task: int) -> "RouteProjection":
+        """This projection as one registered task sees it (its own clauses and attributes)."""
+        if len(self.clauses) <= 1 and all(c.task in (None, task) for c in self.clauses):
+            return self
+        return self.model_copy(
+            update={
+                "clauses": [c for c in self.clauses if c.task == task],
+                "attributes": [],
+            }
+        )
+
+
 class ToolContext(Contract):
     account_id: UUID
     conversation_id: UUID
@@ -805,6 +864,11 @@ class ToolContext(Contract):
     build_mutation_allowed: bool = Field(
         default=False, exclude_if=lambda value: not value
     )
+    # The route did not rule out a build, so a proposal may be offered. Not authority:
+    # without build_mutation_allowed the proposal is only staged for confirmation.
+    build_proposal_allowed: bool = Field(
+        default=False, exclude_if=lambda value: not value
+    )
     pending_build_continuation_available: bool = Field(
         default=False, exclude_if=lambda value: not value
     )
@@ -819,9 +883,15 @@ class ToolContext(Contract):
     requested_tasks: TaskDraftBatch | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    # (dependent, source) task indexes from route ``uses``; checked, never scheduled.
+    task_dependencies: list[tuple[StrictInt, StrictInt]] = Field(
+        default_factory=list, max_length=28, exclude_if=lambda value: not value
+    )
     task_registration_open: bool = Field(
         default=False, exclude_if=lambda value: not value
     )
+    # What the validated turn route says about this request (see RouteProjection).
+    route: RouteProjection | None = Field(default=None, exclude_if=lambda value: value is None)
     completion_requirements: list[CompletionRequirement] = Field(
         default_factory=list, max_length=8
     )

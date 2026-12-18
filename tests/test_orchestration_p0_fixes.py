@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
@@ -16,6 +17,7 @@ import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 from test_native_tool_batches import Budget, Catalog, context
 from test_real_catalog_pc_build import _real_catalog_rows, _state
+from test_turn_routing import Router
 
 from ai_service.application.ports.stateful_conversation import (
     AcceptedConversationSnapshot,
@@ -30,7 +32,12 @@ from ai_service.application.ports.web_search import (
 )
 from ai_service.capabilities.assistant.conversation_core import ConsultationStateV1
 from ai_service.capabilities.assistant.provenance import canonical_hash
-from ai_service.capabilities.assistant.react.action_policy import ActionPolicyConfig
+from ai_service.capabilities.assistant.react.action_policy import (
+    ActionPolicyConfig,
+    RequestIntent,
+    RouteClause,
+    TurnRoute,
+)
 from ai_service.capabilities.assistant.react.actions import (
     ActionKind,
     FinalAnswerAction,
@@ -77,6 +84,37 @@ from ai_service.infrastructure.providers.react_model import (
     NativeFlexibleModel,
     parse_flexible_response,
 )
+
+
+def _routed(*clauses: tuple[str, str], sources: tuple[str, ...] = ()) -> Router:
+    """A faithful stored route: one anchored clause per (kind, verbatim quote) pair.
+
+    BUILD authority and task registration come from the validated route, never from wording,
+    so these fixtures state the user's clauses the way the router would.
+    """
+    return Router(
+        TurnRoute(
+            clauses=[RouteClause(kind=RequestIntent(k), quote=q) for k, q in clauses],
+            slots=[],
+            sources=list(sources),  # type: ignore[arg-type]
+            mutation_intent=any(k == "BUILD" for k, _ in clauses),
+            requires_clarification=False,
+        )
+    )
+
+
+def _llm_routing(**kwargs: Any) -> ActionPolicyConfig:
+    return ActionPolicyConfig(routing_mode=RoutingMode.LLM, routing_recovery=True, **kwargs)
+
+
+def _feedback(provider: _ScriptedProvider) -> list[dict[str, Any]]:
+    """Typed validation feedback the scripted model was shown, in step order."""
+    found = []
+    for call in provider.model.invocations:
+        text = str(call["messages"][0].content)
+        match = re.search(r"Application validation feedback: (\{.*?\}) Application context", text)
+        found.append(json.loads(match.group(1)) if match else {})
+    return found
 
 
 class _ScriptedToolModel:
@@ -333,6 +371,7 @@ async def test_graph_rejects_mixed_batch_without_mutating_revision_and_recovers_
     """Step 1 mixes propose_requirements + search_catalog -> rejected with structured feedback,
     zero requirement mutation, parallel_tool_calls=False on retry -> Step 2 recovers cleanly."""
     catalog = _real_catalog_rows()
+    store = _MonitorCatalog()
     provider = _ScriptedProvider(
         [
             # Step 1: invalid mixed batch (control + business tool)
@@ -406,7 +445,12 @@ async def test_graph_rejects_mixed_batch_without_mutating_revision_and_recovers_
                     }
                 ],
             ),
-            # Step 3 (after build_pc completes): submit build result
+            # Step 3 (after build_pc completes): the routed lookup task still needs its evidence
+            AIMessage(
+                content="",
+                tool_calls=[{"id": "look_1", "name": "search_catalog", "args": {"query": "AOC 24G4E"}}],
+            ),
+            # Step 4: submit the build and the monitor lookup as the two registered tasks
             AIMessage(
                 content="",
                 tool_calls=[
@@ -416,9 +460,16 @@ async def test_graph_rejects_mixed_batch_without_mutating_revision_and_recovers_
                         "args": {
                             "results": [
                                 {
+                                    "task_index": 0,
                                     "explanation": "Đã dựng cấu hình chơi game Full HD 20 triệu.",
                                     "calls": ["build"],
-                                }
+                                },
+                                {
+                                    "task_index": 1,
+                                    "explanation": "Màn hình AOC 24G4E tại shop giá 4.690.000 VND.",
+                                    "refs": [store.product.evidence_ref],
+                                    "calls": ["look_1"],
+                                },
                             ]
                         },
                     }
@@ -428,7 +479,6 @@ async def test_graph_rejects_mixed_batch_without_mutating_revision_and_recovers_
     )
     trusted = context().model_copy(update={"catalog": catalog, "catalog_ready": True})
     msg = "Build PC chơi game Full HD 20 triệu và hỏi giá màn hình AOC 24G4E"
-    store = _MonitorCatalog()
     graph = build_flexible_graph(
         NativeFlexibleModel(provider),
         ToolDispatcher(store, PCBuildApplicationService()),
@@ -438,6 +488,12 @@ async def test_graph_rejects_mixed_batch_without_mutating_revision_and_recovers_
         conversation_revision=0,
         publication=_publication(msg),
         task_catalog=store,
+        router=_routed(
+            ("BUILD", "Build PC chơi game Full HD 20 triệu"),
+            ("SEARCH", "hỏi giá màn hình AOC 24G4E"),
+            sources=("STORE",),
+        ),
+        action_policy=_llm_routing(),
     )
     result = await graph.ainvoke({"message": msg})
     assert result["phase"] == "READY_TO_PUBLISH"
@@ -504,8 +560,8 @@ class _SteamMhwReader:
 
 
 @pytest.mark.asyncio
-async def test_post_build_keeps_read_tools_for_build_plus_lookup_with_routing_off() -> None:
-    """Build + Lookup with RoutingMode.OFF: after build_pc completes, search_catalog stays
+async def test_post_build_keeps_read_tools_for_routed_build_plus_lookup() -> None:
+    """Routed Build + Lookup: after build_pc completes, search_catalog stays
     eligible, agent executes lookup and publishes BOTH build and monitor evidence without
     triggering a duplicate build_pc."""
     catalog = _real_catalog_rows()
@@ -591,7 +647,12 @@ async def test_post_build_keeps_read_tools_for_build_plus_lookup_with_routing_of
         conversation_revision=0,
         publication=_publication(msg),
         task_catalog=store_with_ref,
-        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF, semantic_repair=True),
+        router=_routed(
+            ("BUILD", "Build PC chơi game Full HD 20 triệu"),
+            ("SEARCH", "báo giá màn hình AOC 24G4E ở shop."),
+            sources=("STORE",),
+        ),
+        action_policy=_llm_routing(),
     )
     result = await graph.ainvoke({"message": msg})
     assert result["phase"] == "READY_TO_PUBLISH"
@@ -611,8 +672,8 @@ async def test_post_build_keeps_read_tools_for_build_plus_lookup_with_routing_of
 
 
 @pytest.mark.asyncio
-async def test_post_build_keeps_research_tools_for_build_plus_research_with_routing_off() -> None:
-    """Build + Research with RoutingMode.OFF: after build_pc completes, research_workload
+async def test_post_build_keeps_research_tools_for_routed_build_plus_research() -> None:
+    """Routed Build + Research: after build_pc completes, research_workload
     stays eligible and agent publishes BOTH build and Steam web evidence."""
     catalog = _real_catalog_rows()
     store = _MonitorCatalog()
@@ -711,7 +772,7 @@ async def test_post_build_keeps_research_tools_for_build_plus_research_with_rout
                     }
                 ],
             ),
-            # Step 2 (post-build): research_workload MUST stay offered with RoutingMode.OFF!
+            # Step 2 (post-build): research_workload MUST stay offered for the routed research task!
             AIMessage(
                 content="",
                 tool_calls=[
@@ -746,7 +807,15 @@ async def test_post_build_keeps_research_tools_for_build_plus_research_with_rout
         conversation_revision=0,
         publication=_publication(msg),
         task_catalog=store,
-        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF, semantic_repair=True),
+        router=_routed(
+            ("BUILD", "Build PC chơi game Full HD 20 triệu"),
+            (
+                "WORKLOAD",
+                ("tra cứu cấu hình Recommended trên Steam của Monster Hunter Wilds ở 1080p 60fps."),
+            ),
+            sources=("WEB",),
+        ),
+        action_policy=_llm_routing(),
     )
     result = await graph.ainvoke({"message": msg})
     assert result["phase"] == "READY_TO_PUBLISH"
@@ -850,7 +919,8 @@ async def test_missing_build_data_clarifies_cleanly_without_running_build() -> N
         conversation_revision=0,
         publication=_publication(msg),
         task_catalog=store,
-        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+        router=_routed(("BUILD", msg)),
+        action_policy=_llm_routing(),
     )
     result = await graph.ainvoke({"message": msg})
     assert result["phase"] == "WAITING_INPUT"
@@ -930,7 +1000,8 @@ async def test_requirement_mutation_rebuilds_at_new_revision_and_keeps_read_tool
         conversation_revision=1,
         publication=_publication(msg, accepted=accepted_base),
         task_catalog=store,
-        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+        router=_routed(("BUILD", msg)),
+        action_policy=_llm_routing(),
     )
     result = await graph.ainvoke({"message": msg})
     assert result["phase"] == "READY_TO_PUBLISH"
@@ -1149,7 +1220,8 @@ async def test_plain_text_promotion_after_build_persists_final_decision_for_prep
         conversation_revision=0,
         publication=_publication(msg),
         task_catalog=store,
-        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+        router=_routed(("BUILD", msg)),
+        action_policy=_llm_routing(),
     )
     result = await graph.ainvoke({"message": msg})
     assert result["phase"] == "READY_TO_PUBLISH"
@@ -1627,15 +1699,24 @@ async def test_task_coverage_negative_build_plus_lookup_model_drops_build_is_rej
         conversation_revision=0,
         publication=_publication(msg),
         task_catalog=store,
-        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+        router=_routed(
+            ("BUILD", "Build PC chơi game Full HD 20 triệu"),
+            ("SEARCH", "báo giá màn hình AOC 24G4E ở shop."),
+            sources=("STORE",),
+        ),
+        action_policy=_llm_routing(),
     )
     with pytest.raises(ValueError, match="REACT_VALIDATION_EXHAUSTED"):
         await graph.ainvoke({"message": msg})
+    # The registered BUILD task has no build to cite: the typed feedback names the missing
+    # build_ref and keeps PROPOSE_REQUIREMENTS available so the model can still build.
     repair_msgs = [
         str(m.content)
         for inv in provider.model.invocations[2:]
         for m in inv["messages"]
-        if "propose_requirements" in str(m.content) and "TASK_INCOMPLETE" in str(m.content)
+        if '"code":"MISSING_EVIDENCE"' in str(m.content)
+        and "submit_result.build_ref" in str(m.content)
+        and "PROPOSE_REQUIREMENTS" in str(m.content)
     ]
     assert repair_msgs
 
@@ -1718,17 +1799,21 @@ async def test_task_coverage_negative_build_plus_lookup_drops_shop_lookup_is_cau
         conversation_revision=0,
         publication=_publication(msg),
         task_catalog=store,
-        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+        router=_routed(
+            ("BUILD", "Build PC chơi game Full HD 20 triệu"),
+            ("SEARCH", "báo giá màn hình AOC 24G4E ở shop."),
+            sources=("STORE",),
+        ),
+        action_policy=_llm_routing(),
     )
     with pytest.raises(ValueError, match="REACT_VALIDATION_EXHAUSTED"):
         await graph.ainvoke({"message": msg})
-    repair_msgs = [
-        str(m.content)
-        for inv in provider.model.invocations[2:]
-        for m in inv["messages"]
-        if "MISSING_EVIDENCE" in str(m.content) and "No catalog lookup yet" in str(m.content)
-    ]
-    assert repair_msgs
+    # The routed lookup is a registered obligation: the build-only submission is rejected
+    # with a typed TASK_INCOMPLETE and the lookup tool stays offered for the repair step.
+    first = _feedback(provider)[2]
+    assert first["code"] == "TASK_INCOMPLETE"
+    assert first["missing_fields"] == ["submit_result.refs"]
+    assert ToolName.SEARCH_CATALOG.value in provider.model.invocations[2]["tools"]
 
 
 @pytest.mark.asyncio
@@ -1809,24 +1894,27 @@ async def test_task_coverage_negative_build_plus_driver_research_drops_driver_is
         conversation_revision=0,
         publication=_publication(msg),
         task_catalog=store,
-        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+        router=_routed(
+            ("BUILD", "Build PC chơi game Full HD 20 triệu"),
+            ("DRIVER", "kiểm tra driver NVIDIA RTX 4070 mới nhất cho Windows 11."),
+            sources=("MANUFACTURER",),
+        ),
+        action_policy=_llm_routing(),
     )
     with pytest.raises(ValueError, match="REACT_VALIDATION_EXHAUSTED"):
         await graph.ainvoke({"message": msg})
-    repair_messages = [
-        str(m.content)
-        for inv in provider.model.invocations[2:]
-        for m in inv["messages"]
-        if "research_driver" in str(m.content)
-    ]
-    assert repair_messages
+    first = _feedback(provider)[2]
+    assert first["code"] == "TASK_INCOMPLETE"
+    assert first["missing_fields"] == ["submit_result.refs"]
+    assert ToolName.RESEARCH_DRIVER.value in provider.model.invocations[2]["tools"]
 
 
 @pytest.mark.asyncio
 async def test_task_coverage_negative_build_plus_lookup_without_shop_cue_drops_lookup() -> None:
-    """Gap characterized: on Build + Lookup WITHOUT an explicit shop/price cue
-    ('xem thông số màn hình AOC 24G4E'), if the model runs build_pc and omits
-    search_catalog, evidence_needs() does not trigger and runtime publishes BUILT alone."""
+    """Gap characterized: when the stored route names only the BUILD clause and the lookup
+    ('xem thông số màn hình AOC 24G4E') has no explicit shop/price cue, a build-only submission
+    is published as BUILT alone. The closed counterpart, where the route anchors the lookup
+    clause, is the next test."""
     catalog = _real_catalog_rows()
     store = _MonitorCatalog()
     msg = "Build PC chơi game Full HD 20 triệu và cho mình xem thông số màn hình AOC 24G4E."
@@ -1895,16 +1983,103 @@ async def test_task_coverage_negative_build_plus_lookup_without_shop_cue_drops_l
         conversation_revision=0,
         publication=_publication(msg),
         task_catalog=store,
-        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+        router=_routed(("BUILD", "Build PC chơi game Full HD 20 triệu")),
+        action_policy=_llm_routing(),
     )
     result = await graph.ainvoke({"message": msg})
-    # Current behavior (known Task Coverage gap for Step 6):
-    # publishes BUILT without monitor lookup because _shop_lookup() did not match.
+    # Known gap: the route missed the lookup, so nothing registered it and nothing else flags it.
     assert result["phase"] == "READY_TO_PUBLISH"
     accepted = AcceptedConversationSnapshot.model_validate(result["accepted_snapshot"])
     assert accepted.flexible is not None and accepted.flexible.answer is not None
     assert accepted.flexible.answer.outcome == "BUILT"
     assert "AOC 24G4E" not in accepted.flexible.answer.text
+
+
+@pytest.mark.asyncio
+async def test_task_coverage_build_plus_lookup_without_shop_cue_is_caught_when_the_route_names_it() -> None:
+    """The same message once the route anchors the lookup clause: no shop/price cue is needed,
+    the registered lookup is an obligation and a build-only submission is rejected."""
+    catalog = _real_catalog_rows()
+    store = _MonitorCatalog()
+    msg = "Build PC chơi game Full HD 20 triệu và cho mình xem thông số màn hình AOC 24G4E."
+    provider = _ScriptedProvider(
+        [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "prop1",
+                        "name": "propose_requirements",
+                        "args": {
+                            "items": [
+                                {
+                                    "operation": "SET",
+                                    "subject": "SETUP",
+                                    "predicate": "budget",
+                                    "target": "GOAL",
+                                    "operator": "LTE",
+                                    "value": 20_000_000,
+                                    "unit": "VND",
+                                    "strength": "HARD",
+                                    "quote": "20 triệu",
+                                },
+                                {
+                                    "operation": "SET",
+                                    "subject": "WORKLOAD",
+                                    "predicate": "use_case",
+                                    "target": "GOAL",
+                                    "operator": "EQ",
+                                    "value": "GAMING_1080P",
+                                    "strength": "HARD",
+                                    "quote": "chơi game Full HD",
+                                },
+                            ]
+                        },
+                    }
+                ],
+            ),
+            *[AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "sub_build_only",
+                        "name": "submit_result",
+                        "args": {
+                            "results": [
+                                {
+                                    "explanation": "Đã hoàn thành cấu hình PC chơi game Full HD 20 triệu.",
+                                    "calls": ["build"],
+                                }
+                            ]
+                        },
+                    }
+                ],
+            ) for _ in range(5)],
+        ]
+    )
+    trusted = context().model_copy(update={"catalog": catalog, "catalog_ready": True})
+    graph = build_flexible_graph(
+        NativeFlexibleModel(provider),
+        ToolDispatcher(store, PCBuildApplicationService()),
+        trusted,
+        [],
+        Budget(),
+        conversation_revision=0,
+        publication=_publication(msg),
+        task_catalog=store,
+        router=_routed(
+            ("BUILD", "Build PC chơi game Full HD 20 triệu"),
+            ("SEARCH", "cho mình xem thông số màn hình AOC 24G4E."),
+            sources=("STORE",),
+        ),
+        action_policy=_llm_routing(),
+    )
+    with pytest.raises(ValueError, match="REACT_VALIDATION_EXHAUSTED"):
+        await graph.ainvoke({"message": msg})
+    first = _feedback(provider)[2]
+    assert first["code"] == "TASK_INCOMPLETE"
+    assert first["missing_fields"] == ["submit_result.refs"]
+
 
 
 @pytest.mark.asyncio
@@ -1988,17 +2163,19 @@ async def test_task_coverage_negative_build_plus_research_workload_drops_researc
         conversation_revision=0,
         publication=_publication(msg),
         task_catalog=store,
-        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+        router=_routed(
+            ("BUILD", "Build PC chơi game Full HD 20 triệu"),
+            ("WORKLOAD", "kiểm tra cấu hình khuyến nghị Monster Hunter Wilds trên Steam."),
+            sources=("WEB",),
+        ),
+        action_policy=_llm_routing(),
     )
     with pytest.raises(ValueError, match="REACT_VALIDATION_EXHAUSTED"):
         await graph.ainvoke({"message": msg})
-    repair_msgs = [
-        str(m.content)
-        for inv in provider.model.invocations[2:]
-        for m in inv["messages"]
-        if "research_workload" in str(m.content)
-    ]
-    assert repair_msgs
+    first = _feedback(provider)[2]
+    assert first["code"] == "TASK_INCOMPLETE"
+    assert first["missing_fields"] == ["submit_result.refs"]
+    assert ToolName.RESEARCH_WORKLOAD.value in provider.model.invocations[2]["tools"]
 
 
 @pytest.mark.asyncio
@@ -2087,7 +2264,12 @@ async def test_task_coverage_negative_started_build_auto_attached_on_single_resu
         conversation_revision=0,
         publication=_publication(msg),
         task_catalog=store,
-        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+        router=_routed(
+            ("BUILD", "Build PC chơi game Full HD 20 triệu"),
+            ("SEARCH", "báo giá màn hình AOC 24G4E ở shop."),
+            sources=("STORE",),
+        ),
+        action_policy=_llm_routing(),
     )
     result = await graph.ainvoke({"message": msg})
     assert result["phase"] == "READY_TO_PUBLISH"
@@ -2193,7 +2375,12 @@ async def test_task_coverage_negative_started_build_cannot_be_dropped_by_empty_l
         conversation_revision=0,
         publication=_publication(msg),
         task_catalog=store,
-        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+        router=_routed(
+            ("BUILD", "Build PC chơi game Full HD 20 triệu"),
+            ("SEARCH", "tìm màn hình XYZ-9999 ở shop."),
+            sources=("STORE",),
+        ),
+        action_policy=_llm_routing(),
     )
     with pytest.raises(ValueError, match="REACT_VALIDATION_EXHAUSTED"):
         await graph.ainvoke({"message": msg})
@@ -2385,7 +2572,12 @@ async def test_mixed_control_batch_repair_narrows_to_controls_only_for_ollama_re
         conversation_revision=0,
         publication=_publication(msg),
         task_catalog=store,
-        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+        router=_routed(
+            ("BUILD", "Build giúp mình bộ PC chơi game Full HD 20 triệu"),
+            ("WORKLOAD", "tra cứu cấu hình Recommended trên Steam của Monster Hunter Wilds."),
+            sources=("WEB",),
+        ),
+        action_policy=_llm_routing(),
     )
     result = await graph.ainvoke({"message": msg})
     assert result["phase"] == "READY_TO_PUBLISH"
@@ -2506,7 +2698,8 @@ async def test_unsupported_repair_allows_subject_fix_and_plain_text_falls_back_t
         conversation_revision=0,
         publication=_publication(msg),
         task_catalog=store,
-        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+        router=_routed(("BUILD", msg)),
+        action_policy=_llm_routing(),
     )
     res_fix = await g_fix.ainvoke({"message": msg})
     assert res_fix["phase"] == "READY_TO_PUBLISH"
@@ -2564,7 +2757,8 @@ async def test_unsupported_repair_allows_subject_fix_and_plain_text_falls_back_t
         conversation_revision=0,
         publication=_publication(msg),
         task_catalog=store,
-        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+        router=_routed(("BUILD", msg)),
+        action_policy=_llm_routing(),
     )
     res_plain = await g_plain.ainvoke({"message": msg})
     assert res_plain["phase"] == "WAITING_INPUT"

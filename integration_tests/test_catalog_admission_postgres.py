@@ -16,6 +16,22 @@ from ai_service.infrastructure.persistence.schema import conversations
 from ai_service.main import create_app
 
 
+def route_response(payload: dict, *, independent: bool = False) -> dict:
+    """Only the initial BUILD request supplies a fresh mutation intent."""
+    message = payload["user_message"]
+    build = message == "Build PC"
+    route: dict = {
+        "clauses": [{"kind": "BUILD" if build else "GENERAL", "quote": message}],
+        "slots": [],
+        "sources": [],
+        "mutation_intent": build,
+        "requires_clarification": False,
+    }
+    if payload.get("pending_question"):
+        route["pending_relation"] = "INDEPENDENT" if independent else "CONTINUE"
+    return route
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("greeting", [False, True])
 async def test_build_clarification_and_unit_consent_publish_without_hardware_io(
@@ -45,12 +61,24 @@ async def test_build_clarification_and_unit_consent_publish_without_hardware_io(
             return self
 
         async def ainvoke(self, messages):
+            if isinstance(messages[0], tuple):  # the one advisory route call per turn
+                payload = json.loads(messages[1][1])
+                return route_response(
+                    payload, independent=payload["user_message"] == "32GB có cần thiết không?"
+                )
             message = messages[1].content
             calls.append(message)
             if message == "Chào bạn":
                 return AIMessage(content="Chào bạn! Tôi có thể giúp chọn linh kiện PC.")
             if message == "Build PC":
-                assert "ask_clarification" not in self.tools
+                # The typed missing-input request (65e57b6) is offered beside the proposal, but
+                # a missing budget is no lookup field: the question stays the model's own text.
+                assert self.tools == {
+                    "search_catalog",
+                    "get_product_details",
+                    "ask_clarification",
+                    "propose_requirements",
+                }
                 return AIMessage(
                     content="Ngân sách tối đa của bạn cho bộ PC là bao nhiêu?"
                 )
@@ -287,6 +315,9 @@ async def test_pending_build_continuation_rejects_missing_invalid_or_stale_conti
             return self
 
         async def ainvoke(self, messages):
+            if isinstance(messages[0], tuple):  # the one advisory route call per turn
+                payload = json.loads(messages[1][1])
+                return route_response(payload)
             message = messages[1].content
             if message == "Build PC":
                 return AIMessage(

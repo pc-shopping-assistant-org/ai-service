@@ -101,7 +101,8 @@ CONTROL_DESCRIPTIONS = {
         "Call first to edit saved_build; copy existing `target_id` when updating/clearing."
     ),
     ControlName.ASK_CLARIFICATION: (
-        "Ask for missing OS and version if needed for driver lookup. Never guess the OS."
+        "Ask for a missing OS and version (driver lookup) or the full device model (a lookup about "
+        "one component) before searching. The application renders the question. Never guess either."
     ),
     ControlName.SUBMIT_RESULT: (
         "For an unresolved lookup, select its call ID in calls without citing unrelated products. "
@@ -119,34 +120,43 @@ CONTROL_DESCRIPTIONS = {
 }
 
 
+def _single_lookup_scope(context: ToolContext) -> bool:
+    """No task, or exactly one answer task: a missing input blocks one lookup, never several."""
+    tasks = context.completion_requirements
+    return not tasks or (len(tasks) == 1 and tasks[0].kind == "ANSWER")
+
+
 def allowed_controls(
     records: list[ToolRecord],
     context: ToolContext | None,
     repair: RepairFeedback | None,
     message: str = "",
 ) -> tuple[ControlName, ...]:
-    from .action_policy import derive_build_mutation_authority
-    from .dialogue import lookup_clarification
-
     controls = []
-    if context and not records and lookup_clarification(message or context.task_message or "", context):
+    # A missing lookup field is a typed request the model makes itself; offering it needs no
+    # reading of the user wording. It is only offered before any tool ran, for at most one task.
+    if (
+        context
+        and not records
+        and context.execution_allowed
+        and context.read_catalog_allowed
+        and not context.read_only_turn
+        and _single_lookup_scope(context)
+    ):
         controls.append(ControlName.ASK_CLARIFICATION)
+    # Eligibility to propose is not authority: a proposal is staged for confirmation unless
+    # the turn also holds direct authority (see FlexiblePublicationInput.build_mutation_allowed).
+    # The flag is set from the route by the graph (never from wording).
     can_propose_build = (
-        derive_build_mutation_authority(message)
-        if context is None
-        else (
+        context is not None
+        and (
             context.execution_allowed
             and context.read_catalog_allowed
             and not context.read_only_turn
             and (
                 context.build_mutation_allowed
                 or context.pending_build_continuation_available
-                # Standalone schema previews have no graph-bound decision.
-                or (
-                    context.task_message is None
-                    and "build_mutation_allowed" not in context.model_fields_set
-                    and derive_build_mutation_authority(message)
-                )
+                or context.build_proposal_allowed
             )
             and (
                 context.pending is None
@@ -286,10 +296,9 @@ def normalize_control(
         from .dialogue import lookup_clarification
 
         request = ClarificationRequestInput.model_validate(call.arguments)
-        question = lookup_clarification(message, context) if context and not records else None
-        if not question or question.clarification_fields != [request.field]:
+        if not context or records or not _single_lookup_scope(context):
             raise ValueError("No such missing lookup field")
-        return FlexibleDecision(action=question, control_call=call)
+        return FlexibleDecision(action=lookup_clarification(request.field), control_call=call)
     return submission_decision(call.arguments, records, context, call)
 
 

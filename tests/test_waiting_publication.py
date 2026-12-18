@@ -132,20 +132,9 @@ async def test_clarification_must_ask_for_actual_missing_prerequisite():
     terminal = await graph(Ask(), Catalog(), ctx, required=tasks).ainvoke(
         {"message": "Build PC"}
     )
-    prepared = prepare_waiting_publication(
-        terminal,
-        base_snapshot(ctx),
-        ctx,
-        tasks,
-        source_message="Build PC",
-        conversation_revision=0,
-    )
-    assert prepared.clarification.missing_fields == [
-        "BUDGET_REQUIRED",
-        "USE_CASE_REQUIRED",
-    ]
-    terminal["clarification"]["missing_fields"] = ["MADE_UP"]
-    with pytest.raises(ValueError):
+    # Direct publication callers pass the authority the stored route granted; a clarification
+    # for a BUILD is only published for a turn that holds it.
+    with pytest.raises(ValueError, match="actual missing prerequisites"):
         prepare_waiting_publication(
             terminal,
             base_snapshot(ctx),
@@ -153,6 +142,30 @@ async def test_clarification_must_ask_for_actual_missing_prerequisite():
             tasks,
             source_message="Build PC",
             conversation_revision=0,
+        )
+    prepared = prepare_waiting_publication(
+        terminal,
+        base_snapshot(ctx),
+        ctx,
+        tasks,
+        source_message="Build PC",
+        conversation_revision=0,
+        build_mutation_allowed=True,
+    )
+    assert prepared.clarification.missing_fields == [
+        "BUDGET_REQUIRED",
+        "USE_CASE_REQUIRED",
+    ]
+    terminal["clarification"]["missing_fields"] = ["MADE_UP"]
+    with pytest.raises(ValueError, match="actual missing prerequisites"):
+        prepare_waiting_publication(
+            terminal,
+            base_snapshot(ctx),
+            ctx,
+            tasks,
+            source_message="Build PC",
+            conversation_revision=0,
+            build_mutation_allowed=True,
         )
 
 

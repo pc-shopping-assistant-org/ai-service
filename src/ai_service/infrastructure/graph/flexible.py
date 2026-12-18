@@ -7,6 +7,7 @@ never raw request dictionaries.
 from __future__ import annotations
 
 from time import perf_counter
+from typing import Any
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
@@ -32,6 +33,7 @@ from ai_service.capabilities.assistant.react.contracts import (
     ToolContext,
 )
 from ai_service.capabilities.assistant.react.phases import ReActPhase
+from ai_service.capabilities.assistant.react.route_tasks import independent_of_pending
 from ai_service.capabilities.assistant.react.snapshot_publication import (
     FlexiblePublicationInput,
 )
@@ -62,10 +64,33 @@ from ai_service.infrastructure.graph.flexible_state import (
     FlexibleState,
 )
 from ai_service.infrastructure.observability import observed_async, observed_sync
+from ai_service.infrastructure.providers.failures import (
+    provider_error_details,
+    provider_failure,
+)
 
 
 class _RouterFailure(Exception):
-    """Only inference and schema errors may degrade to a broad offer."""
+    """Only inference and schema errors may degrade to a broad offer.
+
+    ``detail`` carries the provider diagnosis for the trace only; it never reaches routing.
+    """
+
+    def __init__(self, reason: str, detail: dict[str, Any] | None = None) -> None:
+        super().__init__(reason)
+        self.detail = detail or {}
+
+
+def _router_failure_detail(error: BaseException) -> dict[str, Any]:
+    """Safe cause of a failed route (no provider message, which may echo credentials)."""
+    failure = provider_failure(error)
+    details = provider_error_details(error)
+    return {
+        "failure": failure.value if failure is not None else None,
+        "status_code": details["status_code"],
+        "upstream_status": details["upstream_status"],
+        "root_error_type": details["root_error_type"],
+    }
 
 
 def build_flexible_graph(
@@ -187,6 +212,7 @@ def build_flexible_graph(
         data = request.model_dump(mode="json")
         result = None
         reason = "unavailable"
+        failure_detail: dict[str, Any] = {}
         attempted = False
 
         if (
@@ -201,7 +227,9 @@ def build_flexible_graph(
                         TurnRoute.model_validate(await router.route(data))
                     )
                 except Exception as exc:
-                    raise _RouterFailure(type(exc).__name__) from exc
+                    raise _RouterFailure(
+                        type(exc).__name__, _router_failure_detail(exc)
+                    ) from exc
 
             attempted = True
             try:
@@ -216,12 +244,14 @@ def build_flexible_graph(
                 reason = "already_reserved"
             except _RouterFailure as exc:
                 reason = str(exc)
+                failure_detail = exc.detail
         observe_action(
             "turn_route",
             version=policy.router_version,
             reason=reason,
             fallback=not result or not result.relevant(),
             latency_ms=(perf_counter() - started) * 1000,
+            **failure_detail,
         )
         # Empty dict is a durable broad fallback, distinct from not attempted.
         return runtime.bounded(
@@ -291,6 +321,59 @@ def build_flexible_graph(
     )
     builder.add_edge(START, "begin_turn")
     start_agent = "prepare_agent"
+    interpret_entry = "interpret_reply"
+    # A pending reply is routed before it is interpreted, whether or not the turn also registers
+    # tasks: a waiting BUILD keeps its stored tasks (registering is False) and still needs the
+    # route's pending_relation to tell a side read from an answer.
+    awaiting_task_selection = bool(
+        validated_publication
+        and validated_publication.accepted.flexible
+        and validated_publication.accepted.flexible.pending_task_resolution
+    )
+    if not (registering and awaiting_task_selection):
+        # Route once before the agent so the user's tasks can be registered from it.
+        # The topology never depends on the routing setting: whether to route is read
+        # from the run's own stored policy, so a run resumed after a configuration
+        # change still finds every node it was checkpointed in.
+        async def route_first(state: FlexibleState) -> FlexibleState:
+            # One route per turn: a pending reply may already have been routed before
+            # interpretation, and a second attempt would only hit the reservation.
+            if (
+                runtime.policy(state).mode != RoutingMode.LLM
+                or state.get("turn_route") is not None
+            ):
+                return {}
+            return await route_turn(state)
+
+        async def route_pending(state: FlexibleState) -> FlexibleState:
+            # Route first so a free-text reply is read against the stored route, not wording.
+            update = await route_first(state)
+            route = update.get("turn_route", state.get("turn_route"))
+            if (
+                runtime.publication is not None
+                and runtime.publication.dialogue_continuation
+                and independent_of_pending(route)
+            ):
+                update = update | {"side_read": True}
+            return update
+
+        builder.add_node("route_pending", observed_async("route_turn", route_pending))
+        builder.add_conditional_edges(
+            "route_pending",
+            lambda s: "side_read" if s.get("side_read") else "interpret_reply",
+            {"side_read": "prepare_agent", "interpret_reply": "interpret_reply"},
+        )
+        interpret_entry = "route_pending"
+        if not registering and validated_publication:
+            # Fixed tasks (a waiting BUILD keeps its own) never reach register_from_route, yet
+            # BUILD authority and the side-read decision both come from the route. Route here,
+            # before prepare_agent can start a BUILD, so a reply to a pending question is read
+            # against its pending_relation. The route is stored once and reused by the agent.
+            builder.add_node(
+                "route_reply", observed_async("route_turn", route_pending)
+            )
+            builder.add_edge("route_reply", "prepare_agent")
+            start_agent = "route_reply"
     if registering:
         registration_node = "register_request"
         builder.add_node(
@@ -362,6 +445,23 @@ def build_flexible_graph(
             and validated_publication.accepted.flexible.pending_task_resolution
         ):
             start_agent = registration_node
+        else:
+            builder.add_node("route_first", observed_async("route_turn", route_first))
+            builder.add_node(
+                "register_from_route",
+                observed_async(
+                    "register_from_route", clarification.register_from_route
+                ),
+            )
+            builder.add_edge("route_first", "register_from_route")
+            builder.add_conditional_edges(
+                "register_from_route",
+                lambda s: (
+                    "resolve" if (s.get("task_draft") or {}).get("tasks") else "agent"
+                ),
+                {"resolve": "resolve_registered_tasks", "agent": "prepare_agent"},
+            )
+            start_agent = "route_first"
 
     builder.add_conditional_edges(
         "begin_turn",
@@ -370,7 +470,7 @@ def build_flexible_graph(
             "side_read": "prepare_agent",
             ReActPhase.STARTED.code: start_agent,
             ReActPhase.WAITING_INPUT.code: terminal,
-            ReActPhase.INTERPRET_REPLY.code: "interpret_reply",
+            ReActPhase.INTERPRET_REPLY.code: interpret_entry,
             ReActPhase.READY_TO_PUBLISH.code: terminal,
         },
     )

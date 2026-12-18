@@ -18,16 +18,28 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
+from test_build_authority_graph import build_route
 from test_flexible_outcomes import fact_result
 from test_flexible_publication import base_snapshot
-from test_p0_build_authorization_and_tasks import KeyboardCatalog
+from test_p0_build_authorization_and_tasks import (
+    SHOPPING,
+    KeyboardCatalog,
+    routed,
+    stored,
+)
 from test_react_graph import Budget
 from test_react_research_tools import MockSearchClient, MockWebPageReader
 from test_react_tools import context
 from test_react_tools import state as build_state
 from test_requirement_pipeline import rows
 from test_saved_build_explanation import saved_context
+from test_turn_routing import route as intents
 
+from ai_service.capabilities.assistant.react.action_policy import (
+    RequestIntent,
+    RouteClause,
+    TurnRoute,
+)
 from ai_service.capabilities.assistant.react.actions import (
     AskClarificationAction,
     FinalAnswerAction,
@@ -56,6 +68,7 @@ from ai_service.capabilities.assistant.react.publication import (
 )
 from ai_service.capabilities.assistant.react.published_state import (
     FlexiblePublishedState,
+    build_authority_digest,
 )
 from ai_service.capabilities.assistant.react.snapshot_publication import (
     FlexiblePublicationInput,
@@ -76,6 +89,21 @@ from ai_service.capabilities.pc_builder.application.service import (
 )
 from ai_service.infrastructure.graph.flexible import build_flexible_graph
 from ai_service.infrastructure.providers.react_model import build_react_request
+
+
+def pending_reply_route(
+    kind: RequestIntent, quote: str, relation: str | None, *, sources=()
+) -> TurnRoute:
+    """The router's reading of a reply to an open BUILD question (typed, never wording)."""
+    return TurnRoute(
+        clauses=[RouteClause(kind=kind, quote=quote)] if kind == RequestIntent.BUILD else [],
+        intents=[] if kind == RequestIntent.BUILD else [kind],
+        slots=[],
+        sources=list(sources),
+        mutation_intent=kind == RequestIntent.BUILD,
+        requires_clarification=False,
+        pending_relation=relation,
+    )
 
 
 class MultiProductCatalog(KeyboardCatalog):
@@ -122,7 +150,9 @@ class MultiProductCatalog(KeyboardCatalog):
         return [self.product]
 
 
-def _pending_build_clarification_snapshot(ctx, *, task_message: str = "Build PC chơi game."):
+def _pending_build_clarification_snapshot(
+    ctx, *, task_message: str = "Build PC chơi game.", provenance: bool = True
+):
     accepted = base_snapshot(ctx)
     task_msg_id = uuid4()
     accepted.flexible = FlexiblePublishedState(
@@ -143,6 +173,12 @@ def _pending_build_clarification_snapshot(ctx, *, task_message: str = "Build PC 
             question="Bạn dự kiến ngân sách khoảng bao nhiêu cho bộ PC này?",
             missing_fields=["BUDGET_REQUIRED"],
         ),
+        # Runtime-written provenance; a legacy or polluted pending has none.
+        build_authority=build_authority_digest(
+            ctx.conversation_id, task_msg_id, task_message, accepted.requirement_state.revision
+        )
+        if provenance
+        else None,
     )
     return accepted, task_msg_id
 
@@ -179,7 +215,9 @@ async def test_pending_build_to_standalone_shopping_then_resume_build_3_turns(
     )
     accepted0 = base_snapshot(ctx)
     b1 = FlexiblePublicationInput.for_request(accepted0, t1_req, owner=ctx.account_id)
-    assert b1.build_mutation_allowed() is True
+    t1_route = build_route(t1_msg)
+    assert b1.build_mutation_allowed() is False  # no route, no authority
+    assert b1.build_mutation_allowed(route=stored(t1_route)) is True
 
     class Turn1Model:
         async def decide(self, msg, transcript, allowed, repair, tool_ctx=None):
@@ -213,6 +251,7 @@ async def test_pending_build_to_standalone_shopping_then_resume_build_3_turns(
         conversation_revision=0,
         publication=b1,
         task_catalog=catalog,
+        **routed(t1_route),
     )
     term1 = await flow1.ainvoke(t1_req.execution_input())
     accepted1 = revalidate_flexible_publication(
@@ -238,9 +277,14 @@ async def test_pending_build_to_standalone_shopping_then_resume_build_3_turns(
         message=side_message,
     )
     b2 = FlexiblePublicationInput.for_request(accepted1, t2_req, owner=ctx.account_id)
-    assert b2.build_mutation_allowed() is False
-    assert b2.pending_build_continuation_available() is True
-    assert b2.pending_build_continuation_task_id() == pending_task_id
+    # The router reads the shopping reply as independent of the pending question: a side read.
+    t2_route = pending_reply_route(RequestIntent.SEARCH, side_message, "INDEPENDENT")
+    assert b2.build_mutation_allowed(route=stored(t2_route)) is False
+    # The pending BUILD continues only for a CONTINUE route; the independent one never reaches it.
+    assert b2.pending_build_continuation_task_id(route=stored(t2_route)) is None
+    assert b2.pending_build_continuation_task_id(
+        route=stored(pending_reply_route(RequestIntent.BUILD, side_message, "CONTINUE"))
+    ) == pending_task_id
 
     class LeakyThenSideShopModel:
         def __init__(self) -> None:
@@ -249,9 +293,10 @@ async def test_pending_build_to_standalone_shopping_then_resume_build_3_turns(
         async def decide(self, msg, transcript, allowed, repair, tool_ctx=None):
             self.step += 1
             assert tool_ctx.build_mutation_allowed is False
-            assert tool_ctx.pending_build_continuation_available is True
+            assert tool_ctx.pending_build_continuation_available is False
+            assert tool_ctx.read_only_turn is True
             if self.step == 1:
-                # Wrong: tries propose_requirements without continuation_task_id!
+                # Wrong: tries propose_requirements on a side read where it is not offered.
                 return normalize_control(
                     ToolCall(
                         call_id="bad_propose",
@@ -310,6 +355,7 @@ async def test_pending_build_to_standalone_shopping_then_resume_build_3_turns(
         Budget(),
         conversation_revision=1,
         publication=b2,
+        **routed(t2_route),
     )
     term2 = await flow2.ainvoke(t2_req.execution_input())
     accepted2 = revalidate_flexible_publication(
@@ -342,8 +388,10 @@ async def test_pending_build_to_standalone_shopping_then_resume_build_3_turns(
         message=t3_msg,
     )
     b3 = FlexiblePublicationInput.for_request(accepted2, t3_req, owner=ctx.account_id)
-    assert b3.build_mutation_allowed() is False
-    assert b3.pending_build_continuation_task_id() == pending_task_id
+    t3_route = pending_reply_route(RequestIntent.BUILD, t3_msg, "CONTINUE")
+    assert b3.build_mutation_allowed(route=stored(t3_route)) is False
+    assert b3.pending_build_continuation_task_id() is None  # no route, no continuation
+    assert b3.pending_build_continuation_task_id(route=stored(t3_route)) == pending_task_id
 
     class ResumeBuildModel:
         async def decide(self, msg, transcript, allowed, repair, tool_ctx=None):
@@ -405,6 +453,7 @@ async def test_pending_build_to_standalone_shopping_then_resume_build_3_turns(
         Budget(),
         conversation_revision=2,
         publication=b3,
+        **routed(t3_route),
     )
     term3 = await flow3.ainvoke(t3_req.execution_input())
     accepted3 = revalidate_flexible_publication(
@@ -443,6 +492,12 @@ async def test_pending_build_continuation_structural_rejection_vs_semantic_miscl
         message=msg,
     )
     binding = FlexiblePublicationInput.for_request(accepted, req, owner=ctx.account_id)
+    # Only a route that reads the reply as answering the pending question can continue it.
+    cont = stored(pending_reply_route(RequestIntent.BUILD, "dưới 2tr", "CONTINUE"))
+    independent = stored(pending_reply_route(RequestIntent.SEARCH, msg, "INDEPENDENT"))
+    assert binding.pending_build_continuation_task_id() is None
+    assert binding.pending_build_continuation_task_id(route=independent) is None
+    assert binding.pending_build_continuation_task_id(route=cont) == pending_id
 
     # 1. Wrong continuation_task_id is structurally rejected at both runtime and publication.
     wrong_id_action = normalize_control(
@@ -480,8 +535,8 @@ async def test_pending_build_continuation_structural_rejection_vs_semantic_miscl
             [CompletionRequirement(kind="BUILD", constraints_revision=0)],
             user_receipts=[wrong_receipt],
             user_message=msg,
-            build_mutation_allowed=binding.build_mutation_allowed(),
-            expected_continuation_task_id=binding.pending_build_continuation_task_id(),
+            build_mutation_allowed=binding.build_mutation_allowed(route=cont),
+            expected_continuation_task_id=binding.pending_build_continuation_task_id(route=cont),
         )
 
     # 2. Honest boundary documentation: if a model explicitly supplies the exact
@@ -521,13 +576,29 @@ async def test_pending_build_continuation_structural_rejection_vs_semantic_miscl
         [CompletionRequirement(kind="BUILD", constraints_revision=0)],
         user_receipts=[spoofed_receipt],
         user_message=msg,
-        build_mutation_allowed=binding.build_mutation_allowed(),
-        expected_continuation_task_id=binding.pending_build_continuation_task_id(),
+        build_mutation_allowed=binding.build_mutation_allowed(route=cont),
+        expected_continuation_task_id=binding.pending_build_continuation_task_id(route=cont),
     )
     assert any(
         g.predicate == "budget" and g.value.amount == 2_000_000
         for g in bound_ctx.requirements.goals.values()
     )
+
+    # 3. The same spoofed proposal under a route that does not continue the pending question
+    # (independent, or no route at all) gets no continuation authority and is rejected.
+    for other in (independent, None):
+        with pytest.raises(ValueError, match="not authorized"):
+            bind_publication_context(
+                accepted,
+                ctx,
+                [CompletionRequirement(kind="BUILD", constraints_revision=0)],
+                user_receipts=[spoofed_receipt],
+                user_message=msg,
+                build_mutation_allowed=binding.build_mutation_allowed(route=other),
+                expected_continuation_task_id=binding.pending_build_continuation_task_id(
+                    route=other
+                ),
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -559,6 +630,10 @@ async def test_case_b_five_turn_category_switches_zero_build_leakage():
         assert binding.build_mutation_allowed() is False
         assert binding.pending_build_continuation_available() is False
 
+        # A lookup turn is routed as shopping, which rules BUILD out; a clarifying reply is routed
+        # as general conversation, which leaves a proposal eligible (staging only).
+        turn_route = SHOPPING if mode == "search" else intents("GENERAL")
+
         class TurnModel:
             def __init__(self, m: str, q: str | None, turn_rev: int) -> None:
                 self.m = m
@@ -566,9 +641,12 @@ async def test_case_b_five_turn_category_switches_zero_build_leakage():
                 self.turn_rev = turn_rev
 
             async def decide(self, message, transcript, allowed, repair, tool_ctx=None):
-                assert ControlName.PROPOSE_REQUIREMENTS.value not in (
-                    tool_ctx.offered_controls or ()
-                )
+                assert tool_ctx.build_mutation_allowed is False
+                assert tool_ctx.pending_build_continuation_available is False
+                if self.m == "search":
+                    assert ControlName.PROPOSE_REQUIREMENTS.value not in (
+                        tool_ctx.offered_controls or ()
+                    )
                 if self.m == "respond":
                     return FlexibleDecision(action=RespondAction(text="Bạn muốn tìm mẫu nào?"))
                 if not transcript:
@@ -606,6 +684,7 @@ async def test_case_b_five_turn_category_switches_zero_build_leakage():
             conversation_revision=rev,
             publication=binding,
             task_catalog=catalog,
+            **routed(turn_route),
         )
         term = await flow.ainvoke(req.execution_input())
         accepted = revalidate_flexible_publication(
@@ -634,7 +713,9 @@ async def test_case_b_five_turn_category_switches_zero_build_leakage():
 async def test_legacy_polluted_waiting_and_unsupported_repair_fail_closed():
     ctx = context()
     accepted, _ = _pending_build_clarification_snapshot(
-        ctx, task_message="1. Văn phòng 2. Layout 87 3. Cơ 4. Bluetooth 5. Dưới 2tr"
+        ctx,
+        task_message="1. Văn phòng 2. Layout 87 3. Cơ 4. Bluetooth 5. Dưới 2tr",
+        provenance=False,  # legacy or polluted: no runtime proof that BUILD authority held
     )
     req = TurnRequestV2(
         conversation_id=ctx.conversation_id,
@@ -898,6 +979,17 @@ async def test_registered_multi_intent_blocks_cross_task_budget_mixing_and_omitt
         message=msg,
     )
     binding = FlexiblePublicationInput.for_request(accepted, req, owner=ctx.account_id)
+    # Tasks are registered from the route: each clause is one task with its own span.
+    multi_route = TurnRoute(
+        clauses=[
+            RouteClause(kind=RequestIntent.BUILD, quote=msg[:build_span_end]),
+            RouteClause(kind=RequestIntent.SEARCH, quote=msg[ans_span_start:]),
+        ],
+        slots=[],
+        sources=[],
+        mutation_intent=True,
+        requires_clarification=False,
+    )
 
     class MixedBudgetThenFixModel:
         def __init__(self) -> None:
@@ -908,24 +1000,9 @@ async def test_registered_multi_intent_blocks_cross_task_budget_mixing_and_omitt
         async def decide(self, message, transcript, allowed, repair, tool_ctx=None):
             self.step += 1
             if self.step == 1:
-                # Register BUILD + ANSWER with disjoint spans, and try mixing keyboard budget (2M) into BUILD!
+                # The route registered BUILD + ANSWER with disjoint spans; the model tries to
+                # mix the keyboard budget (2M) into BUILD.
                 return FlexibleDecision(
-                    registration=TaskDraftBatch(
-                        tasks=[
-                            {
-                                "kind": "BUILD",
-                                "start": 0,
-                                "end": build_span_end,
-                                "quote": message[:build_span_end],
-                            },
-                            {
-                                "kind": "ANSWER",
-                                "start": ans_span_start,
-                                "end": len(message),
-                                "quote": message[ans_span_start:],
-                            },
-                        ]
-                    ),
                     action=normalize_control(
                         ToolCall(
                             call_id="bad_budget_mix",
@@ -1051,6 +1128,7 @@ async def test_registered_multi_intent_blocks_cross_task_budget_mixing_and_omitt
         conversation_revision=0,
         publication=binding,
         task_catalog=catalog,
+        **routed(multi_route),
     )
     term = await flow.ainvoke(req.execution_input())
     published = revalidate_flexible_publication(
@@ -1116,7 +1194,9 @@ async def test_positive_saved_build_edit_and_lookup_plus_research_without_build_
     b_edit = FlexiblePublicationInput.for_request(
         accepted_saved, edit_req, owner=ctx_saved.account_id
     )
-    assert b_edit.build_mutation_allowed() is True
+    # Direct authority for the edit is the route's anchored BUILD clause, not the wording.
+    assert b_edit.build_mutation_allowed() is False
+    assert b_edit.build_mutation_allowed(route=stored(build_route(edit_msg))) is True
 
     # Positive 21: LOOKUP + RESEARCH unrelated to PC Builder
     ctx_lr = context()
@@ -1275,6 +1355,7 @@ async def test_positive_genuine_build_unsupported_accessory_then_user_clears_it(
         conversation_revision=0,
         publication=b1,
         task_catalog=catalog,
+        **routed(build_route(msg1)),
     )
     term1 = await flow1.ainvoke(req1.execution_input())
     accepted1 = revalidate_flexible_publication(
@@ -1301,7 +1382,13 @@ async def test_positive_genuine_build_unsupported_accessory_then_user_clears_it(
         message=msg2,
     )
     b2 = FlexiblePublicationInput.for_request(accepted1, req2, owner=ctx.account_id)
-    assert b2.pending_build_continuation_task_id() == accepted1.flexible.task_message_id
+    # The reply answers the pending question: the router says CONTINUE; wording alone never does.
+    t2_route = pending_reply_route(RequestIntent.BUILD, msg2, "CONTINUE")
+    assert b2.pending_build_continuation_task_id() is None
+    assert (
+        b2.pending_build_continuation_task_id(route=stored(t2_route))
+        == accepted1.flexible.task_message_id
+    )
 
     class ClearAndBuildModel:
         async def decide(self, msg, transcript, allowed, repair, tool_ctx=None):
@@ -1353,6 +1440,7 @@ async def test_positive_genuine_build_unsupported_accessory_then_user_clears_it(
         Budget(),
         conversation_revision=1,
         publication=b2,
+        **routed(t2_route),
     )
     term2 = await flow2.ainvoke(req2.execution_input())
     accepted2 = revalidate_flexible_publication(

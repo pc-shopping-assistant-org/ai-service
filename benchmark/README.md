@@ -88,6 +88,46 @@ BENCHMARK_REQUEST_TIMEOUT=120
 BENCHMARK_OUTPUT_DIR=benchmark/results
 ```
 
+**Optional Gemini key failover**
+
+Set `BENCHMARK_GEMINI_API_KEYS=first-key,second-key` in the ignored
+`benchmark/.env`. A nonempty list overrides the single key. Whitespace,
+duplicates and blank entries are ignored. One distinct key keeps legacy behavior.
+Use only credentials authorized for the configured endpoint. Keys in the
+same Google project share quota.
+
+The CLI keeps the active key across cases. HTTP 429 suspends it for
+`Retry-After` or `BENCHMARK_GEMINI_KEY_COOLDOWN` seconds (default 60).
+HTTP 401 or a structured `API_KEY_INVALID` disables it for this process.
+Other 400/403 errors do not rotate keys. Timeouts and 5xx retain the current key.
+Switching uses the existing two retries. A router call has zero retries, so
+its replacement key applies to the next call. Preflight only lists models.
+
+If all credentials become unavailable, the runner exits before checkpointing
+the interrupted case. After cooldown or updating credentials, replace
+`--run-id NAME` with `--resume-run NAME` and keep the other arguments unchanged.
+Key availability is process-local. Resume starts with the first configured key.
+
+**Optional Gemini model failover**
+
+Set `BENCHMARK_GEMINI_FALLBACK_MODELS=gemini-3.1-flash-lite` or a comma-separated
+list. By default each scenario starts on the primary model. HTTP 503 advances to the next
+model on the same credential for the rest of that scenario. Requests retain
+the existing retry limits, including zero retries on TurnRoute. When no more
+fallbacks exist, normal 5xx handling applies. Other status codes do not switch
+models. Preflight checks model listings only, which cannot guarantee generation.
+
+Set `BENCHMARK_GEMINI_SELECTION=random` to sample one available key and shuffle
+the model order independently at the start of each scenario. The pair stays
+fixed across turns until a failover. Repeated draws can select the same pair.
+Use `ordered` (default) for reproducible model ordering. Give random runs a
+distinct run ID and keep the selection mode unchanged on resume.
+
+Reports label the entire configured chain. Inspect `model_failover` and the
+`requested_model` and `provider_model` fields on `model_response` for actual usage.
+Keep the chain unchanged on resume. For a single-model baseline, run with
+`BENCHMARK_GEMINI_FALLBACK_MODELS=""` in the shell and use a separate run ID.
+
 **OpenAI-Compatible Gateway / Proxy:**
 
 ```env

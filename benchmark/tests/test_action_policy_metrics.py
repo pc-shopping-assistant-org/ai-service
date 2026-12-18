@@ -115,3 +115,60 @@ async def test_benchmark_transport_does_not_retry_router(monkeypatch):
     assert len(calls) == 1
     assert not model.events
     assert calls[0]["response_format"]["json_schema"]["name"] == "TurnRoute"
+
+
+def _row(trace):
+    return CaseEvaluation(
+        run_id="D",
+        trace_id="trace",
+        case_id="case",
+        group="test",
+        classification="LLM",
+        model_name="scripted",
+        outcome="PASS",
+        trace=trace,
+    )
+
+
+def test_repairs_are_counted_by_code_apart_from_routing_recovery():
+    repair = {"event": "react_repair", "count": 1, "code": "MISSING_EVIDENCE"}
+    trace = [
+        {"event": "action_offer", "tools": ["a"], "eligible_tools": ["a"], "controls": []},
+        repair,
+        {
+            "event": "action_offer",
+            "tools": ["a"],
+            "eligible_tools": ["a"],
+            "controls": [],
+            "widened": "missing_evidence_recovery",
+        },
+        {"event": "action_rejected", "reason": "NOT_OFFERED"},
+        {"event": "routing_recovery", "action": "search_catalog"},
+        {"event": "react_repair", "count": 2, "code": "INVALID_ACTION"},
+        {"event": "react_repair", "count": 3, "code": "INVALID_ACTION"},
+    ]
+    report = action_policy_summary([_row(trace)], mode="D", model="scripted")
+    assert report["react_repairs"] == 3
+    assert report["validation_repairs"] == 2
+    assert report["validation_repairs_by_code"] == {
+        "MISSING_EVIDENCE": 1,
+        "INVALID_ACTION": 1,
+    }
+    assert report["routing_recoveries"] == 1
+    assert report["routing_recovery_repairs"] == 1
+    assert report["offer_widenings"] == {"missing_evidence_recovery": 1}
+
+
+def test_router_fallback_causes_keep_older_traces_readable():
+    trace = [
+        {"event": "turn_route", "fallback": True, "reason": "ExecutionFailed",
+         "failure": "UPSTREAM_SERVER_ERROR", "status_code": 503, "latency_ms": 1},
+        {"event": "turn_route", "fallback": True, "reason": "ExecutionFailed", "latency_ms": 1},
+        {"event": "turn_route", "fallback": False, "reason": "classified", "latency_ms": 1},
+    ]
+    report = action_policy_summary([_row(trace)], mode="D", model="scripted")
+    assert report["router_fallbacks"] == 2
+    assert report["router_fallback_causes"] == {
+        "ExecutionFailed:UPSTREAM_SERVER_ERROR:503": 1,
+        "ExecutionFailed:-:-": 1,
+    }

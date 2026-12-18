@@ -996,3 +996,12 @@ def test_failed_graph_turn_preserves_model_calls_tool_calls_and_repairs_telemetr
     assert err_ev["model_calls"] == graph_ev["model_calls"]
     assert err_ev["repairs"] == graph_ev["repairs"]
     assert response.usage["total_tokens"] > 0
+
+    # The tool trace survives the failure, ahead of the error; scoring still sees none.
+    tool_events = [ev for ev in trace if ev.get("event") == "tool_result"]
+    assert [ev["tool"] for ev in tool_events] == ["search_catalog"]
+    assert tool_events[0]["result"]["status"] == "COMPLETED"
+    assert trace.index(tool_events[0]) < trace.index(err_ev)
+    repairs = [ev for ev in trace if ev.get("event") == "react_repair"]
+    assert repairs
+    assert all(isinstance(ev["missing_fields"], list) and "reason" in ev for ev in repairs)

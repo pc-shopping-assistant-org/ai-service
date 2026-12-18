@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
+from test_build_authority_graph import build_route
 from test_flexible_contracts import pending_proposal
 from test_flexible_publication import base_snapshot
 from test_flexible_unit_continuation import pending_amount
@@ -19,10 +20,15 @@ from test_react_tools import Catalog, context
 from test_react_tools import state as build_state
 from test_requirement_pipeline import rows
 from test_saved_build_explanation import saved_context
+from test_turn_routing import Router
+from test_turn_routing import route as intents
 
 from ai_service.capabilities.assistant.react.action_policy import (
+    ActionPolicyConfig,
+    RequestIntent,
+    RouteClause,
+    TurnRoute,
     derive_build_mutation_authority,
-    requests_build,
 )
 from ai_service.capabilities.assistant.react.actions import (
     AskClarificationAction,
@@ -59,6 +65,7 @@ from ai_service.capabilities.assistant.react.publication import (
 )
 from ai_service.capabilities.assistant.react.published_state import (
     FlexiblePublishedState,
+    build_authority_digest,
 )
 from ai_service.capabilities.assistant.react.snapshot_publication import (
     FlexibleExecutionContext,
@@ -82,6 +89,22 @@ from ai_service.capabilities.pc_builder.application.service import (
 )
 from ai_service.infrastructure.graph.flexible import build_flexible_graph
 from ai_service.infrastructure.providers.react_model import build_react_request
+
+
+def routed(route) -> dict:
+    """Graph arguments that give the run a stored route: the only source of BUILD authority."""
+    return {
+        "router": Router(route),
+        "action_policy": ActionPolicyConfig(routing_mode="llm"),
+    }
+
+
+def stored(route: TurnRoute) -> dict:
+    return route.model_dump(mode="json")
+
+
+# The standalone shopping route: the router ruled BUILD out, whatever the wording was.
+SHOPPING = intents("SEARCH", sources=["STORE"])
 
 
 class KeyboardCatalog(Catalog):
@@ -246,6 +269,7 @@ async def test_p0_repro_standalone_keyboard_blocks_mutation_and_recovers_to_cata
         conversation_revision=0,
         publication=binding,
         task_catalog=catalog,
+        **routed(SHOPPING),
     )
     terminal = await flow.ainvoke(request.execution_input())
     published = revalidate_flexible_publication(
@@ -304,7 +328,8 @@ async def test_p0_repro_turn2_bo_on_corrupted_non_build_waiting_clarification_ca
         async def decide(self, msg, transcript, allowed, repair, tool_ctx=None):
             assert not transcript  # BUILD_PC did NOT auto-execute!
             assert tool_ctx.build_mutation_allowed is False
-            assert ControlName.PROPOSE_REQUIREMENTS.value not in (tool_ctx.offered_controls or ())
+            # No route and no runtime provenance: a proposal is eligible only for staging.
+            assert tool_ctx.pending_build_continuation_available is False
             return FlexibleDecision(action=RespondAction(text="Bạn muốn mình tìm sản phẩm nào trong shop?"))
 
     service = PCBuildApplicationService()
@@ -586,6 +611,16 @@ async def test_shopping_during_pending_build_does_not_grant_mutation_authority(p
     binding = FlexiblePublicationInput.for_request(accepted, request, owner=ctx.account_id)
     side_read = pending_kind == "side_read_clarification"
     assert binding.build_mutation_allowed(side_read=side_read) is False
+    # A shopping reply is a side read only when the route says it is independent of the pending
+    # question; otherwise it stays unclear and never reaches the pending BUILD.
+    shopping = TurnRoute(
+        intents=[RequestIntent.SEARCH],
+        sources=[],
+        slots=[],
+        mutation_intent=False,
+        requires_clarification=False,
+        pending_relation="INDEPENDENT" if side_read else "UNCLEAR",
+    )
 
     class SideShopModel:
         def __init__(self) -> None:
@@ -618,32 +653,30 @@ async def test_shopping_during_pending_build_does_not_grant_mutation_authority(p
                     message,
                     tool_ctx,
                 )
-            if side_read:
-                if not transcript:
-                    return FlexibleDecision(
-                        action={
-                            "kind": "CALL_TOOL",
-                            "call": {
-                                "call_id": "sr",
-                                "name": "search_catalog",
-                                "arguments": {"query": "bàn phím"},
-                            },
-                        }
-                    )
+            if not side_read and self.step == 2:
+                # The forced proposal was rejected, not staged; the routed lookup is still owed.
+                assert repair is not None and repair.code == "INVALID_ACTION"
+            if not transcript:
                 return FlexibleDecision(
                     action={
-                        "kind": "FINAL_ANSWER",
-                        "outcome": "ANSWERED",
-                        "answer": {
-                            "text": "Keychron K8",
-                            "evidence_refs": transcript[-1].result.evidence_refs,
+                        "kind": "CALL_TOOL",
+                        "call": {
+                            "call_id": "sr",
+                            "name": "search_catalog",
+                            "arguments": {"query": "bàn phím"},
                         },
-                        "supporting_tool_call_ids": ["sr"],
                     }
                 )
-            assert repair is not None and repair.code == "INVALID_ACTION"
             return FlexibleDecision(
-                action=RespondAction(text="Bạn muốn tìm bàn phím layout nào? Cấu hình PC đang chờ vẫn được giữ nguyên.")
+                action={
+                    "kind": "FINAL_ANSWER",
+                    "outcome": "ANSWERED",
+                    "answer": {
+                        "text": "Keychron K8",
+                        "evidence_refs": transcript[-1].result.evidence_refs,
+                    },
+                    "supporting_tool_call_ids": ["sr"],
+                }
             )
 
     service = PCBuildApplicationService()
@@ -655,6 +688,7 @@ async def test_shopping_during_pending_build_does_not_grant_mutation_authority(p
         Budget(),
         conversation_revision=1,
         publication=binding,
+        **routed(shopping),
     )
     terminal = await flow.ainvoke(request.execution_input())
     published = revalidate_flexible_publication(
@@ -732,6 +766,7 @@ async def test_saved_build_plus_unrelated_shopping_preserves_build_and_requireme
         conversation_revision=2,
         publication=binding,
         task_catalog=catalog,
+        **routed(SHOPPING),
     )
     terminal = await flow.ainvoke(request.execution_input())
     published = revalidate_flexible_publication(
@@ -754,21 +789,38 @@ async def test_saved_build_plus_unrelated_shopping_preserves_build_and_requireme
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("message", "saved", "direct"), [
-    ("Build PC văn phòng 20 triệu", False, True),
-    ("Build PC và tìm bàn phím", False, True),
-    ("Build PC và tra cứu driver", False, True),
-    ("Thay GPU trong cấu hình sang RTX 4070", True, True),
-    ("Tư vấn cấu hình 20 triệu chơi Valorant", False, False),
-    ("Cần máy tính làm đồ họa 3D tầm 30 triệu", False, False),
-    ("Sửa GPU trong saved build", True, False),
-    ("Đổi sang RTX 5070 đi", True, False),
-    ("Mua GPU", False, False),
-    ("Mua RAM", False, False),
-    ("Mua SSD", True, False),
+def clauses(*pairs: tuple[RequestIntent, str]) -> TurnRoute:
+    return TurnRoute(
+        clauses=[RouteClause(kind=kind, quote=quote) for kind, quote in pairs],
+        slots=[],
+        sources=[],
+        mutation_intent=any(kind == RequestIntent.BUILD for kind, _ in pairs),
+        requires_clarification=False,
+    )
+
+
+# (message, saved, route). Direct authority comes only from an anchored BUILD clause of the
+# stored route. No route (router off, timed out, malformed) fails closed whatever the wording;
+# a shopping route rules BUILD out.
+@pytest.mark.parametrize(("message", "saved", "route"), [
+    ("Build PC văn phòng 20 triệu", False,
+     clauses((RequestIntent.BUILD, "Build PC văn phòng 20 triệu"))),
+    ("Build PC và tìm bàn phím", False,
+     clauses((RequestIntent.BUILD, "Build PC"), (RequestIntent.SEARCH, "tìm bàn phím"))),
+    ("Build PC và tra cứu driver", False,
+     clauses((RequestIntent.BUILD, "Build PC"), (RequestIntent.DRIVER, "tra cứu driver"))),
+    ("Thay GPU trong cấu hình sang RTX 4070", True,
+     clauses((RequestIntent.BUILD, "Thay GPU trong cấu hình sang RTX 4070"))),
+    ("Tư vấn cấu hình 20 triệu chơi Valorant", False, None),
+    ("Cần máy tính làm đồ họa 3D tầm 30 triệu", False, None),
+    ("Sửa GPU trong saved build", True, None),
+    ("Đổi sang RTX 5070 đi", True, None),
+    ("Mua GPU", False, SHOPPING),
+    ("Mua RAM", False, SHOPPING),
+    ("Mua SSD", True, SHOPPING),
 ])
 @pytest.mark.asyncio
-async def test_fresh_request_authority_without_injected_tasks(message, saved, direct):
+async def test_fresh_request_authority_without_injected_tasks(message, saved, route):
     ctx = saved_context() if saved else context()
     accepted = base_snapshot(ctx)
     if saved:
@@ -778,18 +830,26 @@ async def test_fresh_request_authority_without_injected_tasks(message, saved, di
         message=message,
     )
     binding = FlexiblePublicationInput.for_request(accepted, request, owner=ctx.account_id)
-    assert binding.build_mutation_allowed() is direct
-    assert not binding.build_mutation_allowed(side_read=True)
-    assert binding.pending_build_continuation_task_id() is None
+    direct = route is not None and any(
+        clause.kind == RequestIntent.BUILD for clause in getattr(route, "clauses", [])
+    )
+    stored_route = stored(route) if route is not None else None
+    # Without the route the very same message grants nothing.
+    assert not binding.build_mutation_allowed()
+    assert binding.build_mutation_allowed(route=stored_route) is direct
+    assert not binding.build_mutation_allowed(side_read=True, route=stored_route)
+    assert binding.pending_build_continuation_task_id(route=stored_route) is None
     assert binding.authorizes_build(
         admitted_continuation=False, resolution_reply=False, side_read=False,
+        route=stored_route,
     ) is direct
     if direct:
         return
 
     class AskWithoutMutation:
         async def decide(self, msg, transcript, allowed, repair, tool_ctx=None):
-            assert ControlName.PROPOSE_REQUIREMENTS.value not in tool_ctx.offered_controls
+            if route is not None:
+                assert ControlName.PROPOSE_REQUIREMENTS.value not in tool_ctx.offered_controls
             assert not tool_ctx.build_mutation_allowed
             return FlexibleDecision(action=RespondAction(text="Bạn muốn mình tư vấn theo hướng nào?"))
 
@@ -798,6 +858,7 @@ async def test_fresh_request_authority_without_injected_tasks(message, saved, di
     graph = build_flexible_graph(
         AskWithoutMutation(), ToolDispatcher(catalog, service), ctx, [], Budget(),
         conversation_revision=0, publication=binding, task_catalog=catalog,
+        **(routed(route) if route is not None else {}),
     )
     terminal = await graph.ainvoke(request.execution_input())
     published = revalidate_flexible_publication(
@@ -816,15 +877,18 @@ async def test_fresh_request_authority_without_injected_tasks(message, saved, di
     assert not published.flexible or published.flexible.status != "WAITING_INPUT"
 
 
-def test_genuine_implicit_build_fails_closed_under_conservative_requests_build_guard():
-    """Conservative containment: unchanged requests_build() does not match implicit
-    phrasing without explicit build verbs; mutation authority fails closed instead
-    of leaking into standalone shopping."""
+def test_genuine_implicit_build_without_a_route_is_only_staged():
+    """Without a validated route there is no direct authority (fail closed), but the model may
+    still propose: the proposal is staged for confirmation, never admitted directly."""
     implicit_message = "Cần máy tính làm đồ họa 3D tầm 30 triệu"
-    assert requests_build(implicit_message) is False
     assert derive_build_mutation_authority(implicit_message) is False
     ctx = context()
+    # A bare context exposes no BUILD control at all; the graph marks a turn the route did not
+    # rule out as eligible to propose. Eligibility is never authority.
     assert ControlName.PROPOSE_REQUIREMENTS not in allowed_controls([], ctx, None, implicit_message)
+    ctx.build_proposal_allowed = True
+    assert ControlName.PROPOSE_REQUIREMENTS in allowed_controls([], ctx, None, implicit_message)
+    assert ctx.build_mutation_allowed is False
 
 
 # ---------------------------------------------------------------------------
@@ -850,10 +914,15 @@ async def test_multi_turn_clarification_standalone_shopping_and_genuine_build_co
     # Part B: Genuine build clarification continuation allows answering missing budget automatically.
     ctx_build = context()
     accepted = base_snapshot(ctx_build)
+    pending_task_id = uuid4()
     accepted.flexible = FlexiblePublishedState(
         conversation_id=ctx_build.conversation_id,
-        task_message_id=uuid4(),
+        task_message_id=pending_task_id,
         task_message="Build PC",
+        # Runtime-written provenance: the BUILD authority held when this question was asked.
+        build_authority=build_authority_digest(
+            ctx_build.conversation_id, pending_task_id, "Build PC", accepted.requirement_state.revision
+        ),
         status="WAITING_INPUT",
         waiting_message="Bạn dự kiến ngân sách khoảng bao nhiêu và dùng PC làm gì?",
         waiting_tasks=[
@@ -874,8 +943,18 @@ async def test_multi_turn_clarification_standalone_shopping_and_genuine_build_co
         message="30 triệu",
     )
     binding = FlexiblePublicationInput.for_request(accepted, request, owner=ctx_build.account_id)
-    assert binding.build_mutation_allowed() is False
-    assert binding.pending_build_continuation_available() is True
+    # The route says the reply answers the pending question; the wording alone never does.
+    answers_pending = TurnRoute(
+        clauses=[RouteClause(kind=RequestIntent.BUILD, quote="30 triệu")],
+        slots=[],
+        sources=[],
+        mutation_intent=True,
+        requires_clarification=False,
+        pending_relation="CONTINUE",
+    )
+    assert binding.build_mutation_allowed(route=stored(answers_pending)) is False
+    assert binding.pending_build_continuation_available() is False
+    assert binding.pending_build_continuation_available(route=stored(answers_pending)) is True
 
     class BudgetAnswerModel:
         async def decide(self, msg, transcript, allowed, repair, tool_ctx=None):
@@ -915,6 +994,7 @@ async def test_multi_turn_clarification_standalone_shopping_and_genuine_build_co
         Budget(),
         conversation_revision=1,
         publication=binding,
+        **routed(answers_pending),
     )
     terminal = await flow.ainvoke(request.execution_input())
     published = revalidate_flexible_publication(
@@ -1208,6 +1288,7 @@ async def test_legacy_checkpoint_recovery_without_build_mutation_allowed_field()
         conversation_revision=0,
         publication=binding,
         task_catalog=Catalog(),
+        **routed(build_route("Build PC 20 tr")),
     )
     terminal = await flow.ainvoke(request.execution_input())
     # Strip build_mutation_allowed from checkpointed publication_context to simulate a pre-fix checkpoint.

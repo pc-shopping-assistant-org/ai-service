@@ -8,7 +8,6 @@ from test_saved_build_explanation import saved_context
 
 from ai_service.capabilities.assistant.react.action_policy import (
     ActionPolicyConfig,
-    semantic_feedback,
 )
 from ai_service.capabilities.assistant.react.actions import (
     FinalAnswerAction,
@@ -41,7 +40,6 @@ from ai_service.capabilities.pc_builder.application.service import (
 )
 from ai_service.capabilities.web_search.research_contracts import (
     ResearchDriverArgs,
-    ResearchHardwareArgs,
 )
 from ai_service.infrastructure.graph.flexible import build_flexible_graph
 
@@ -112,6 +110,26 @@ async def test_plain_claim_cannot_publish_even_on_revalidation(enabled):
         binding.prepare(result, ctx, [], service, 0)
 
 
+
+def test_plain_text_cannot_carry_a_claim_once_lookup_evidence_exists():
+    # A plain response is conversation, not a result. Verified lookup evidence in the turn does
+    # not make an uncited claim publishable, whatever the claim says.
+    ctx = context()
+    ctx.task_message = INTEL
+    row, _ = source(ctx)
+    # The user asked for a lookup: the claim must cite matching current evidence, and none is cited.
+    with pytest.raises(AnswerValidationError, match="research_hardware"):
+        validate_response(RespondAction(text=CLAIM), ctx, [], [row], user_message=INTEL)
+    # Nothing the user asked needs evidence, yet the turn holds verified lookup evidence and the
+    # text is a claim: it has to go through submit_result so its citations are validated.
+    with pytest.raises(ValueError, match="submit_result"):
+        validate_response(RespondAction(text=CLAIM), ctx, [], [row], user_message="Cảm ơn bạn")
+    # Abstaining is the one plain response that stays possible.
+    assert validate_response(
+        RespondAction(text=ABSTAIN), ctx, [], [row], user_message="Cảm ơn bạn"
+    ).text == ABSTAIN
+
+
 @pytest.mark.parametrize(
     ("quote", "domain", "valid"),
     [
@@ -175,9 +193,6 @@ def test_saved_part_is_a_subject_but_not_current_driver_evidence():
     ctx = saved_context()
     ctx.saved_build.snapshot.parts[0].name = "RX 6600"
     ctx.task_message = "Tìm driver mới nhất cho GPU trong cấu hình đã lưu"
-    assert semantic_feedback(
-        ResearchDriverArgs(component_name="RX 6700"), ctx.task_message, ctx
-    )
     with pytest.raises(AnswerValidationError, match="research_driver"):
         validate_response(
             RespondAction(
@@ -292,9 +307,11 @@ def test_catalog_candidates_are_independent_but_comparisons_require_every_target
 
 @pytest.mark.asyncio
 async def test_driver_clarification_revalidated_as_server_question():
+    from ai_service.capabilities.assistant.react.actions import LookupField
     from ai_service.capabilities.assistant.react.control_actions import (
         normalize_control,
     )
+    from ai_service.capabilities.assistant.react.dialogue import lookup_clarification
 
     ctx = context()
     message = "Tìm driver mới nhất cho RX 6600"
@@ -317,12 +334,12 @@ async def test_driver_clarification_revalidated_as_server_question():
     assert result["repairs"] == 0
     assert not result["ledger"]
     assert "hệ điều hành" in result["response"]["text"]
-    question = RespondAction(text="Bạn đang dùng Windows 10 hay Windows 11?")
-    assert validate_response(question, ctx, [], [], user_message=message).text == result["response"]["text"]
-    untrusted = RespondAction(text="Windows 11 hỗ trợ driver 999, bạn đã cài chưa?")
-    assert validate_response(untrusted, ctx, [], [], user_message=message).text == result["response"]["text"]
+    # Only the server-rendered question for the typed field can be published.
+    typed = lookup_clarification(LookupField.OPERATING_SYSTEM)
+    assert validate_response(typed, ctx, [], [], user_message=message).text == result["response"]["text"]
+    forged = typed.model_copy(update={"text": "Windows 11 hỗ trợ driver 999, bạn đã cài chưa?"})
     with pytest.raises(ValueError):
-        normalize_control(call, [], message + " trên Windows 11", ctx)
+        validate_response(forged, ctx, [], [], user_message=message)
     result["decision"]["action"]["text"] = result["response"]["text"] = "Driver 999 đã phát hành."
     with pytest.raises(ValueError):
         binding.prepare(result, ctx, [], service, 0)
@@ -445,10 +462,8 @@ def test_fields_follow_each_product_and_unknowns_never_echo_model_keys():
 
 
 def test_catalog_exploration_does_not_grant_wrong_subject_evidence():
-    from ai_service.capabilities.assistant.react.contracts import SearchCatalogArgs
 
     question = "Shop có RTX 4060 không?"
-    assert semantic_feedback(SearchCatalogArgs(query="RTX 5060"), question, context()) is None
     product = Catalog().product
     product.name = "RTX 5060"
     product.specifications = {"vram_gb": 8}
@@ -564,26 +579,10 @@ def test_stock_is_not_product_visibility_and_nvme_is_not_any_ssd():
 def test_driver_version_semantics(request_text, version, valid):
     from ai_service.capabilities.assistant.react.web_research import research_requests
 
-    msg = f"{request_text} cho RTX 4070 trên Windows 11"
     args = ResearchDriverArgs(component_name="RTX 4070", version=version)
-    assert (semantic_feedback(args, msg, context()) is None) is valid
     if valid:
         query = research_requests(args, {}, {})[0].query.query
         assert query.endswith(version or "latest")
-
-
-def test_argument_conflicts_and_independent_driver():
-    ctx = context()
-    q = "Theo AMD, TDP của Ryzen 7600 là bao nhiêu?"
-    assert semantic_feedback(ResearchHardwareArgs(model="Ryzen 7 600"), q, ctx)
-    assert not semantic_feedback(ResearchHardwareArgs(model="AMD Ryzen 5 7600"), q, ctx)
-    question = "CPU Ryzen 7600 tương thích với mainboard B650 không? Tìm driver mới nhất cho RX 6600"
-    driver = ResearchDriverArgs(component_name="RX 6600")
-    assert not semantic_feedback(driver, question, ctx)
-    driver.operating_system = "Windows 10"
-    assert semantic_feedback(driver, question, ctx)
-    assert semantic_feedback(driver, question + " Windows 11", ctx)
-    assert not semantic_feedback(driver, question + " Windows 10", ctx)
 
 
 def test_revalidation_rejects_a_catalog_only_answer_for_official_specs():

@@ -62,6 +62,49 @@ def action_turn_measurement(
     return measurement
 
 
+def repair_breakdown(results: list[TestCaseEvaluation]) -> dict[str, Any]:
+    """Count ``react_repair`` by code, apart from the repair a routing recovery issues.
+
+    A tool-level routing recovery emits ``routing_recovery`` and then its own
+    ``react_repair`` (INVALID_ACTION); that repair is attributed to the recovery, not to
+    validation. The MISSING_EVIDENCE widening emits no event of its own, so it is read from
+    the ``widened`` field of the offers.
+    """
+    validation: Counter[str] = Counter()
+    recovery_repairs = 0
+    widenings: Counter[str] = Counter()
+    for row in results:
+        previous = ""
+        for event in row.trace:
+            if event["event"] == "react_repair":
+                if previous == "routing_recovery":
+                    recovery_repairs += 1
+                else:
+                    validation[str(event.get("code"))] += 1
+            elif event["event"] == "action_offer" and event.get("widened"):
+                widenings[str(event["widened"])] += 1
+            previous = event["event"]
+    return {
+        "validation_repairs": sum(validation.values()),
+        "validation_repairs_by_code": dict(validation),
+        "routing_recovery_repairs": recovery_repairs,
+        "offer_widenings": dict(widenings),
+    }
+
+
+def router_fallback_causes(results: list[TestCaseEvaluation]) -> dict[str, int]:
+    """Fallbacks by ``reason:failure:status`` (older traces carry the reason only)."""
+    causes: Counter[str] = Counter()
+    for row in results:
+        for event in row.trace:
+            if event["event"] == "turn_route" and event.get("fallback"):
+                causes[
+                    f"{event.get('reason')}:{event.get('failure') or '-'}:"
+                    f"{event.get('status_code') or '-'}"
+                ] += 1
+    return dict(causes)
+
+
 def action_policy_summary(
     results: list[TestCaseEvaluation], *, mode: str, model: str
 ) -> dict[str, Any]:
@@ -122,6 +165,7 @@ def action_policy_summary(
         "routing_recall": relevant / eligible if eligible else None,
         "routing_precision": relevant / exposed if exposed else None,
         "router_fallbacks": sum(e["fallback"] for e in routes),
+        "router_fallback_causes": router_fallback_causes(results),
         "router_responses": len(router_responses),
         "router_latency_ms": sum(e["latency_ms"] for e in routes),
         "router_tokens": sum(e["usage"]["total_tokens"] for e in router_responses)
@@ -163,7 +207,10 @@ def action_policy_summary(
         "case_latency_p95_ms": percentile(0.95),
         "broad_fallbacks": sum(bool(e.get("broad_fallback")) for e in offers),
         "routing_recoveries": event_counts["routing_recovery"],
+        # Retained for artifact compatibility: the runtime no longer emits semantic_repair.
         "semantic_repairs": event_counts["semantic_repair"],
+        "react_repairs": event_counts["react_repair"],
+        **repair_breakdown(results),
         "rejections": dict(
             Counter(e["reason"] for e in events if e["event"] == "action_rejected")
         ),

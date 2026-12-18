@@ -19,15 +19,9 @@ from .contracts import (
     ResearchResult,
     SearchWebResult,
     ToolContext,
-    ToolName,
     ToolRecord,
 )
-from .evidence_requirements import (
-    _os,
-    evidence_needs,
-    non_claim,
-    require_evidence,
-)
+from .evidence_requirements import non_claim, require_evidence
 from .published_state import FlexiblePublishedState
 from .submissions import is_negative_lookup_result, is_unavailable_tool_result
 from .task_resolution import public_task_options
@@ -62,19 +56,15 @@ def pending_context(
     )
 
 
-def lookup_clarification(message: str, context: ToolContext) -> RespondAction | None:
-    """Only the server supplies the question. This cannot complete a business task."""
-    if context.completion_requirements or not context.execution_allowed or not context.read_catalog_allowed:
-        return None
-    needs = evidence_needs(message, context)
-    if len(needs) != 1 or needs[0].tool != ToolName.RESEARCH_DRIVER or _os(needs[0].clause):
-        return None
-    if context.history and _os(context.history[-1].user_text.casefold()):
-        return None
-    return RespondAction(
-        text="Bạn đang dùng hệ điều hành nào và phiên bản nào?",
-        clarification_fields=[LookupField.OPERATING_SYSTEM.value],
-    )
+LOOKUP_QUESTIONS: dict[LookupField, str] = {
+    LookupField.OPERATING_SYSTEM: "Bạn đang dùng hệ điều hành nào và phiên bản nào?",
+    LookupField.PRODUCT_MODEL: "Bạn cho mình tên hoặc mã model đầy đủ của thiết bị nhé?",
+}
+
+
+def lookup_clarification(field: LookupField) -> RespondAction:
+    """The server renders the question for a typed missing field; the model never authors it."""
+    return RespondAction(text=LOOKUP_QUESTIONS[field], clarification_fields=[field.value])
 
 
 def validate_response(
@@ -87,7 +77,9 @@ def validate_response(
     user_message: str | None = None,
 ) -> ConversationResponse:
     action = RespondAction.model_validate(action.model_dump())
-    if required and not continuing_pending:
+    clarifying = bool(action.clarification_fields)
+    # A typed clarification asks for a missing input; it never completes or replaces a task.
+    if required and not continuing_pending and not clarifying:
         raise ValueError("A response cannot replace a requested business result")
     if not context.execution_allowed or not context.read_catalog_allowed:
         raise ValueError("Conversation execution is not authorized")
@@ -96,17 +88,14 @@ def validate_response(
         context = context.model_copy(update={"task_message": user_message})
     if (action.specs or action.catalog_bindings) and not action.evidence_refs:
         raise ValueError("Specification fields require catalog evidence")
-    # Older models can ask about the missing input in plain text. Only the
-    # trusted question is published, so candidate phrasing and numbers are irrelevant.
-    if action.clarification_fields or (
-        not current and action == RespondAction(text=action.text) and action.text.endswith("?")
-        and _os(action.text.casefold())
-    ):
-        expected = lookup_clarification(user_message or context.task_message or "", context)
-        if expected and not current and (not action.clarification_fields or action == expected):
-            return ConversationResponse(text=expected.text)
-        if action.clarification_fields:
+    if clarifying:
+        fields = [LookupField(value) for value in action.clarification_fields if value in LookupField]
+        if len(fields) != len(action.clarification_fields) or len(fields) != 1:
             raise ValueError("Invalid lookup clarification")
+        expected = lookup_clarification(fields[0])
+        if current or action != expected:
+            raise ValueError("Invalid lookup clarification")
+        return ConversationResponse(text=expected.text)
     if action.evidence_refs or not non_claim(action.text):
         require_evidence(
             user_message or context.task_message or "", context,

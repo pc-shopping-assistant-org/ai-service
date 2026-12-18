@@ -24,7 +24,11 @@ class BenchmarkConfig:
     # Gemini is served through an OpenAI-compatible provider endpoint.
     gemini_model: str = "gemini-3.5-flash-lite"
     gemini_base_url: str = "http://127.0.0.1:8045/v1"
-    gemini_api_key: str = ""
+    gemini_api_key: str = field(default="", repr=False)
+    gemini_api_keys: tuple[str, ...] = field(default=(), repr=False)
+    gemini_key_cooldown: int = 60
+    gemini_fallback_models: tuple[str, ...] = ()
+    gemini_selection: str = "ordered"
 
     qwen_model: str = "Qwen/Qwen3.5-9B"
     qwen_base_url: str = "http://localhost:8000/v1"
@@ -75,10 +79,15 @@ class BenchmarkConfig:
             errors.append("BENCHMARK_REPETITIONS must be >= 1")
         if self.max_react_turns < 1:
             errors.append("BENCHMARK_MAX_REACT_TURNS must be >= 1")
+        if self.gemini_key_cooldown <= 0:
+            errors.append("BENCHMARK_GEMINI_KEY_COOLDOWN must be positive")
+        if self.gemini_selection not in {"ordered", "random"}:
+            errors.append("BENCHMARK_GEMINI_SELECTION must be ordered or random")
         if (
             require_credentials
             and "gemini" in self.target_models
             and not self.gemini_api_key
+            and not self.gemini_api_keys
         ):
             errors.append("BENCHMARK_GEMINI_API_KEY is required for a Gemini run")
         if (
@@ -100,6 +109,17 @@ def load_config() -> BenchmarkConfig:
         ),
         gemini_api_key=os.getenv(
             "BENCHMARK_GEMINI_API_KEY", os.getenv("GEMINI_API_KEY", "")
+        ),
+        gemini_api_keys=tuple(dict.fromkeys(
+            key.strip() for key in os.getenv("BENCHMARK_GEMINI_API_KEYS", "").split(",")
+            if key.strip()
+        )),
+        gemini_key_cooldown=int(os.getenv("BENCHMARK_GEMINI_KEY_COOLDOWN", "60")),
+        gemini_selection=os.getenv("BENCHMARK_GEMINI_SELECTION", "ordered").strip().lower(),
+        gemini_fallback_models=tuple(
+            model.strip()
+            for model in os.getenv("BENCHMARK_GEMINI_FALLBACK_MODELS", "").split(",")
+            if model.strip()
         ),
         qwen_model=os.getenv("BENCHMARK_QWEN_MODEL", "Qwen/Qwen3.5-9B"),
         qwen_base_url=os.getenv("BENCHMARK_QWEN_BASE_URL", "http://localhost:8000/v1"),

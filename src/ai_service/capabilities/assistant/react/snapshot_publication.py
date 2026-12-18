@@ -38,8 +38,6 @@ from ai_service.capabilities.pc_builder.application.service import (
 
 from .action_policy import (
     derive_build_mutation_authority,
-    is_read_request,
-    requests_build,
 )
 from .actions import (
     AskClarificationAction,
@@ -65,7 +63,7 @@ from .publication import (
     prepare_answer_publication,
     snapshot_for_requirements,
 )
-from .published_state import FlexiblePublishedState
+from .published_state import FlexiblePublishedState, build_authority_digest
 from .resolution_reply import (
     FreeAmendmentV2,
     FreeResolutionReplyV2,
@@ -77,7 +75,12 @@ from .resolution_reply import (
     derive_resolution_reply,
     derive_task_reply,
 )
-from .submissions import evidence_requirements
+from .route_tasks import (
+    continues_pending,
+    independent_of_pending,
+    route_projection,
+)
+from .submissions import evidence_requirements, reconcile_registered_tasks
 from .task_resolution import (
     PendingTaskDraft,
     TaskResolution,
@@ -261,8 +264,30 @@ class FlexiblePublicationInput(Contract):
             "accepted_snapshot": None,
         }
 
+    def _pending_build_task_requested(self) -> bool:
+        """A waiting BUILD task whose publication recorded that BUILD authority held.
+
+        The digest binds the pending task, conversation and requirement revision and is
+        written only by accepted_snapshot_for after authorization was revalidated. A
+        legacy or altered snapshot lacks a matching digest and is never continued directly.
+        """
+        pending = self.accepted.flexible
+        return bool(
+            pending is not None
+            and pending.status == "WAITING_INPUT"
+            and any(item.task.kind == "BUILD" for item in pending.task_outcomes)
+            and self.accepted.requirement_state is not None
+            and pending.build_authority
+            == build_authority_digest(
+                pending.conversation_id,
+                pending.task_message_id,
+                pending.task_message,
+                self.accepted.requirement_state.revision,
+            )
+        )
+
     def pending_build_continuation_task_id(
-        self, *, side_read: bool = False
+        self, *, side_read: bool = False, route: Mapping[str, Any] | None = None
     ) -> UUID | None:
         pending = self.accepted.flexible
         if (
@@ -270,27 +295,37 @@ class FlexiblePublicationInput(Contract):
             and not side_read
             and not self.read_only_turn
             and not self.discard_pending
-            and not is_read_request(self.request_message)
+            and continues_pending(route)
             and pending is not None
-            and pending.status == "WAITING_INPUT"
             and pending.clarification is not None
             and pending.pending_proposal is None
             and pending.pending_resolution is None
             and pending.pending_task_resolution is None
-            and any(item.task.kind == "BUILD" for item in pending.task_outcomes)
-            and requests_build(pending.task_message)
+            and self._pending_build_task_requested()
         ):
             return pending.task_message_id
         return None
 
-    def pending_build_continuation_available(self, *, side_read: bool = False) -> bool:
-        return self.pending_build_continuation_task_id(side_read=side_read) is not None
+    def pending_build_continuation_available(
+        self, *, side_read: bool = False, route: Mapping[str, Any] | None = None
+    ) -> bool:
+        return (
+            self.pending_build_continuation_task_id(side_read=side_read, route=route)
+            is not None
+        )
 
-    def build_mutation_allowed(self, *, side_read: bool = False) -> bool:
+    def build_mutation_allowed(
+        self, *, side_read: bool = False, route: Mapping[str, Any] | None = None
+    ) -> bool:
+        """Direct requirement-mutation authority: the one rule shared by runtime and revalidation.
+
+        ``route`` is the turn route stored by the run; revalidation passes the same stored value.
+        """
         if self.dialogue_continuation:
             return False
         return derive_build_mutation_authority(
             self.request_message,
+            route=route,
             read_only_turn=self.read_only_turn or side_read,
             discard_pending=self.discard_pending,
             confirmation=False,
@@ -298,20 +333,18 @@ class FlexiblePublicationInput(Contract):
 
     def authorizes_build(
         self, *, admitted_continuation: bool, resolution_reply: bool, side_read: bool,
+        route: Mapping[str, Any] | None = None,
     ) -> bool:
         """Builder authority, independent of compiler readiness and model task drafts."""
         if self.read_only_turn or side_read or self.discard_pending:
             return False
-        if self.confirmation is not None or self.build_mutation_allowed():
+        if self.confirmation is not None or self.build_mutation_allowed(route=route):
             return True
-        if admitted_continuation and self.pending_build_continuation_available():
+        if admitted_continuation and self.pending_build_continuation_available(route=route):
             return True
-        pending = self.accepted.flexible
         return bool(
             (self.reference_reply or self.unit_reply or self.task_reply or resolution_reply)
-            and pending and pending.status == "WAITING_INPUT"
-            and any(item.task.kind == "BUILD" for item in pending.task_outcomes)
-            and requests_build(pending.task_message)
+            and self._pending_build_task_requested()
         )
 
     def is_side_answer(
@@ -392,9 +425,9 @@ class FlexiblePublicationInput(Contract):
         pending = self.accepted.flexible
         side_read = values.get("side_read", False)
         if side_read and not (
-            self.dialogue_continuation and is_read_request(self.request_message)
+            self.dialogue_continuation and independent_of_pending(values.get("turn_route"))
         ):
-            raise ValueError("Side read must be bound to the stored read request")
+            raise ValueError("Side read must be bound to the stored independent route")
         if side_read and values.get("response") is not None:
             return self.prepare_response(values, context, [], conversation_revision)
         side_answer = self.is_side_answer(values, context, side_read=side_read)
@@ -594,6 +627,7 @@ class FlexiblePublicationInput(Contract):
                 task_message_id=self.task_message_id,
                 task_message=self.task_message,
                 catalog=context.catalog,
+                build_authorized=self._pending_build_task_requested(),
             )
         if values.get("free_task_reply") is not None:
             if (
@@ -746,9 +780,11 @@ class FlexiblePublicationInput(Contract):
             decode_user_requirement_receipt(row, message=self.request_message)
             for row in values.get("user_receipts", [])
         ]
-        mutation_allowed = self.build_mutation_allowed(side_read=side_read)
+        mutation_allowed = self.build_mutation_allowed(
+            side_read=side_read, route=values.get("turn_route")
+        )
         expected_continuation_task_id = self.pending_build_continuation_task_id(
-            side_read=side_read
+            side_read=side_read, route=values.get("turn_route")
         )
         if values.get("task_draft") and (values["task_draft"].get("tasks") or []):
             registered_draft = TaskDraftBatch.model_validate(values["task_draft"])
@@ -814,7 +850,16 @@ class FlexiblePublicationInput(Contract):
             prepared = prepare_answer_publication(
                 values,
                 self.accepted,
-                context.model_copy(update={"task_message": self.task_message}),
+                context.model_copy(
+                    update={
+                        "task_message": self.task_message,
+                        "route": route_projection(
+                            values.get("turn_route"),
+                            self.request_message,
+                            values.get("task_draft"),
+                        ),
+                    }
+                ),
                 tasks,
                 service,
                 accepted_proposal=proposal,
@@ -832,6 +877,7 @@ class FlexiblePublicationInput(Contract):
                 admitted_continuation=bool(user_receipts),
                 resolution_reply=bool(values.get("free_resolution_reply")),
                 side_read=side_read,
+                route=values.get("turn_route"),
             ):
                 raise ValueError("Build publication is not authorized for this turn")
         return accepted_snapshot_for(
@@ -840,6 +886,12 @@ class FlexiblePublicationInput(Contract):
             task_message_id=self.task_message_id,
             task_message=self.task_message,
             catalog=context.catalog,
+            build_authorized=self.authorizes_build(
+                admitted_continuation=bool(user_receipts),
+                resolution_reply=bool(values.get("free_resolution_reply")),
+                side_read=side_read,
+                route=values.get("turn_route"),
+            ),
         )
 
     def prepare_response(
@@ -858,9 +910,12 @@ class FlexiblePublicationInput(Contract):
         continuing = self.dialogue_continuation and not receipts
         mutation_allowed = self.build_mutation_allowed(
             side_read=bool(values.get("side_read", False))
+            ,
+            route=values.get("turn_route"),
         )
         expected_continuation_task_id = self.pending_build_continuation_task_id(
-            side_read=bool(values.get("side_read", False))
+            side_read=bool(values.get("side_read", False)),
+            route=values.get("turn_route"),
         )
         context, tasks = bind_publication_context(
             self.accepted,
@@ -1047,7 +1102,8 @@ def revalidate_flexible_publication(
         draft.validate_source(binding.task_message)
         validate_multi_task_spans(draft)
         mutation_allowed = binding.build_mutation_allowed(
-            side_read=bool(values.get("side_read", False))
+            side_read=bool(values.get("side_read", False)),
+            route=values.get("turn_route"),
         )
         previous_task = (
             binding.accepted.flexible.pending_task_resolution
@@ -1057,7 +1113,7 @@ def revalidate_flexible_publication(
         if (
             any(task.kind == "BUILD" for task in draft.tasks)
             and not mutation_allowed
-            and not (previous_task is not None and requests_build(previous_task.message))
+            and previous_task is None
         ):
             raise ValueError("Unauthorized BUILD task registration")
         resolution = TaskResolution.model_validate(values.get("task_resolution"))
@@ -1138,6 +1194,27 @@ def revalidate_flexible_publication(
             ]
         ):
             raise ValueError("Registration cannot replace accepted continuation tasks")
+        # Same reconciliation as the runtime: routed tasks stay obligations and extra
+        # submitted parts are validated as the model's own supporting tasks.
+        tasks = reconcile_registered_tasks(
+            tasks,
+            values.get("decision"),
+            [ToolRecord.model_validate(row) for row in values.get("ledger", [])],
+            ctx.model_copy(
+                update={
+                    "requirements": type(ctx.requirements).model_validate(
+                        values.get("working_requirements")
+                    ),
+                    "build_mutation_allowed": mutation_allowed,
+                }
+            ),
+            build_authorized=binding.authorizes_build(
+                admitted_continuation=False,
+                resolution_reply=False,
+                side_read=bool(values.get("side_read", False)),
+                route=values.get("turn_route"),
+            ),
+        )
     elif execution.tool_driven:
         working = ctx.model_copy(
             update={
@@ -1145,7 +1222,8 @@ def revalidate_flexible_publication(
                     values.get("working_requirements")
                 ),
                 "build_mutation_allowed": binding.build_mutation_allowed(
-                    side_read=bool(values.get("side_read", False))
+                    side_read=bool(values.get("side_read", False)),
+                    route=values.get("turn_route"),
                 ),
             }
         )
@@ -1157,6 +1235,7 @@ def revalidate_flexible_publication(
                 admitted_continuation=False,
                 resolution_reply=False,
                 side_read=bool(values.get("side_read", False)),
+                route=values.get("turn_route"),
             ),
         )
     elif not request.selected_product_ids and (
@@ -1180,6 +1259,7 @@ def accepted_snapshot_for(
     task_message_id: UUID,
     task_message: str,
     catalog: list[CatalogRowV1] | None = None,
+    build_authorized: bool = False,
 ) -> AcceptedConversationSnapshot:
     if isinstance(prepared, PreparedAnswerPublication):
         published = FlexiblePublishedState(
@@ -1200,6 +1280,16 @@ def accepted_snapshot_for(
             pending_proposal=prepared.pending_proposal,
             pending_resolution=prepared.pending_resolution,
             clarification=prepared.clarification,
+            build_authority=build_authority_digest(
+                conversation_id,
+                task_message_id,
+                task_message,
+                prepared.snapshot.requirement_state.revision,
+            )
+            if build_authorized
+            and prepared.snapshot.requirement_state is not None
+            and any(item.task.kind == "BUILD" for item in prepared.task_outcomes)
+            else None,
             resolution_options=public_resolution_options(
                 prepared.pending_resolution.draft, catalog or []
             )

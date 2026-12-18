@@ -13,7 +13,7 @@ import re
 import sys
 from collections import Counter
 from dataclasses import asdict, replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -22,8 +22,8 @@ import httpx
 import jsonschema
 
 from benchmark.evaluators.catalog_oracle import CatalogOracle
-from .action_policy_metrics import action_policy_summary
 
+from .action_policy_metrics import action_policy_summary
 from .adapters.base import AdapterResponse, BaseModelAdapter, ModelToolCall
 from .adapters.gemini_adapter import GeminiAdapter
 from .adapters.openai_compatible import OpenAICompatibleAdapter
@@ -45,6 +45,10 @@ if hasattr(sys.stdout, "reconfigure"):
 
 
 VIETNAM_TZ = timezone(timedelta(hours=7))
+
+
+def _report_name(adapter: BaseModelAdapter) -> str:
+    return adapter.report_name if isinstance(adapter, GeminiAdapter) else adapter.model_name
 
 
 def _sanitize_slug(value: str) -> str:
@@ -276,6 +280,10 @@ class BenchmarkRunner:
                 self.config.gemini_model,
                 self.config.gemini_base_url,
                 self.config.gemini_api_key,
+                api_keys=self.config.gemini_api_keys,
+                key_cooldown=self.config.gemini_key_cooldown,
+                fallback_models=self.config.gemini_fallback_models,
+                selection=self.config.gemini_selection,
                 **common,
             )
         if model_key.casefold() == "qwen":
@@ -684,7 +692,7 @@ class BenchmarkRunner:
         if self.evaluator.preflight_error(case_data) is not None:
             return self.evaluator.evaluate_test_case(
                 case_data,
-                adapter.model_name,
+                _report_name(adapter),
                 [],
                 repetition,
                 run_id=self.run_id,
@@ -769,7 +777,7 @@ class BenchmarkRunner:
                 break
         return self.evaluator.evaluate_test_case(
             case_data,
-            adapter.model_name,
+            _report_name(adapter),
             turn_evaluations,
             repetition,
             usage=dict(usage),
@@ -806,6 +814,12 @@ class BenchmarkRunner:
             outcomes_to_retry.add("SYSTEM_FAILURE")
         if resume and (checkpoint.exists() or final_results.exists()):
             source = final_results if final_results.exists() else checkpoint
+            if (
+                self.config.gemini_api_keys
+                and checkpoint.exists()
+                and checkpoint.stat().st_mtime_ns > source.stat().st_mtime_ns
+            ):
+                source = checkpoint
             deduplicated: dict[tuple[str, str, int], TestCaseEvaluation] = {}
             for line in source.read_text(encoding="utf-8").splitlines():
                 if not line.strip():
@@ -848,7 +862,7 @@ class BenchmarkRunner:
                 for model_key in order:
                     completion_key = (
                         case.get("benchmark_id", case["id"]),
-                        adapters[model_key].model_name,
+                        _report_name(adapters[model_key]),
                         repetition,
                     )
                     if completion_key in completed:
@@ -870,7 +884,7 @@ class BenchmarkRunner:
                             case_id=case.get("benchmark_id", case["id"]),
                             group=case.get("group", ""),
                             classification=case.get("classification", ""),
-                            model_name=adapters[model_key].model_name,
+                            model_name=_report_name(adapters[model_key]),
                             repetition=repetition,
                             outcome="SYSTEM_FAILURE",
                             error_owner="BENCHMARK_SYSTEM",
@@ -884,6 +898,12 @@ class BenchmarkRunner:
                                     "exception_detail": detail,
                                 }
                             ],
+                        )
+                    pool = getattr(adapters[model_key], "key_pool", None)
+                    if pool and pool.current() is None:
+                        raise SystemExit(
+                            f"Gemini keys unavailable. Previous cases saved. "
+                            f"After cooldown or replacing keys, use --resume-run {self.run_id}"
                         )
                     results.append(result)
                     completed.add(completion_key)
@@ -1083,8 +1103,10 @@ class BenchmarkRunner:
                 {
                     "run_id": self.run_id,
                     "evaluator_version": EVALUATOR_VERSION,
-                    "created_at": datetime.now(timezone.utc).isoformat(),
+                    "created_at": datetime.now(UTC).isoformat(),
                     "models": models,
+                    "gemini_fallback_models": self.config.gemini_fallback_models,
+                    "gemini_selection": self.config.gemini_selection,
                     "repetitions": self.config.repetitions,
                     "action_policy_mode": self.config.action_policy_mode,
                     "routing_mode": self.config.routing_mode,
@@ -1335,16 +1357,21 @@ class BenchmarkRunner:
                 headers["Authorization"] = f"Bearer {api_key}"
             try:
                 async with httpx.AsyncClient(timeout=5) as client:
-                    response = await client.get(f"{base_url}/models", headers=headers)
+                    pool = getattr(adapter, "key_pool", None)
+                    for _ in range(len(self.config.gemini_api_keys) if pool else 1):
+                        if pool:
+                            headers["Authorization"] = f"Bearer {pool.current()}"
+                        response = await client.get(f"{base_url}/models", headers=headers)
+                        if not pool or not pool.reject(response) or not pool.current():
+                            break
                     response.raise_for_status()
                     ids = {
                         str(item.get("id") or "").removeprefix("models/")
                         for item in response.json().get("data", [])
                     }
-                if adapter.model_name.removeprefix("models/") not in ids:
-                    errors.append(
-                        f"{key}: model {adapter.model_name!r} not listed by {base_url}"
-                    )
+                for name in getattr(adapter, "models", (adapter.model_name,)):
+                    if name.removeprefix("models/") not in ids:
+                        errors.append(f"{key}: model {name!r} not listed by {base_url}")
             except (httpx.HTTPError, ValueError, KeyError) as exc:
                 errors.append(
                     f"{key}: model-list preflight failed ({type(exc).__name__})"

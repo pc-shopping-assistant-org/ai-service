@@ -7,17 +7,29 @@ import pytest
 from test_flexible_publication import base_snapshot
 from test_react_graph import Budget
 from test_react_tools import Catalog, context
-from test_requirement_pipeline import rows, state
+from test_requirement_pipeline import rows
+from test_turn_routing import Router
 
+from ai_service.capabilities.assistant.react.action_policy import (
+    ActionPolicyConfig,
+    RequestIntent,
+    RouteClause,
+    TurnRoute,
+)
 from ai_service.capabilities.assistant.react.actions import FlexibleDecision
-from ai_service.capabilities.assistant.react.contracts import CompletionRequirement
+from ai_service.capabilities.assistant.react.contracts import ToolCall
+from ai_service.capabilities.assistant.react.control_actions import normalize_control
 from ai_service.capabilities.assistant.react.snapshot_publication import (
     FlexiblePublicationInput,
 )
 from ai_service.capabilities.assistant.react.tools import ToolDispatcher
+from ai_service.capabilities.assistant.requirements.contracts import (
+    CanonicalRequirementState,
+)
 from ai_service.capabilities.pc_builder.application.service import (
     PCBuildApplicationService,
 )
+from ai_service.config.enums import RoutingMode
 from ai_service.infrastructure.graph.flexible import build_flexible_graph
 from ai_service.infrastructure.providers.tool_projection import observation_json
 
@@ -43,20 +55,42 @@ async def test_catalog_sized_build_preserves_provenance_and_only_projects_chosen
             else part
             for part in parts
         ]
-    trusted = context(state(), rows(parts))
+    # Requirements arrive the way production admits them: the user's own quoted words inside an
+    # anchored BUILD clause of the validated route. build_pc is then started by the application.
+    message = "Build PC chơi game Full HD 30 triệu"
+    trusted = context(CanonicalRequirementState(), rows(parts))
 
     class Model:
         async def decide(self, message, transcript, allowed, repair, context=None):
             if not transcript:
-                return FlexibleDecision(
-                    action={
-                        "kind": "CALL_TOOL",
-                        "call": {
-                            "call_id": "build",
-                            "name": "build_pc",
-                            "arguments": {},
+                return normalize_control(
+                    ToolCall(
+                        call_id="propose",
+                        name="propose_requirements",
+                        arguments={
+                            "items": [
+                                {
+                                    "target": "GOAL",
+                                    "subject": "SETUP",
+                                    "predicate": "budget",
+                                    "operator": "LTE",
+                                    "value": 30_000_000,
+                                    "unit": "VND",
+                                    "quote": "30 triệu",
+                                },
+                                {
+                                    "target": "GOAL",
+                                    "subject": "WORKLOAD",
+                                    "predicate": "use_case",
+                                    "value": "GAMING_1080P",
+                                    "quote": "chơi game Full HD",
+                                },
+                            ]
                         },
-                    }
+                    ),
+                    [],
+                    message,
+                    context,
                 )
             result = transcript[0].result
             projected = json.loads(observation_json(result, 12000))
@@ -81,21 +115,30 @@ async def test_catalog_sized_build_preserves_provenance_and_only_projects_chosen
         Model(),
         ToolDispatcher(Catalog(), PCBuildApplicationService()),
         trusted,
-        [
-            CompletionRequirement(
-                kind="BUILD", constraints_revision=trusted.requirements.revision
-            )
-        ],
+        [],
         Budget(),
         conversation_revision=0,
         publication=FlexiblePublicationInput(
             accepted=base_snapshot(trusted),
             task_message_id=uuid4(),
-            task_message="Build PC",
-            request_message="Build PC",
+            task_message=message,
+            request_message=message,
+        ),
+        task_catalog=Catalog(),
+        router=Router(
+            TurnRoute(
+                clauses=[RouteClause(kind=RequestIntent.BUILD, quote=message)],
+                slots=[],
+                sources=[],
+                mutation_intent=True,
+                requires_clarification=False,
+            )
+        ),
+        action_policy=ActionPolicyConfig(
+            routing_mode=RoutingMode.LLM, routing_recovery=True
         ),
     )
-    terminal = await graph.ainvoke({"message": "Build PC"})
+    terminal = await graph.ainvoke({"message": message})
     assert terminal["answer"]["outcome"] == (
         "BUILT" if metadata_complete else "SEARCH_INCOMPLETE"
     )

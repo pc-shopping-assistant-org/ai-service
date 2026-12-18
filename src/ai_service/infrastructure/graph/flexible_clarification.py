@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ai_service.capabilities.assistant.provenance import canonical_hash
+from ai_service.capabilities.assistant.react.action_policy import TurnRoute
 from ai_service.capabilities.assistant.react.actions import (
     ActionKind,
     decode_flexible_decision,
@@ -23,6 +24,10 @@ from ai_service.capabilities.assistant.react.resolution_reply import (
     apply_task_amendment_receipt,
     derive_resolution_reply,
     derive_task_reply,
+)
+from ai_service.capabilities.assistant.react.route_tasks import (
+    independent_of_pending,
+    resolve_route,
 )
 from ai_service.capabilities.assistant.react.snapshot_publication import (
     FlexibleExecutionContext,
@@ -59,6 +64,7 @@ class ClarificationNodes:
     interpret_reply: AsyncNode
     amend_reply: AsyncNode
     register: AsyncNode
+    register_from_route: AsyncNode
     resolve_registered: AsyncNode
     interpret_task_reply: AsyncNode
     amend_task_reply: AsyncNode
@@ -245,6 +251,59 @@ def build_clarification_nodes(
         draft.validate_source(runtime.publication.task_message)
         return runtime.bounded(state, {"task_draft": draft.model_dump(mode="json")})
 
+    async def register_from_route(state: FlexibleState) -> FlexibleState:
+        """Register the user's tasks from the stored route; never a second model call.
+
+        Fixed tasks, pending lifecycles and every command reply keep their own paths:
+        this only acts on a fresh turn. An unusable route, or no anchored task, registers
+        nothing and the tool-driven path runs exactly as before.
+        """
+        assert runtime.publication is not None
+        publication = runtime.publication
+        pending = publication.accepted.flexible
+        if (
+            publication.dialogue_continuation
+            and not state.get("side_read")
+            and independent_of_pending(state.get("turn_route"))
+        ):
+            # A separate read request while a question is pending: answer it as a read and
+            # leave the pending exactly as it is.
+            return {"side_read": True}
+        if (
+            state.get("side_read")
+            or not state.get("turn_route")
+            or publication.read_only_turn
+            or publication.discard_pending
+            or publication.dialogue_continuation
+            or publication.confirmation is not None
+            or any(
+                (
+                    publication.reference_reply,
+                    publication.unit_reply,
+                    publication.task_reply,
+                )
+            )
+            or (pending is not None and pending.status == "WAITING_INPUT")
+        ):
+            return {}
+        route = TurnRoute.model_validate(state["turn_route"])
+        if not route.relevant():
+            return {}
+        graph = resolve_route(
+            route,
+            publication.task_message,
+            allow_build=publication.build_mutation_allowed(route=state["turn_route"]),
+        )
+        tasks = graph.draft.tasks
+        # One routed lookup is an obligation too (a plain response cannot replace it), so a
+        # single task follows the same path as several. A lone BUILD stays tool-driven: its
+        # authority, receipt and clarification flow is handled by the build path.
+        if not tasks or (len(tasks) == 1 and tasks[0].kind == "BUILD"):
+            return {}
+        return runtime.bounded(
+            state, {"task_draft": graph.draft.model_dump(mode="json")}
+        )
+
     async def resolve_registered(state: FlexibleState) -> FlexibleState:
         assert task_catalog is not None and runtime.publication is not None
         ctx = runtime.current(state)
@@ -357,6 +416,7 @@ def build_clarification_nodes(
         interpret_reply=interpret_reply,
         amend_reply=amend_reply,
         register=register,
+        register_from_route=register_from_route,
         resolve_registered=resolve_registered,
         interpret_task_reply=interpret_task_reply,
         amend_task_reply=amend_task_reply,

@@ -50,8 +50,8 @@ from ai_service.capabilities.assistant.stateful_contracts import (
 )
 
 from .action_policy import (
+    can_stage_requirements,
     has_pending_build_continuation_authority,
-    has_proposal_mutation_authority,
 )
 from .actions import (
     AskClarificationAction,
@@ -450,9 +450,8 @@ def prepare_waiting_publication(
     if action.kind != "PROPOSE_REQUIREMENTS":
         raise ValueError("Waiting artifact requires a proposal or validated question")
     action = ProposeRequirementsAction.model_validate(action.model_dump())
-    if not has_proposal_mutation_authority(
+    if not can_stage_requirements(
         read_only_turn=context.read_only_turn,
-        build_mutation_allowed=mutation_allowed,
         continuation_task_id=action.continuation_task_id,
         expected_continuation_task_id=expected_continuation_task_id,
     ):

@@ -22,6 +22,18 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import httpx
+from langchain_core.messages import (
+    AIMessage,
+    BaseMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+    convert_to_messages,
+)
+from langchain_core.runnables import RunnableLambda
+from langchain_core.utils.function_calling import convert_to_openai_tool
+from pydantic import BaseModel
+
 from ai_service.application.ports.hardware import ComponentCategory, ComponentSpec
 from ai_service.application.ports.stateful_conversation import (
     AcceptedConversationSnapshot,
@@ -40,12 +52,12 @@ from ai_service.capabilities.assistant.provenance import CatalogRowV1, canonical
 from ai_service.capabilities.assistant.react.contracts import (
     CompletionRequirement,
     DialogueTurn,
-    dialogue_product_refs,
     ProductEvidence,
     ReactLimits,
     SavedBuildEvidence,
     ToolContext,
     ToolRecord,
+    dialogue_product_refs,
 )
 from ai_service.capabilities.assistant.react.public_views import public_tool_products
 from ai_service.capabilities.assistant.react.snapshot_publication import (
@@ -75,24 +87,15 @@ from ai_service.infrastructure.providers.react_model import (
 from ai_service.infrastructure.providers.requirement_extractor import (
     NativeRequirementExtractor,
 )
-from langchain_core.messages import (
-    AIMessage,
-    BaseMessage,
-    HumanMessage,
-    SystemMessage,
-    ToolMessage,
-    convert_to_messages,
-)
-from langchain_core.runnables import RunnableLambda
-from langchain_core.utils.function_calling import convert_to_openai_tool
-from pydantic import BaseModel
 
-from .adapters.base import AdapterResponse, ModelToolCall
 from .action_policy_metrics import action_turn_measurement
-from .structured_assertions import extract_published_facts
+from .adapters.base import AdapterResponse, ModelToolCall
+from .adapters.gemini_adapter import GeminiAdapter, GeminiKeyPool
 from .adapters.openai_compatible import OpenAICompatibleAdapter
 from .mock_engine import MockToolEngine
 from .production_contract import canonical_tool_name
+from .structured_assertions import extract_published_facts
+
 
 def extract_published_product_cards(
     ledger: list[dict[str, Any]],
@@ -335,26 +338,67 @@ async def _post_with_transient_retries(
     headers: dict[str, str],
     events: list[dict[str, Any]],
     max_retries: int = 2,
+    key_pool: GeminiKeyPool | None = None,
+    model_chain: list[str] | None = None,
 ) -> httpx.Response:
     """POST with two automatic retries for 429, 5xx and timeouts."""
     retry_number = 0
     while True:
+        rejected = None
+        if model_chain:
+            payload = {**payload, "model": model_chain[0]}
+        if key_pool:
+            key = key_pool.current()
+            if key is None:
+                raise httpx.RequestError("No available Gemini credentials")
+            headers = {**headers, "Authorization": f"Bearer {key}"}
         try:
             response = await client.post(url, json=payload, headers=headers)
+            if key_pool and response.is_error:
+                rejected = key_pool.reject(response)
+                # A proxy may echo credentials in its error body or request ID.
+                response = httpx.Response(
+                    response.status_code,
+                    request=response.request,
+                    headers={"retry-after": response.headers.get("retry-after", "")},
+                )
             response.raise_for_status()
             return response
         except (httpx.TimeoutException, httpx.HTTPStatusError) as exc:
             retryable, reason = _retryable_provider_failure(exc)
+            switched = False
+            if (
+                model_chain and len(model_chain) > 1
+                and isinstance(exc, httpx.HTTPStatusError)
+                and exc.response.status_code == 503
+            ):
+                previous = model_chain.pop(0)
+                events.append({
+                    "event": "model_failover",
+                    "http_status": 503,
+                    "from_model": previous,
+                    "to_model": model_chain[0],
+                    "retry_current_call": retry_number < max_retries,
+                })
+                reason = "model_unavailable"
+            if key_pool and rejected:
+                if key_pool.current() is None:
+                    raise
+                retryable, reason, switched = True, rejected, True
             if not retryable or retry_number >= max_retries:
                 raise
             retry_number += 1
-            delay = _retry_delay_seconds(exc, retry_number)
+            delay = (
+                0.0 if switched or reason == "model_unavailable"
+                else _retry_delay_seconds(exc, retry_number)
+            )
             events.append(
                 {
                     "event": "provider_retry",
                     "retry_number": retry_number,
                     "max_retries": max_retries,
                     "reason": reason,
+                    **({"key_switched": True} if switched else {}),
                     "delay_seconds": delay,
                     **_provider_error_metadata(exc),
                 }
@@ -1038,7 +1082,12 @@ class BenchmarkNativeChatModel:
         top_p: float,
         max_tokens: int,
         transport: httpx.AsyncBaseTransport | None = None,
+        key_pool: GeminiKeyPool | None = None,
+        models: tuple[str, ...] = (),
     ) -> None:
+        self.key_pool = key_pool
+        # bind_tools makes shallow copies. Share the remaining models within this case only.
+        self.model_chain = list(models) if len(models) > 1 else []
         self.model_name = model_name
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
@@ -1168,6 +1217,8 @@ class BenchmarkNativeChatModel:
                 payload=payload,
                 headers=headers,
                 events=self.events,
+                **({"key_pool": self.key_pool} if self.key_pool else {}),
+                **({"model_chain": self.model_chain} if self.model_chain else {}),
                 **({"max_retries": 0} if structured_output == "TurnRoute" else {}),
             )
             data = response.json()
@@ -1230,6 +1281,8 @@ class BenchmarkNativeChatModel:
         }
         event = {
             "event": "model_response",
+            "requested_model": self.model_chain[0] if self.model_chain else self.model_name,
+            "provider_model": data.get("model"),
             "step": 1
             + sum(event.get("event") == "model_response" for event in self.events),
             "text": None if structured_output else wire.get("content") or None,
@@ -1262,7 +1315,7 @@ class BenchmarkNativeChatModel:
             }
         response_metadata: dict[str, Any] = {
             "finish_reason": choice.get("finish_reason"),
-            "model_name": data.get("model") or self.model_name,
+            "model_name": data.get("model") or event["requested_model"],
         }
         if usage:
             response_metadata["token_usage"] = usage
@@ -1288,6 +1341,8 @@ class BenchmarkProductionProvider:
             model_name=adapter.model_name,
             base_url=adapter.base_url,
             api_key=adapter.api_key,
+            key_pool=getattr(adapter, "key_pool", None),
+            models=adapter.start_scenario() if isinstance(adapter, GeminiAdapter) else (),
             timeout=adapter.timeout,
             temperature=float(adapter.kwargs.get("temperature", 0.0)),
             top_p=float(adapter.kwargs.get("top_p", 0.95)),
@@ -1379,6 +1434,36 @@ def _observation(
         normalized["issues"] = payload.get("results") or []
         normalized["power"] = payload.get("power")
     return normalized
+
+
+def _tool_trace_events(state: dict[str, Any]) -> list[dict[str, Any]]:
+    """Tool and control records of a graph state, for a finished or a failed turn."""
+    events: list[dict[str, Any]] = []
+    for record in state.get("ledger") or []:
+        events.append(
+            {
+                "event": "tool_result",
+                "step": record.get("model_step"),
+                "call_id": (record.get("call") or {}).get("call_id"),
+                "tool": (record.get("call") or {}).get("name"),
+                "result": record.get("result"),
+                "working_requirements": state.get("working_requirements"),
+                "state_revision": (state.get("working_requirements") or {}).get(
+                    "revision"
+                ),
+            }
+        )
+    for control in state.get("control_history") or []:
+        events.append(
+            {
+                "event": "control_result",
+                "step": control.get("model_step"),
+                "call_id": (control.get("call") or {}).get("call_id"),
+                "tool": (control.get("call") or {}).get("name"),
+                "code": control.get("code"),
+            }
+        )
+    return events
 
 
 def _final_text(
@@ -1693,6 +1778,8 @@ class ProductionAgentRuntime:
         )
         started = time.perf_counter()
         action_events: list[dict[str, Any]] = []
+        # Last full graph state; survives an exception so a failed turn keeps its tool trace.
+        last_state: dict[str, Any] = {}
         stage = "graph_build"
         try:
             request = TurnRequestV2(
@@ -1708,8 +1795,12 @@ class ProductionAgentRuntime:
             requirement_extractor = NativeRequirementExtractor(self.provider, attempts)
             policy_kwargs: dict[str, Any] = {}
             if self.action_policy_mode in {"C", "D"} or self.routing_mode:
-                from ai_service.capabilities.assistant.react.action_policy import ActionPolicyConfig
-                from ai_service.infrastructure.providers.task_extractor import NativeTaskExtractor
+                from ai_service.capabilities.assistant.react.action_policy import (
+                    ActionPolicyConfig,
+                )
+                from ai_service.infrastructure.providers.task_extractor import (
+                    NativeTaskExtractor,
+                )
 
                 policy_kwargs["router"] = NativeTaskExtractor(self.provider, attempts)
                 policy_kwargs["action_policy"] = ActionPolicyConfig(
@@ -1734,7 +1825,12 @@ class ProductionAgentRuntime:
             )
             stage = "graph_invoke"
             with capture_actions(action_events.append):
-                terminal = await graph.ainvoke({"message": user_input})
+                # Same run as ainvoke (its result is the last "values" chunk).
+                async for last_state in graph.astream(
+                    {"message": user_input}, stream_mode="values"
+                ):
+                    pass
+            terminal = last_state
             elapsed_ms = (time.perf_counter() - started) * 1000
             stage = "accepted_snapshot"
             accepted = AcceptedConversationSnapshot.model_validate(
@@ -1790,30 +1886,7 @@ class ProductionAgentRuntime:
                 *action_events,
                 action_turn_measurement(turn.get("expected", {}), action_events, events, elapsed_ms),
             ]
-            for record in ledger:
-                trace.append(
-                    {
-                        "event": "tool_result",
-                        "step": record.get("model_step"),
-                        "call_id": (record.get("call") or {}).get("call_id"),
-                        "tool": (record.get("call") or {}).get("name"),
-                        "result": record.get("result"),
-                        "working_requirements": terminal.get("working_requirements"),
-                        "state_revision": (
-                            terminal.get("working_requirements") or {}
-                        ).get("revision"),
-                    }
-                )
-            for control in terminal.get("control_history") or []:
-                trace.append(
-                    {
-                        "event": "control_result",
-                        "step": control.get("model_step"),
-                        "call_id": (control.get("call") or {}).get("call_id"),
-                        "tool": (control.get("call") or {}).get("name"),
-                        "code": control.get("code"),
-                    }
-                )
+            trace.extend(_tool_trace_events(terminal))
             stage = "final_text"
             text = _final_text(terminal, accepted)
             current_build_refs = _current_turn_build_refs(ledger, run_id=run_id)
@@ -1870,7 +1943,10 @@ class ProductionAgentRuntime:
             usage: Counter[str] = Counter()
             for event in events:
                 usage.update(event.get("usage") or {})
-            first = next((e for e in events if e.get("structured_output") != "TurnRoute"), {})
+            first = next((
+                e for e in events
+                if e.get("event") == "model_response" and e.get("structured_output") != "TurnRoute"
+            ), {})
             response = AdapterResponse(
                 raw_text=text,
                 tool_calls=calls,
@@ -1930,7 +2006,7 @@ class ProductionAgentRuntime:
                 latency_ms=elapsed,
             )
             control_names = {"propose_requirements", "submit_result", "ask_clarification"}
-            model_calls = len(events)
+            model_calls = sum(e.get("event") == "model_response" for e in events)
             tool_calls = sum(
                 1 for call in partial_calls if call.name not in control_names
             )
@@ -1960,6 +2036,7 @@ class ProductionAgentRuntime:
                     *events,
                     *action_events,
                     action_turn_measurement(turn.get("expected", {}), action_events, events, elapsed),
+                    *_tool_trace_events(last_state),
                     {
                         "event": "production_graph_error",
                         "graph_version": FLEXIBLE_GRAPH_VERSION,

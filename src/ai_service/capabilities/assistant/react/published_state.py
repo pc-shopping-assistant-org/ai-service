@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import Field, StrictInt, model_validator
 
+from ai_service.capabilities.assistant.provenance import canonical_hash
 from ai_service.capabilities.assistant.public_contracts import PublicClarificationV1
 from ai_service.capabilities.assistant.requirements.pending_resolution import (
     PendingResolution,
@@ -18,6 +19,20 @@ from .actions import AskClarificationAction
 from .contracts import ConversationResponse
 from .outcomes import FlexibleAnswer, TaskOutcome
 from .task_resolution import PendingTaskDraft
+
+
+def build_authority_digest(
+    conversation_id: UUID, task_message_id: UUID, task_message: str, revision: int
+) -> str:
+    """Bind BUILD provenance to the exact pending task, conversation and requirement revision."""
+    return canonical_hash(
+        {
+            "conversation_id": str(conversation_id),
+            "task_message_id": str(task_message_id),
+            "task_message": task_message,
+            "constraints_revision": revision,
+        }
+    )
 
 
 class FlexiblePublishedState(Contract):
@@ -43,6 +58,14 @@ class FlexiblePublishedState(Contract):
     )
     resolution_options: PublicClarificationV1 | None = Field(
         default=None, exclude_if=lambda value: value is None
+    )
+    # Set only by the publication that verified BUILD authority when it created this pending
+    # BUILD task; see build_authority_digest. Absent on legacy snapshots, which therefore
+    # never regain direct authority by continuing them.
+    build_authority: str | None = Field(
+        default=None,
+        pattern=r"^[0-9a-f]{64}$",
+        exclude_if=lambda value: value is None,
     )
 
     @property

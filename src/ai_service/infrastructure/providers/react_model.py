@@ -138,7 +138,8 @@ REACT_SYSTEM_PROMPT = (
     "and ask for an explicit build or edit request. Never claim it was saved. "
     "Use catalog or research directly for standalone shopping, even during a pending build. "
     "After a control action or repair, continue fulfilling all remaining obligations. "
-    "If required input is missing, reply in plain text to ask for it. "
+    "If required input is missing, ask for it in plain text; when it is the OS or the exact device "
+    "model of a lookup, use ask_clarification so the application words the question. "
     "A core build requires budget and workload. Brand, appearance and paid accessories "
     "are optional; do not delay a requested build to ask about them. "
     "Do not end with a promise to search or build later: work stops when you reply. "
@@ -685,27 +686,29 @@ def _build_react_request_internal(
     limits = limits or ReactLimits()
     records = [ToolRecord.model_validate(item.model_dump()) for item in transcript]
     require_tool_results(records)
-    schemas: list[dict[str, Any]] = [
-        {
-            "name": name.value,
-            "description": _tool_description(name),
-            "parameters": model_tool_schema(TOOL_SCHEMAS[name]),
-        }
-        for name in allowed
-    ]
+    schemas: list[dict[str, Any]] = []
+    for name in allowed:
+        description = _tool_description(name)
+        parameters = model_tool_schema(TOOL_SCHEMAS[name])
+        if parameters.get("description") == description:
+            # The provider receives the tool description once.
+            del parameters["description"]
+        schemas.append(
+            {"name": name.value, "description": description, "parameters": parameters}
+        )
     compact = (
         submission_mode != SubmissionMode.NATIVE and context is not None
         and len(context.completion_requirements) <= 1
     )
-    for name in allowed_controls(records, context, repair, message):
-        schema = model_tool_schema(control_input(name, records))
+    for control in allowed_controls(records, context, repair, message):
+        schema = model_tool_schema(control_input(control, records))
         schema.get("properties", {}).pop("kind", None)
         if "required" in schema:
             schema["required"] = [
                 field for field in schema["required"] if field != "kind"
             ]
-        description = CONTROL_DESCRIPTIONS[name]
-        if name == ControlName.SUBMIT_RESULT:
+        description = CONTROL_DESCRIPTIONS[control]
+        if control == ControlName.SUBMIT_RESULT:
             avail_keys = (
                 _available_catalog_spec_keys(
                     records, limits.max_catalog_field_handles
@@ -724,12 +727,12 @@ def _build_react_request_internal(
                         "where N is 1-based in refs; use N: only when a user-requested spec is missing). "
                         f"Available keys: {', '.join(avail_keys)}."
                     )
-        if compact and context is not None and name == ControlName.SUBMIT_RESULT:
+        if compact and context is not None and control == ControlName.SUBMIT_RESULT:
             _compact_submission(schema, records, context)
             description = "Submit grounded results. Use refs for facts, calls for missing data, exact quotes for web sources."
         schemas.append(
             {
-                "name": name.value,
+                "name": control.value,
                 "description": description,
                 "parameters": schema,
             }
@@ -874,6 +877,27 @@ def _build_react_request_internal(
                     **(
                         {"product_ids": [str(pid) for pid in task.product_ids]}
                         if task.product_ids
+                        else {}
+                    ),
+                    # Which part of the message the task covers, so a part can be
+                    # answered under the right task_index.
+                    **(
+                        {"quote": context.requested_tasks.tasks[index].quote}
+                        if context.requested_tasks is not None
+                        and index < len(context.requested_tasks.tasks)
+                        and context.requested_tasks.tasks[index].kind == task.kind
+                        else {}
+                    ),
+                    # Evidence for this task must come from these earlier tasks' outputs.
+                    **(
+                        {"uses": sources}
+                        if (
+                            sources := [
+                                source
+                                for dependent, source in context.task_dependencies
+                                if dependent == index
+                            ]
+                        )
                         else {}
                     ),
                 }

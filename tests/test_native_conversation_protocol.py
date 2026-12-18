@@ -63,9 +63,12 @@ def test_model_request_exposes_small_native_controls_without_decision_envelope()
     by_name = {schema["name"]: schema for schema in schemas}
     assert {"search_catalog", "submit_result"} <= by_name.keys()
     assert "propose_requirements" not in by_name
-    assert "ask_clarification" not in by_name
+    # One answer task may need a missing input (typed field); several tasks never do.
+    assert "ask_clarification" in by_name
+    # The graph sets eligibility from the route; a bare context exposes no BUILD control.
+    eligible = trusted.model_copy(update={"build_proposal_allowed": True})
     _, build_schemas = build_react_request(
-        "Build PC", [], (ToolName.SEARCH_CATALOG,), None, trusted
+        "Build PC", [], (ToolName.SEARCH_CATALOG,), None, eligible
     )
     build_by_name = {schema["name"]: schema for schema in build_schemas}
     assert {
@@ -1024,6 +1027,7 @@ def test_optimize_requirements_converts_case_support_metadata_error_to_search_in
 async def test_prepare_agent_short_circuits_infeasible_build_without_calling_model(
     realistic_catalog,
 ):
+    from test_build_authority_graph import ROUTING, Proposer, routed
     from test_flexible_publication import base_snapshot
     from test_react_graph import Budget
     from test_requirement_pipeline import requirement, rows
@@ -1057,22 +1061,31 @@ async def test_prepare_agent_short_circuits_infeasible_build_without_calling_mod
     service = PCBuildApplicationService()
     catalog = Catalog()
     msg_id = uuid4()
-    message = "Build PC theo yêu cầu đã xác nhận"
+    # The message alone no longer starts a build from the stored requirements: the user's own
+    # routed quote is admitted first, and that admission starts the application build.
+    message = "Build PC RAM 32GB theo yêu cầu đã xác nhận"
 
-    class FailIfCalledModel:
-        async def decide(self, *args, **kwargs):
-            raise AssertionError(
-                "Model must not be called after single-BUILD infeasible outcome"
-            )
+    ram = {
+        "target": "REQUIREMENT",
+        "subject": "RAM",
+        "predicate": "capacity",
+        "operator": "GTE",
+        "value": 32,
+        "unit": "GB",
+        "quote": "RAM 32GB",
+    }
+    model = Proposer(ram)
 
     flow = build_flexible_graph(
-        FailIfCalledModel(),
+        model,
         ToolDispatcher(catalog, service),
         trusted,
         [],
         Budget(),
         conversation_revision=0,
         task_catalog=catalog,
+        router=routed(message),
+        action_policy=ROUTING,
         publication=FlexiblePublicationInput(
             accepted=accepted,
             task_message_id=msg_id,
@@ -1083,7 +1096,10 @@ async def test_prepare_agent_short_circuits_infeasible_build_without_calling_mod
     terminal = await flow.ainvoke({"message": message})
     assert terminal["phase"] == "READY_TO_PUBLISH"
     assert terminal["answer"]["outcome"] == "INFEASIBLE"
-    assert terminal["model_calls"] == 0
+    # One model call admitted the requirement; the infeasible outcome is published without
+    # asking the model again (the other counted call is the route).
+    assert model.calls == 1
+    assert terminal["model_calls"] == 2
 
     revalidated = revalidate_flexible_publication(
         terminal,
