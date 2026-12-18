@@ -394,12 +394,12 @@ def catalog_repair_hint(results: list[ToolResult], refs: list[str]) -> str:
 
 def catalog_feedback(
     message: str, records: list[ToolRecord], refs: list[str],
-    negative_calls: tuple[str, ...] = (),
+    negative_calls: tuple[str, ...] = (), *, required: bool | None = None,
 ) -> str | None:
     """Only current, selected catalog evidence can establish a shop result."""
     from .submissions import matches_lookup, only_other_models
 
-    if not requires_catalog(message):
+    if not (requires_catalog(message) if required is None else required):
         return None
     for row in records:
         if row.call.name not in _CATALOG_READS or not row.result:

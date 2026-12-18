@@ -8,6 +8,8 @@ from ai_service.capabilities.assistant.react.actions import LookupField, Respond
 from ai_service.capabilities.assistant.react.contracts import (
     AnswerCandidate,
     CompletionRequirement,
+    RouteProjection,
+    RoutedClause,
     ToolName,
 )
 from ai_service.capabilities.assistant.react.control_actions import (
@@ -94,11 +96,68 @@ def test_a_history_reference_resolves_through_validated_route_slots(
     product.name, product.price_vnd = name, 5_000_000
     row, answer = _answer_for(product)
     ctx = context()
-    ctx.route_products = route_products
-    message = "Mẫu đó giá bao nhiêu ở shop?"
+    message = "Mẫu đó giá bao nhiêu?"
+    ctx.route = RouteProjection(
+        clauses=[RoutedClause(kind="SEARCH", quote=message)],
+        products=route_products,
+        sources=["STORE"],
+    )
     if supported:
         require_evidence(message, ctx, [row], [answer])
     else:
         with pytest.raises(AnswerValidationError):
             require_evidence(message, ctx, [row], [answer])
     assert ToolName.SEARCH_CATALOG  # the need is a catalog lookup of the resolved product
+
+
+def _routed(message, kind, *, sources=(), products=()):
+    ctx = context()
+    ctx.route = RouteProjection(
+        clauses=[RoutedClause(kind=kind, quote=message)],
+        products=list(products),
+        sources=list(sources),
+    )
+    return ctx
+
+
+def test_a_routed_lookup_is_an_obligation_even_when_the_wording_names_none():
+    from test_turn_evidence import source
+
+    message = "Con này bao nhiêu luồng?"  # no shop, brand or official wording at all
+    ctx = _routed(message, "HARDWARE", sources=["MANUFACTURER"], products=["i5-12400"])
+    page, excerpt = source(ctx, "i5-12400: 12 threads", "www.intel.com")
+    answer = AnswerCandidate(
+        text="Kết quả", evidence_refs=["page"], web_excerpts=[excerpt]
+    )
+    with pytest.raises(AnswerValidationError):
+        require_evidence(message, ctx, [], [answer])
+    require_evidence(message, ctx, [page.result], [answer])
+    # The route asked for the manufacturer: a page outside its domains cannot satisfy it.
+    other, other_excerpt = source(ctx, "i5-12400: 12 threads", "example.org")
+    answer = AnswerCandidate(
+        text="Kết quả", evidence_refs=["page"], web_excerpts=[other_excerpt]
+    )
+    with pytest.raises(AnswerValidationError):
+        require_evidence(message, ctx, [other.result], [answer])
+
+
+def test_store_facts_do_not_satisfy_a_routed_official_request():
+    message = "Con này bao nhiêu luồng?"
+    ctx = _routed(message, "HARDWARE", sources=["MANUFACTURER"], products=["Ryzen 5 7600"])
+    product = Catalog().product
+    product.name, product.specifications = "Ryzen 5 7600", {"threads": 12}
+    row, answer = _answer_for(product)
+    with pytest.raises(AnswerValidationError):
+        require_evidence(message, ctx, [row], [answer])
+
+
+def test_general_or_unrouted_turns_keep_the_wording_floor():
+    from test_turn_evidence import CLAIM, INTEL
+
+    ctx = _routed(INTEL, "GENERAL")  # wrong GENERAL route
+    with pytest.raises(AnswerValidationError, match="research_hardware"):
+        validate_response(RespondAction(text=CLAIM), ctx, [], [], user_message=INTEL)
+    with pytest.raises(AnswerValidationError, match="research_hardware"):
+        validate_response(
+            RespondAction(text=CLAIM), context(), [], [], user_message=INTEL
+        )

@@ -786,6 +786,26 @@ class PendingConversationContext(Contract):
     task_selection: PublicTaskClarificationV1 | None = None
 
 
+class RoutedClause(Contract):
+    kind: Text = Field(max_length=32)
+    quote: Text = Field(max_length=200)
+
+
+class RouteProjection(Contract):
+    """Semantic facts of the validated turn route that validators may not recover from wording.
+
+    The route is advisory for what to offer, but once validated its clauses are the user's
+    tasks. Kinds are RequestIntent values. `intents` are route intents no clause covers (older
+    routes), which apply to the whole message. `products` are verbatim PRODUCT slot quotes: what a
+    reference such as "that one" or "the saved GPU" resolves to.
+    """
+
+    clauses: list[RoutedClause] = Field(default_factory=list, max_length=8)
+    intents: list[Text] = Field(default_factory=list, max_length=10)
+    products: list[Text] = Field(default_factory=list, max_length=16)
+    sources: list[Text] = Field(default_factory=list, max_length=3)
+
+
 class ToolContext(Contract):
     account_id: UUID
     conversation_id: UUID
@@ -831,11 +851,8 @@ class ToolContext(Contract):
     task_registration_open: bool = Field(
         default=False, exclude_if=lambda value: not value
     )
-    # Verbatim PRODUCT slot quotes from the validated turn route: the product a reference such
-    # as "that one" or "the saved GPU" resolves to. Typed data, never read from wording.
-    route_products: list[Text] = Field(
-        default_factory=list, max_length=16, exclude_if=lambda value: not value
-    )
+    # What the validated turn route says about this request (see RouteProjection).
+    route: RouteProjection | None = Field(default=None, exclude_if=lambda value: value is None)
     completion_requirements: list[CompletionRequirement] = Field(
         default_factory=list, max_length=8
     )

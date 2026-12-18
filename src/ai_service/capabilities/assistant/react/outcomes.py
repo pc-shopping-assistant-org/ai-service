@@ -644,8 +644,7 @@ def validate_final_answer(
     records: Sequence[ToolRecord] | None = None,
 ) -> FlexibleAnswer:
     """Canonical final-action policy shared by graph and publication preparation."""
-    from .action_policy import requires_catalog
-    from .evidence_requirements import require_evidence
+    from .evidence_requirements import needs_catalog, require_evidence
 
     if user_message:
         context = context.model_copy(update={"task_message": user_message})
@@ -681,7 +680,7 @@ def validate_final_answer(
         call_id in by_id and _is_failed_web_result(by_id[call_id])
         for call_id in result.supporting_tool_call_ids
     ):
-        catalog_required = requires_catalog(context.task_message or "") or any(
+        catalog_required = needs_catalog(context.task_message or "", context) or any(
             task.kind == "COMPARE" for task in required
         )
         catalog_refs = {
@@ -810,7 +809,7 @@ def _validate_outcome(
             validated.partial_research
             or any(task.kind != "BUILD" for task in required)
             or any(
-                need.tool in _WEB_RESEARCH_TOOLS
+                bool(need.tools & _WEB_RESEARCH_TOOLS)
                 for need in evidence_needs(context.task_message or "", context)
             )
         )

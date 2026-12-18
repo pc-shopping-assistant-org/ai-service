@@ -16,6 +16,7 @@ from ai_service.capabilities.web_search.source_policy import (
 )
 
 from .action_policy import (
+    _CATALOG_READS,
     _FIT,
     _FOLLOWUP_PRICE,
     _MANUFACTURER,
@@ -240,16 +241,40 @@ def _os(text: str) -> set[str]:
 
 def _subject(clause: str, context: ToolContext) -> str:
     """The clause plus the products its references resolve to (validated route slots)."""
-    if context.route_products and not _models(clause):
-        return _fold(" ".join([clause, *context.route_products]))
+    if context.route and context.route.products and not _models(clause):
+        return _fold(" ".join([clause, *context.route.products]))
     return clause
 
 
 @dataclass(frozen=True)
 class EvidenceNeed:
-    tool: ToolName
+    """One requested lookup. Any evidence from `tools` can satisfy it, subject to `official`."""
+
+    tools: frozenset[ToolName]
     clause: str
     subject: str
+    official: bool | None = None
+
+    @property
+    def tool(self) -> ToolName:
+        # Representative tool for hints only; the choice is deterministic, not a mapping.
+        research = self.tools - _CATALOG_READS
+        if research:
+            return min(research, key=lambda t: t.value)
+        return ToolName.SEARCH_CATALOG if ToolName.SEARCH_CATALOG in self.tools else min(
+            self.tools, key=lambda t: t.value
+        )
+
+    def needs_official(self) -> bool:
+        if self.official is not None:
+            return self.official
+        return (
+            official_request(self.clause) and ToolName.RESEARCH_WORKLOAD not in self.tools
+        ) or ToolName.RESEARCH_DRIVER in self.tools
+
+
+def _need(tool: ToolName, clause: str, subject: str) -> EvidenceNeed:
+    return EvidenceNeed(frozenset({tool}), clause, subject)
 
 
 def _in_build_task(clause: str, context: ToolContext) -> bool:
@@ -267,19 +292,57 @@ def _in_build_task(clause: str, context: ToolContext) -> bool:
 
 
 def evidence_needs(message: str, context: ToolContext) -> list[EvidenceNeed]:
+    return _routed_needs(message, context) or _worded_needs(message, context)
+
+
+def _routed_needs(message: str, context: ToolContext) -> list[EvidenceNeed]:
+    """Needs from the validated route: clause kinds and sources, never message wording.
+
+    A kind only says which evidence families can satisfy the lookup (the same lanes the
+    offer already uses); an unrouted, general, unclear, build or comparison clause yields no
+    need here, so the caller falls back to the wording floor or to task validation.
+    """
+    from .action_policy import _LANES, RequestIntent
+
+    route = context.route
+    if route is None:
+        return []
+    entries = [(c.kind, _fold(c.quote)) for c in route.clauses]
+    entries += [(kind, _fold(message)) for kind in route.intents]
+    needs = []
+    for kind, clause in entries:
+        try:
+            intent = RequestIntent(kind)
+        except ValueError:
+            continue
+        if intent in {
+            RequestIntent.GENERAL, RequestIntent.UNCLEAR, RequestIntent.BUILD,
+            RequestIntent.SAVED_BUILD, RequestIntent.COMPARE,
+        }:
+            continue
+        needs.append(EvidenceNeed(
+            frozenset(_LANES[intent]), clause, _subject(clause, context),
+            official=intent == RequestIntent.DRIVER
+            or ("MANUFACTURER" in route.sources and intent != RequestIntent.WORKLOAD),
+        ))
+    return needs
+
+
+def _worded_needs(message: str, context: ToolContext) -> list[EvidenceNeed]:
+    """Wording floor for turns the route cannot describe (no route, general, unclear)."""
     needs = []
     for clause in request_clauses(message):
         subject = _subject(clause, context)
         if _shop_lookup(clause) or (_FOLLOWUP_PRICE.search(clause) and context.history):
-            needs.append(EvidenceNeed(ToolName.SEARCH_CATALOG, clause, subject))
+            needs.append(_need(ToolName.SEARCH_CATALOG, clause, subject))
         driver = _independent_software_request(clause)
         fit = _FIT.search(clause) and (
             _models(subject) or _PART.search(subject) or context.saved_build
         )
         if driver:
-            needs.append(EvidenceNeed(ToolName.RESEARCH_DRIVER, clause, subject))
+            needs.append(_need(ToolName.RESEARCH_DRIVER, clause, subject))
         if fit:
-            needs.append(EvidenceNeed(ToolName.RESEARCH_COMPATIBILITY, clause, subject))
+            needs.append(_need(ToolName.RESEARCH_COMPATIBILITY, clause, subject))
         workload = bool(
             not _in_build_task(clause, context)
             and not driver
@@ -288,9 +351,9 @@ def evidence_needs(message: str, context: ToolContext) -> list[EvidenceNeed]:
             and _WORKLOAD_REQ.search(clause)
         )
         if workload:
-            needs.append(EvidenceNeed(ToolName.RESEARCH_WORKLOAD, clause, subject))
+            needs.append(_need(ToolName.RESEARCH_WORKLOAD, clause, subject))
         elif official_request(clause) and not driver and not fit:
-            needs.append(EvidenceNeed(ToolName.RESEARCH_HARDWARE, clause, subject))
+            needs.append(_need(ToolName.RESEARCH_HARDWARE, clause, subject))
     return needs
 
 
@@ -383,13 +446,21 @@ def _supports(
         or item.constraints_revision != context.requirements.revision
     ):
         return False
-    if need.tool == ToolName.SEARCH_CATALOG:
-        return _catalog(need, item, refs, context, answer, allow_missing_specs)
     payload = item.result
-    models = _models(need.subject)
-    if isinstance(payload, ResearchResult) and payload.tool != need.tool:
+    if isinstance(payload, (CatalogResult, DetailsResult, ComparisonResult)):
+        # Store facts never stand in for an official-source request.
+        return (
+            bool(need.tools & _CATALOG_READS)
+            and not (need.official and ToolName.SEARCH_CATALOG not in need.tools)
+            and _catalog(need, item, refs, context, answer, allow_missing_specs)
+        )
+    if not need.tools - _CATALOG_READS:
         return False
-    manufacturer = _MANUFACTURER.search(need.clause)
+    models = _models(need.subject)
+    if isinstance(payload, ResearchResult) and payload.tool not in need.tools:
+        return False
+    # Routed needs carry the source requirement as data; wording is read only for the floor.
+    manufacturer = None if need.official is not None else _MANUFACTURER.search(need.clause)
     domains = _SOURCES.official_domains(
         need.subject, manufacturer[1] if manufacturer else None
     )
@@ -398,10 +469,7 @@ def _supports(
             domains = _SOURCES.official_domains("Radeon")
         elif any(model.startswith("i") for model in models):
             domains = _SOURCES.official_domains("Intel")
-    official = (
-        (official_request(need.clause) and need.tool != ToolName.RESEARCH_WORKLOAD)
-        or need.tool == ToolName.RESEARCH_DRIVER
-    )
+    official = need.needs_official()
     for page in result_web_pages(payload):
         if page.status != WebPageReadStatus.READABLE or (
             official and not within_domains(page.final_url, domains)
@@ -425,11 +493,11 @@ def _supports(
             need.clause, content, answer
         ):
             continue
-        if need.tool == ToolName.RESEARCH_DRIVER and (
+        if ToolName.RESEARCH_DRIVER in need.tools and (
             not _SOFTWARE.search(content) or not _os(need.clause) <= _os(content)
         ):
             continue
-        if need.tool == ToolName.RESEARCH_COMPATIBILITY and not re.search(
+        if ToolName.RESEARCH_COMPATIBILITY in need.tools and not re.search(
             r"\b(?:compatible|compatibility|supports?|fits?|tuong thich|ho tro|lap duoc)\b",
             content,
         ):
@@ -483,7 +551,7 @@ def ledger_supports_evidence_needs(
     for need in needs:
         supported = False
         for item in current:
-            if need.tool == ToolName.SEARCH_CATALOG:
+            if isinstance(item.result, (CatalogResult, DetailsResult, ComparisonResult)):
                 candidate = AnswerCandidate(
                     text="probe",
                     evidence_refs=list(item.evidence_refs),
@@ -528,14 +596,14 @@ def _unresolved_covers(
     item = entry.result if isinstance(entry, ToolRecord) else entry
     if (
         item is None
-        or item.tool != need.tool
+        or item.tool not in need.tools
         or item.constraints_revision != context.requirements.revision
     ):
         return False
     if is_unavailable_tool_result(item):
         return True
     payload = item.result
-    if need.tool == ToolName.SEARCH_CATALOG and isinstance(payload, CatalogResult):
+    if need.tools & _CATALOG_READS and isinstance(payload, CatalogResult):
         if record is not None:
             return matches_lookup(need.subject, record)
         return same_tool_need_count == 1
@@ -583,7 +651,7 @@ def require_evidence(
     needs = evidence_needs(message, context)
     for need in needs:
         if unresolved:
-            same_tool_count = sum(1 for other in needs if other.tool == need.tool)
+            same_tool_count = sum(1 for other in needs if other.tools == need.tools)
             if any(
                 _unresolved_covers(need, entry, context, same_tool_count)
                 for entry in unresolved
@@ -602,3 +670,11 @@ def require_evidence(
             raise AnswerValidationError(
                 hint, repair_code="MISSING_EVIDENCE", missing_fields=[hint]
             )
+
+
+def needs_catalog(message: str, context: ToolContext) -> bool:
+    """The request asks for a store lookup (route sources and kinds first, wording as floor)."""
+    return any(
+        ToolName.SEARCH_CATALOG in need.tools
+        for need in evidence_needs(message, context)
+    )

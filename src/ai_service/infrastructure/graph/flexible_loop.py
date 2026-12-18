@@ -21,7 +21,6 @@ from ai_service.capabilities.assistant.react.action_policy import (
     can_stage_requirements,
     relevant_offer,
     required_read,
-    requires_catalog,
 )
 from ai_service.capabilities.assistant.react.actions import (
     ActionKind,
@@ -70,6 +69,7 @@ from ai_service.capabilities.assistant.react.dialogue import validate_response
 from ai_service.capabilities.assistant.react.evidence_requirements import (
     evidence_needs,
     ledger_supports_evidence_needs,
+    needs_catalog,
     non_claim,
 )
 from ai_service.capabilities.assistant.react.outcomes import (
@@ -990,7 +990,7 @@ def build_loop_nodes(
             task.kind == "BUILD" for task in ctx.completion_requirements
         )
         if (isinstance(action, (RespondAction, FinalAnswerAction)) and not registered_tasks
-                and requires_catalog(state["message"])
+                and needs_catalog(state["message"], ctx)
                 and not (
                     isinstance(action, RespondAction)
                     and (action.clarification_fields or non_claim(action.text))
@@ -1011,7 +1011,10 @@ def build_loop_nodes(
                 negative_calls = tuple(dict.fromkeys(neg_list))
             else:
                 negative_calls = ()
-            hint = catalog_feedback(state["message"], transcript, refs, negative_calls)
+            hint = catalog_feedback(
+                state["message"], transcript, refs, negative_calls,
+                required=True,
+            )
             if hint:
                 if (
                     isinstance(action, RespondAction)

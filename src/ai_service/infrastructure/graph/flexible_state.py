@@ -43,7 +43,7 @@ from ai_service.capabilities.assistant.react.resolution_reply import (
 )
 from ai_service.capabilities.assistant.react.route_tasks import (
     resolve_route,
-    route_product_quotes,
+    route_projection,
 )
 from ai_service.capabilities.assistant.react.snapshot_publication import (
     FlexibleExecutionContext,
@@ -225,7 +225,7 @@ class FlexibleRuntime:
         # A side read is decided from the stored route (independent_of_pending), never from
         # the wording of the message.
         value.read_only_turn |= bool(state.get("side_read", False))
-        value.route_products = route_product_quotes(state.get("turn_route"))
+        value.route = route_projection(state.get("turn_route"))
         value.requirements = CanonicalRequirementState.model_validate(
             state.get("working_requirements", self.trusted.requirements.model_dump())
         )

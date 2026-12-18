@@ -67,7 +67,7 @@ from .published_state import FlexiblePublishedState, build_authority_digest
 from .route_tasks import (
     continues_pending,
     independent_of_pending,
-    route_product_quotes,
+    route_projection,
 )
 from .resolution_reply import (
     FreeAmendmentV2,
@@ -853,7 +853,7 @@ class FlexiblePublicationInput(Contract):
                 context.model_copy(
                     update={
                         "task_message": self.task_message,
-                        "route_products": route_product_quotes(values.get("turn_route")),
+                        "route": route_projection(values.get("turn_route")),
                     }
                 ),
                 tasks,

@@ -25,6 +25,7 @@ from ai_service.capabilities.assistant.requirements.tasks import (
 from ai_service.capabilities.assistant.source_quotes import quote_span
 
 from .action_policy import RequestIntent, TurnRoute
+from .contracts import RouteProjection, RoutedClause
 
 # Intent to task kind. Several lookup-style intents share the ANSWER kind; the
 # ledger, not this table, decides which evidence completes them.
@@ -285,3 +286,20 @@ def independent_of_pending(route: Mapping[str, Any] | None) -> bool:
     relevant = found[0].relevant()
     return bool(relevant) and RequestIntent.BUILD not in relevant
 
+
+
+def route_projection(route: Mapping[str, Any] | None) -> RouteProjection | None:
+    """The validated route as evidence-validation input; None when absent or invalid."""
+    if not route:
+        return None
+    try:
+        parsed = TurnRoute.model_validate(route)
+    except ValueError:
+        return None
+    covered = {clause.kind for clause in parsed.clauses}
+    return RouteProjection(
+        clauses=[RoutedClause(kind=c.kind.value, quote=c.quote) for c in parsed.clauses],
+        intents=[i.value for i in parsed.intents if i not in covered],
+        products=[s.quote for s in parsed.slots if s.kind == "PRODUCT"][:16],
+        sources=list(parsed.sources),
+    )
