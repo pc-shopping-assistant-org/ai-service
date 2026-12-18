@@ -286,3 +286,15 @@ def test_model_tool_schema_trims_research_aliases_and_server_budget_while_preser
     assert legacy.query == "1440p"
     assert legacy.max_sources == 2
 
+
+
+def test_business_tool_description_is_sent_once_in_provider_payload():
+    from ai_service.capabilities.assistant.react.contracts import ToolName
+
+    _, tools = build_react_request(
+        "Check PSU tier list", [], (ToolName.RESEARCH_HARDWARE,), None, context()
+    )
+    hardware = next(tool for tool in tools if tool["name"] == "research_hardware")
+    assert hardware["description"]
+    assert "description" not in hardware["parameters"]
+    assert "properties" in hardware["parameters"]

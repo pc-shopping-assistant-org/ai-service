@@ -685,14 +685,16 @@ def _build_react_request_internal(
     limits = limits or ReactLimits()
     records = [ToolRecord.model_validate(item.model_dump()) for item in transcript]
     require_tool_results(records)
-    schemas: list[dict[str, Any]] = [
-        {
-            "name": name.value,
-            "description": _tool_description(name),
-            "parameters": model_tool_schema(TOOL_SCHEMAS[name]),
-        }
-        for name in allowed
-    ]
+    schemas: list[dict[str, Any]] = []
+    for name in allowed:
+        description = _tool_description(name)
+        parameters = model_tool_schema(TOOL_SCHEMAS[name])
+        if parameters.get("description") == description:
+            # The provider receives the tool description once.
+            del parameters["description"]
+        schemas.append(
+            {"name": name.value, "description": description, "parameters": parameters}
+        )
     compact = (
         submission_mode != SubmissionMode.NATIVE and context is not None
         and len(context.completion_requirements) <= 1
