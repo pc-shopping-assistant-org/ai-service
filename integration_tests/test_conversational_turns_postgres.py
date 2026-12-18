@@ -6,7 +6,10 @@ from uuid import uuid4
 import pytest
 from agent_task_proposals import WithTaskProposals
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from test_build_authority_graph import ROUTING, build_route
 from test_flexible_graph_postgres import Budget, Catalog, Model
+from test_turn_routing import Router
+from test_turn_routing import route as intents
 
 from ai_service.capabilities.assistant.react.actions import FlexibleDecision
 from ai_service.capabilities.assistant.react.contracts import ToolContext
@@ -79,7 +82,9 @@ def context(conversation_id):
     )
 
 
-async def execute_turn(dsn, ctx, base_ref, accepted, request, model, *, extractor=None):
+async def execute_turn(
+    dsn, ctx, base_ref, accepted, request, model, *, extractor=None, router=None
+):
     products = Products()
     tasks = (
         [row.task for row in accepted.flexible.task_outcomes]
@@ -99,6 +104,8 @@ async def execute_turn(dsn, ctx, base_ref, accepted, request, model, *, extracto
             ),
             task_catalog=products if extractor else None,
             checkpointer=saver,
+            router=router,
+            action_policy=ROUTING if router else None,
         )
         flow = DurableConversationGraph(
             graph, accepted_versions={FLEXIBLE_GRAPH_VERSION}
@@ -213,6 +220,8 @@ async def test_proposal_side_response_then_original_confirmation_after_reopen(
             original,
             Model(propose=True),
             extractor=Extractor(business=True),
+            # The BUILD task the model registers needs the user's anchored BUILD clause.
+            router=Router(build_route(original.message)),
         )
         pending, _ = await reopen_and_revalidate(
             postgres_dsn, first_ref, initial, original, ctx, root
@@ -228,7 +237,15 @@ async def test_proposal_side_response_then_original_confirmation_after_reopen(
         side_ctx = ctx.model_copy(update={"run_id": uuid4()}, deep=True)
         text = "RAM đang đề xuất chưa được áp dụng; bạn có thể cân nhắc theo nhu cầu."
         side_ref = await execute_turn(
-            postgres_dsn, side_ctx, first_ref, pending, question, Respond(text)
+            postgres_dsn,
+            side_ctx,
+            first_ref,
+            pending,
+            question,
+            Respond(text),
+            router=Router(
+                intents("GENERAL").model_copy(update={"pending_relation": "INDEPENDENT"})
+            ),
         )
         side, values = await reopen_and_revalidate(
             postgres_dsn, side_ref, pending, question, side_ctx, first_ref
