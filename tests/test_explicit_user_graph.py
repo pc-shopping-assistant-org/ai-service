@@ -3,12 +3,15 @@ from uuid import uuid4
 
 import pytest
 from agent_task_proposals import WithTaskProposals
+from test_build_authority_graph import build_route
 from test_explicit_user_admission import draft
 from test_flexible_contracts import pending_proposal
 from test_flexible_publication import base_snapshot
 from test_react_graph import Budget
 from test_react_tools import Catalog, context
+from test_turn_routing import Router
 
+from ai_service.capabilities.assistant.react.action_policy import ActionPolicyConfig
 from ai_service.capabilities.assistant.react.actions import FlexibleDecision
 from ai_service.capabilities.assistant.react.contracts import CompletionRequirement
 from ai_service.capabilities.assistant.react.outcomes import TaskOutcome
@@ -135,6 +138,9 @@ async def test_confirmation_then_explicit_edit_replays_in_order_without_mutating
         conversation_revision=13,
         publication=binding,
         task_catalog=products if registered else None,
+        # The user's own BUILD clause is what grants direct authority to the explicit edit.
+        router=Router(build_route(request.message)),
+        action_policy=ActionPolicyConfig(routing_mode="llm"),
     )
     values = await graph.ainvoke(request.execution_input())
     published = binding.prepare(values, ctx, tasks, service, 13)
@@ -276,6 +282,8 @@ async def test_user_admission_updates_working_state_and_rederives_before_publish
         conversation_revision=0,
         publication=binding,
         task_catalog=products,
+        router=Router(build_route(request.message)),
+        action_policy=ActionPolicyConfig(routing_mode="llm"),
     )
     values = await graph.ainvoke(request.execution_input())
     result = revalidate_flexible_publication(

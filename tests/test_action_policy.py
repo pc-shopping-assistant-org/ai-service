@@ -2,13 +2,17 @@ from uuid import uuid4
 
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
+from test_build_authority_graph import build_route
 from test_flexible_graph import ReadModel
 from test_flexible_publication import base_snapshot
 from test_flexible_unit_continuation import pending_amount
 from test_react_graph import Budget
 from test_react_tools import Catalog, context, state
 from test_requirement_pipeline import rows
+from test_turn_routing import Router
+from test_turn_routing import route as intents
 
+from ai_service.capabilities.assistant.react.action_policy import ActionPolicyConfig
 from ai_service.capabilities.assistant.react.actions import (
     ActionKind,
     FlexibleDecision,
@@ -199,15 +203,18 @@ async def test_known_tool_missing_from_offer_cannot_run_after_build(realistic_ca
 
     class Model:
         async def decide(self, message, transcript, allowed, repair, context):
-            assert "search_catalog" not in allowed
+            assert "research_driver" not in allowed
             if len(transcript) == 1:
                 return FlexibleDecision(
                     action={
                         "kind": "CALL_TOOL",
                         "call": {
                             "call_id": "not-offered",
-                            "name": "search_catalog",
-                            "arguments": {"query": "GPU"},
+                            "name": "research_driver",
+                            "arguments": {
+                                "component_name": "RTX 4060",
+                                "software_type": "VGA_DRIVER",
+                            },
                         },
                     }
                 )
@@ -238,6 +245,9 @@ async def test_known_tool_missing_from_offer_cannot_run_after_build(realistic_ca
             task_message=message,
             request_message=message,
         ),
+        # Running the BUILD needs authority, and that comes only from an anchored BUILD clause.
+        router=Router(build_route(message)),
+        action_policy=ActionPolicyConfig(routing_mode="llm", routing_recovery=False),
     )
     result = await graph.ainvoke({"message": message})
     assert catalog.calls == 0
@@ -413,7 +423,6 @@ async def test_filtered_tool_requested_by_the_model_is_recovered_once(
     recovery,
     parallel,
 ):
-    from ai_service.capabilities.assistant.react.action_policy import ActionPolicyConfig
     from ai_service.infrastructure.action_observability import capture_actions
     from ai_service.infrastructure.graph import flexible_loop
 
@@ -490,7 +499,16 @@ async def test_filtered_tool_requested_by_the_model_is_recovered_once(
             task_message=message,
             request_message=message,
         ),
+        # The turn is a compatibility question with an explanation (and a lookup when parallel):
+        # the route rules BUILD out, so no requirement proposal is offered. A second intent keeps
+        # the offer non-empty once the patched filter drops the compatibility tool.
+        router=Router(
+            intents("COMPATIBILITY", "SEARCH")
+            if parallel
+            else intents("COMPATIBILITY", "HARDWARE")
+        ),
         action_policy=ActionPolicyConfig(
+            routing_mode="llm",
             routing_recovery=True,
             semantic_repair=True,
         ),
