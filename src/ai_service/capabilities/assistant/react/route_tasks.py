@@ -1,0 +1,215 @@
+"""Anchor route clauses to the user message and project them onto existing task contracts.
+
+The router only proposes ``(kind, quote, uses)``. Offsets come from ``quote_span``,
+canonical product identities from ``resolve_tasks`` and completion from the ledger.
+Nothing here grants authority or chooses tools: BUILD authority is decided by the
+caller and passed in as ``allow_build``.
+
+Clause identity is the clause's position in ``TurnRoute.clauses``. It is never
+renumbered: a clause that cannot be anchored, is merged into an earlier one, or is
+downgraded keeps its position, so ``uses`` always resolves to the task it named.
+"""
+
+from dataclasses import dataclass
+from enum import StrEnum
+
+from ai_service.capabilities.assistant.requirements.tasks import (
+    TaskDraft,
+    TaskDraftBatch,
+    TaskEvidence,
+    validate_multi_task_spans,
+)
+from ai_service.capabilities.assistant.source_quotes import quote_span
+
+from .action_policy import RequestIntent, TurnRoute
+
+# Intent to task kind. Several lookup-style intents share the ANSWER kind; the
+# ledger, not this table, decides which evidence completes them.
+TASK_KINDS: dict[RequestIntent, str] = {
+    RequestIntent.BUILD: "BUILD",
+    RequestIntent.COMPARE: "COMPARE",
+    RequestIntent.SAVED_BUILD: "EXPLAIN_SAVED_BUILD",
+    RequestIntent.SEARCH: "ANSWER",
+    RequestIntent.HARDWARE: "ANSWER",
+    RequestIntent.COMPATIBILITY: "ANSWER",
+    RequestIntent.WORKLOAD: "ANSWER",
+    RequestIntent.DRIVER: "ANSWER",
+}
+
+
+class DependencyIssue(StrEnum):
+    """Why a ``uses`` edge was dropped. The task itself is unaffected."""
+
+    INVALID_INDEX = "INVALID_INDEX"  # not an earlier clause, duplicate, or self/cycle
+    TARGET_WITHOUT_TASK = "TARGET_WITHOUT_TASK"  # clause produced no task to depend on
+
+
+@dataclass(frozen=True)
+class ResolvedClause:
+    index: int
+    kind: RequestIntent
+    task_index: int | None  # None: no task (unanchored, no task kind, unauthorized BUILD)
+    merged_into: int | None = None  # clause index of the surviving duplicate
+    downgraded: bool = False  # COMPARE without two named products became ANSWER
+
+
+@dataclass(frozen=True)
+class RouteGraph:
+    draft: TaskDraftBatch
+    clauses: tuple[ResolvedClause, ...]
+    # (dependent task index, source task index); source < dependent, so acyclic.
+    edges: tuple[tuple[int, int], ...]
+    issues: tuple[tuple[int, DependencyIssue], ...]
+
+    @property
+    def usable(self) -> bool:
+        return bool(self.draft.tasks)
+
+
+EMPTY = RouteGraph(TaskDraftBatch(tasks=[]), (), (), ())
+
+
+def _trim(message: str, start: int, end: int) -> tuple[int, int] | None:
+    piece = message[start:end]
+    lead = len(piece) - len(piece.lstrip())
+    trail = len(piece) - len(piece.rstrip())
+    start, end = start + lead, end - trail
+    return (start, end) if end > start else None
+
+
+def _without(
+    message: str, outer: tuple[int, int], inner: tuple[int, int]
+) -> tuple[int, int] | None:
+    """Longest side of ``outer`` once the contained ``inner`` span is cut out."""
+    sides = [
+        side
+        for side in (
+            _trim(message, outer[0], inner[0]),
+            _trim(message, inner[1], outer[1]),
+        )
+        if side is not None
+    ]
+    return max(sides, key=lambda side: side[1] - side[0], default=None)
+
+
+def resolve_route(
+    route: TurnRoute, message: str, *, allow_build: bool
+) -> RouteGraph:
+    """Project route clauses onto ``TaskDraftBatch``; unusable routes return ``EMPTY``."""
+    spans: dict[int, tuple[int, int]] = {}
+    for index, clause in enumerate(route.clauses):
+        if clause.kind not in TASK_KINDS:
+            continue
+        if clause.kind == RequestIntent.BUILD and not allow_build:
+            continue
+        try:
+            found = quote_span(message, clause.quote, allow_repeated=True)
+        except ValueError:
+            continue
+        spans[index] = (found["start"], found["end"])
+
+    # A BUILD quote that swallows another task would hand it the BUILD budget. Cut the
+    # contained task out and keep the longer remainder instead of discarding the route.
+    for build_index, build_span in list(spans.items()):
+        if route.clauses[build_index].kind != RequestIntent.BUILD:
+            continue
+        for other_index, other in spans.items():
+            if (
+                route.clauses[other_index].kind != RequestIntent.BUILD
+                and build_span[0] <= other[0]
+                and other[1] <= build_span[1]
+            ):
+                trimmed = _without(message, build_span, other)
+                if trimmed is None:
+                    del spans[build_index]
+                    break
+                build_span = trimmed
+                spans[build_index] = trimmed
+
+    survivors: dict[int, int] = {}  # clause index -> surviving clause index
+    for index in sorted(spans):
+        survivors[index] = next(
+            (
+                earlier
+                for earlier in sorted(spans)
+                if earlier < index
+                and survivors[earlier] == earlier
+                and route.clauses[earlier].kind == route.clauses[index].kind
+                and spans[earlier][0] < spans[index][1]
+                and spans[index][0] < spans[earlier][1]
+            ),
+            index,
+        )
+
+    product_slots = [slot.quote for slot in route.slots if slot.kind == "PRODUCT"]
+    tasks: list[TaskDraft] = []
+    clauses: list[ResolvedClause] = []
+    task_of: dict[int, int] = {}
+    for index, clause in enumerate(route.clauses):
+        if index not in spans:
+            clauses.append(ResolvedClause(index, clause.kind, None))
+            continue
+        survivor = survivors[index]
+        if survivor != index:
+            clauses.append(
+                ResolvedClause(index, clause.kind, task_of[survivor], merged_into=survivor)
+            )
+            continue
+        start, end = spans[index]
+        kind = TASK_KINDS[clause.kind]
+        subjects: list[TaskEvidence] = []
+        downgraded = False
+        if kind == "COMPARE":
+            seen: set[str] = set()
+            for quote in product_slots:
+                try:
+                    found = quote_span(
+                        message, quote, start=start, end=end, allow_repeated=True
+                    )
+                except ValueError:
+                    continue
+                text = message[found["start"] : found["end"]]
+                if text.casefold() not in seen and len(subjects) < 5:
+                    seen.add(text.casefold())
+                    subjects.append(
+                        TaskEvidence(start=found["start"], end=found["end"], quote=text)
+                    )
+            if len(subjects) < 2:
+                kind, subjects, downgraded = "ANSWER", [], True
+        task_of[index] = len(tasks)
+        tasks.append(
+            TaskDraft(
+                start=start,
+                end=end,
+                quote=message[start:end],
+                kind=kind,  # type: ignore[arg-type]
+                subjects=subjects,
+            )
+        )
+        clauses.append(
+            ResolvedClause(index, clause.kind, task_of[index], downgraded=downgraded)
+        )
+
+    batch = TaskDraftBatch(tasks=tasks)
+    try:
+        batch.validate_source(message)
+        validate_multi_task_spans(batch)
+    except ValueError:
+        return EMPTY
+
+    edges: list[tuple[int, int]] = []
+    issues: list[tuple[int, DependencyIssue]] = []
+    for index, clause in enumerate(route.clauses):
+        dependent = clauses[index].task_index
+        for target in dict.fromkeys(clause.uses):
+            if not 0 <= target < index:
+                issues.append((index, DependencyIssue.INVALID_INDEX))
+                continue
+            source = clauses[target].task_index
+            if source is None or dependent is None:
+                issues.append((index, DependencyIssue.TARGET_WITHOUT_TASK))
+            elif source >= dependent:
+                issues.append((index, DependencyIssue.INVALID_INDEX))
+            elif (dependent, source) not in edges:
+                edges.append((dependent, source))
+    return RouteGraph(batch, tuple(clauses), tuple(edges), tuple(issues))

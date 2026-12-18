@@ -116,7 +116,12 @@ class NativeTaskExtractor:
             "WEB for external research, [] for general concepts. "
             "Use previous context only for explicit references. Copy short exact slot quotes "
             "including numbers and units. Never invent IDs, budget, OS or requirements. "
-            "Use [] for absent slots. Flag clarification only when routing itself is unclear."
+            "Use [] for absent slots. Flag clarification only when routing itself is unclear. "
+            "Also list every separate task of user_message, in order, as clauses "
+            "{kind, quote, uses}: quote is an exact span of user_message covering only that "
+            "task, and uses lists the zero-based positions of EARLIER clauses whose results "
+            "this clause consumes (for example a pronoun that refers to them); use [] "
+            "when it is independent. Never reference a later clause."
         )
         output = await self._generate(
             TurnRoute, prompt, payload, operation=LLMOperation.ACTION_ROUTE, max_retries=0

@@ -6,7 +6,7 @@ from enum import StrEnum
 from typing import Literal, Protocol
 from uuid import UUID
 
-from pydantic import Field, JsonValue, StrictBool, field_validator
+from pydantic import Field, JsonValue, StrictBool, field_validator, model_validator
 
 from ai_service.capabilities.assistant.stateful_contracts import Contract
 from ai_service.capabilities.web_search.research_contracts import (
@@ -78,14 +78,41 @@ class RouteSlot(Contract):
     quote: str = Field(min_length=1, max_length=120)
 
 
+class RouteClause(Contract):
+    """One user task: its kind, a verbatim quote and the earlier clauses it consumes.
+
+    ``uses`` holds zero-based positions in ``TurnRoute.clauses``. They are metadata:
+    invalid positions are dropped when the clauses are anchored, never an error.
+    """
+
+    kind: RequestIntent
+    quote: str = Field(min_length=1, max_length=200)
+    uses: list[int] = Field(
+        default_factory=list, max_length=8, exclude_if=lambda value: not value
+    )
+
+
 class TurnRoute(Contract):
     """Advisory projection. Slots are verbatim spans, never executable arguments."""
 
-    intents: list[RequestIntent] = Field(min_length=1, max_length=10)
+    intents: list[RequestIntent] = Field(default_factory=list, max_length=10)
+    clauses: list[RouteClause] = Field(
+        default_factory=list, max_length=8, exclude_if=lambda value: not value
+    )
     slots: list[RouteSlot] = Field(max_length=16)
     sources: list[Literal["STORE", "MANUFACTURER", "WEB"]] = Field(max_length=3)
     mutation_intent: StrictBool
     requires_clarification: StrictBool
+
+    @model_validator(mode="after")
+    def intents_cover_clauses(self) -> "TurnRoute":
+        # Routes stored before clauses existed carry intents only; new routes may omit
+        # them. Clause kinds can only widen the intent set, never narrow it.
+        merged = list(dict.fromkeys([*self.intents, *(c.kind for c in self.clauses)]))
+        if not merged:
+            raise ValueError("Route requires intents or clauses")
+        self.intents = merged[:10]
+        return self
 
     def relevant(self) -> frozenset[RequestIntent]:
         intents = set(self.intents)
