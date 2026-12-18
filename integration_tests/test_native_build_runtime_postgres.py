@@ -11,6 +11,7 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from ai_service.capabilities.assistant.react.action_policy import TurnRoute
 from ai_service.capabilities.assistant.source_quotes import (
     QuotedRequirementDraft,
 )
@@ -43,6 +44,7 @@ async def test_native_runtime_claims_http_run_and_closes_provider_after_drain(
     selected_ids = [product_id, uuid4()] if selected == 2 else [product_id]
     closed = []
     calls = []
+    route_calls = []
     web_settings = []
     failures = []
     from ai_service.infrastructure.persistence.runs import PostgresRunCoordinator
@@ -116,6 +118,29 @@ async def test_native_runtime_claims_http_run_and_closes_provider_after_drain(
         async def ainvoke(self, messages):
             if fail_model[0]:
                 raise RuntimeError("Explicit failed-build provider fixture")
+            if isinstance(messages[0], tuple) and self.schema is TurnRoute:
+                # The one advisory route call per turn: the route a real turn stores. A BUILD
+                # clause is the only direct requirement authority; a lookup clause registers
+                # the read task. It is not an agent model call and is counted apart.
+                route_calls.append(True)
+                source = json.loads(messages[-1][1])["user_message"]
+                read_only = source == "Find GPU"
+                return {
+                    # Two attached products are a comparison request: the route has to offer
+                    # compare_products, which a plain search route hides.
+                    **({"intents": ["COMPARE"]} if selected == 2 and read_only else {}),
+                    "clauses": [
+                        {
+                            "kind": "SEARCH" if read_only else "BUILD",
+                            "quote": source,
+                            **({"sources": ["STORE"]} if read_only else {}),
+                        }
+                    ],
+                    "slots": [],
+                    "sources": ["STORE"] if read_only else [],
+                    "mutation_intent": not read_only,
+                    "requires_clarification": False,
+                }
             calls.append(True)
             if react_enabled and not isinstance(messages[0], tuple):
                 if version == "v2":
@@ -460,6 +485,7 @@ async def test_native_runtime_claims_http_run_and_closes_provider_after_drain(
                     == (2 if selected else 3 if retry else 2 if react_enabled else 1)
                     and closed == []
                 )
+                assert len(route_calls) == 1  # one durable route reservation per run
                 if react_enabled:
                     if version == "v2":
                         stream = await client.get(path + f"/runs/{run_id}/events")
@@ -558,6 +584,7 @@ async def test_native_runtime_claims_http_run_and_closes_provider_after_drain(
                     assert view.json()["data"]["revision"] == 2
                     # Ordinary follow-up retains the prior attachment turn in history.
                     assert len(calls) == (4 if selected else 5 if retry else 4)
+                    assert len(route_calls) == 2
                     if version == "v2":
                         last_context = conversation_contexts[-1]
                         assert len(last_context) == 1
