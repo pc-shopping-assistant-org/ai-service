@@ -63,7 +63,8 @@ def test_compare_of_the_selected_products_satisfies_the_edge():
     )
     findings = check_task_dependencies(
         [(1, 0)],
-        TASKS[:1] + [CompletionRequirement(kind="COMPARE")],
+        TASKS[:1]
+        + [CompletionRequirement(kind="COMPARE", product_ids=[p.product_id for p in chosen[:2]])],
         [
             answer(refs=[p.evidence_ref for p in chosen]),
             answer(refs=[p.evidence_ref for p in chosen[:2]]),
@@ -91,7 +92,10 @@ def test_compare_outside_the_selected_products_is_contradictory():
     )
     findings = check_task_dependencies(
         [(1, 0)],
-        [CompletionRequirement(kind="ANSWER"), CompletionRequirement(kind="COMPARE")],
+        [
+            CompletionRequirement(kind="ANSWER"),
+            CompletionRequirement(kind="COMPARE", product_ids=[p.product_id for p in compared]),
+        ],
         [
             answer(refs=[p.evidence_ref for p in candidates[:3]]),
             answer(refs=[p.evidence_ref for p in compared]),
@@ -175,8 +179,12 @@ def test_dependent_review_of_a_different_build_is_contradictory_for_any_task_kin
     from ai_service.capabilities.assistant.react.contracts import ResearchResult
 
     build_ref = uuid4()
+    # model_construct skips the 1-section minimum: only the build binding is under test, and no
+    # pages means no model identity, so the product relation stays unverifiable on this edge.
     review = ResearchResult.model_construct(
-        tool="research_pc_build", build_source_ref="saved-build:thread:checkpoint:hash"
+        tool="research_pc_build",
+        sections=[],
+        build_source_ref="saved-build:thread:checkpoint:hash",
     )
     review_call = ToolResult.model_construct(
         tool_call_id="review",
