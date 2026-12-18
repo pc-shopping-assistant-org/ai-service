@@ -64,3 +64,31 @@ def test_omitted_routed_task_stays_an_obligation():
 def test_no_final_answer_leaves_the_routed_tasks_untouched():
     assert reconcile_registered_tasks(ROUTED, None, [], context()) == ROUTED
     assert reconcile_registered_tasks([], decision(0, 1), [], context()) == []
+
+
+def test_plain_response_cannot_replace_registered_tasks():
+    import pytest
+
+    from ai_service.capabilities.assistant.react.actions import RespondAction
+    from ai_service.capabilities.assistant.react.dialogue import validate_response
+
+    with pytest.raises(ValueError, match="cannot replace a requested business result"):
+        validate_response(RespondAction(text="Mình sẽ tìm giúp bạn"), context(), ROUTED, [])
+
+
+def test_final_answer_that_omits_a_registered_task_is_rejected_per_task():
+    import pytest
+
+    from ai_service.capabilities.assistant.react.actions import FinalAnswerAction
+    from ai_service.capabilities.assistant.react.outcomes import (
+        InvalidTaskAnswer,
+        validate_task_answers,
+    )
+    from ai_service.capabilities.pc_builder.application.service import (
+        PCBuildApplicationService,
+    )
+
+    action = FinalAnswerAction.model_validate(decision(0)["action"])
+    with pytest.raises(InvalidTaskAnswer) as raised:
+        validate_task_answers(action, [], context(), ROUTED, PCBuildApplicationService())
+    assert raised.value.task_indices == [1]

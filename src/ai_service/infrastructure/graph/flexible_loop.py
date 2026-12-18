@@ -996,7 +996,12 @@ def build_loop_nodes(
                     or state.get("requirement_admission_pending", False)
                 ),
             }
-        if (isinstance(action, (RespondAction, FinalAnswerAction)) and requires_catalog(state["message"])
+        # Registered tasks are validated one by one against their own quote (and a plain
+        # response never completes them), so the whole-message check below would only
+        # repeat that work with the other tasks' wording mixed in.
+        registered_tasks = bool((state.get("task_draft") or {}).get("tasks"))
+        if (isinstance(action, (RespondAction, FinalAnswerAction)) and not registered_tasks
+                and requires_catalog(state["message"])
                 and not (isinstance(action, RespondAction) and non_claim(action.text))):
             transcript = project_current_tools(entries, ctx)
             refs = (
