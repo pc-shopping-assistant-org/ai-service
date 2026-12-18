@@ -132,6 +132,9 @@ def test_a_slot_outside_every_clause_is_not_enforced_across_several_tasks():
     )
     assert projection.attributes_for(0) == [] and projection.attributes_for(1) == []
     assert projection.attributes_for(None) == []  # nor on the turn as a whole
+    # A task never inherits the loose slot when the projection is narrowed to it.
+    assert projection.for_task(0).attributes_for(None) == []
+    assert projection.for_task(1).attributes_for(None) == []
 
 
 def test_the_number_of_slots_never_changes_what_is_required():

@@ -140,3 +140,15 @@ def test_a_typed_negative_outcome_needs_a_real_tool_outcome_not_a_label():
         validate_negative_answer(
             action, [], context(), [CompletionRequirement(kind="ANSWER")]
         )
+
+
+def test_a_typed_clarification_is_refused_once_the_turn_holds_lookup_evidence():
+    """The question is only for a lookup that has not run; evidence in hand must be submitted."""
+    from test_turn_evidence import INTEL, source
+
+    ctx = context()
+    row, _ = source(ctx)
+    typed = lookup_clarification(LookupField.OPERATING_SYSTEM)
+    with pytest.raises(ValueError, match="Invalid lookup clarification"):
+        validate_response(typed, ctx, [], [row], user_message=INTEL)
+    assert validate_response(typed, ctx, [], [], user_message=INTEL).text == typed.text
