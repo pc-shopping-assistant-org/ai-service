@@ -459,6 +459,9 @@ class FlexibleRuntime:
     def proposal_eligible(self, state: FlexibleState) -> bool:
         """The route did not rule a build out. No route (off, failed, broad) leaves the model free
         to propose; that is safe because a proposal without direct authority is only staged."""
+        if self.publication is not None and self.publication.discard_pending:
+            # A discard turn only drops the pending work; it never proposes anything.
+            return False
         raw = state.get("turn_route")
         if not raw:
             return True

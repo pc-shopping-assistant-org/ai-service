@@ -293,6 +293,58 @@ def build_flexible_graph(
     builder.add_edge(START, "begin_turn")
     start_agent = "prepare_agent"
     interpret_entry = "interpret_reply"
+    # A pending reply is routed before it is interpreted, whether or not the turn also registers
+    # tasks: a waiting BUILD keeps its stored tasks (registering is False) and still needs the
+    # route's pending_relation to tell a side read from an answer.
+    awaiting_task_selection = bool(
+        validated_publication
+        and validated_publication.accepted.flexible
+        and validated_publication.accepted.flexible.pending_task_resolution
+    )
+    if not (registering and awaiting_task_selection):
+        # Route once before the agent so the user's tasks can be registered from it.
+        # The topology never depends on the routing setting: whether to route is read
+        # from the run's own stored policy, so a run resumed after a configuration
+        # change still finds every node it was checkpointed in.
+        async def route_first(state: FlexibleState) -> FlexibleState:
+            # One route per turn: a pending reply may already have been routed before
+            # interpretation, and a second attempt would only hit the reservation.
+            if (
+                runtime.policy(state).mode != RoutingMode.LLM
+                or state.get("turn_route") is not None
+            ):
+                return {}
+            return await route_turn(state)
+
+        async def route_pending(state: FlexibleState) -> FlexibleState:
+            # Route first so a free-text reply is read against the stored route, not wording.
+            update = await route_first(state)
+            route = update.get("turn_route", state.get("turn_route"))
+            if (
+                runtime.publication is not None
+                and runtime.publication.dialogue_continuation
+                and independent_of_pending(route)
+            ):
+                update = update | {"side_read": True}
+            return update
+
+        builder.add_node("route_pending", observed_async("route_turn", route_pending))
+        builder.add_conditional_edges(
+            "route_pending",
+            lambda s: "side_read" if s.get("side_read") else "interpret_reply",
+            {"side_read": "prepare_agent", "interpret_reply": "interpret_reply"},
+        )
+        interpret_entry = "route_pending"
+        if not registering and validated_publication:
+            # Fixed tasks (a waiting BUILD keeps its own) never reach register_from_route, yet
+            # BUILD authority and the side-read decision both come from the route. Route here,
+            # before prepare_agent can start a BUILD, so a reply to a pending question is read
+            # against its pending_relation. The route is stored once and reused by the agent.
+            builder.add_node(
+                "route_reply", observed_async("route_turn", route_pending)
+            )
+            builder.add_edge("route_reply", "prepare_agent")
+            start_agent = "route_reply"
     if registering:
         registration_node = "register_request"
         builder.add_node(
@@ -365,40 +417,6 @@ def build_flexible_graph(
         ):
             start_agent = registration_node
         else:
-            # Route once before the agent so the user's tasks can be registered from it.
-            # The topology never depends on the routing setting: whether to route is read
-            # from the run's own stored policy, so a run resumed after a configuration
-            # change still finds every node it was checkpointed in.
-            async def route_first(state: FlexibleState) -> FlexibleState:
-                # One route per turn: a pending reply may already have been routed before
-                # interpretation, and a second attempt would only hit the reservation.
-                if (
-                    runtime.policy(state).mode != RoutingMode.LLM
-                    or state.get("turn_route") is not None
-                ):
-                    return {}
-                return await route_turn(state)
-
-            async def route_pending(state: FlexibleState) -> FlexibleState:
-                # Route first so a free-text reply is read against the stored route, not wording.
-                update = await route_first(state)
-                route = update.get("turn_route", state.get("turn_route"))
-                if (
-                    runtime.publication is not None
-                    and runtime.publication.dialogue_continuation
-                    and independent_of_pending(route)
-                ):
-                    update = update | {"side_read": True}
-                return update
-
-            builder.add_node("route_pending", observed_async("route_turn", route_pending))
-            builder.add_conditional_edges(
-                "route_pending",
-                lambda s: "side_read" if s.get("side_read") else "interpret_reply",
-                {"side_read": "prepare_agent", "interpret_reply": "interpret_reply"},
-            )
-            interpret_entry = "route_pending"
-
             builder.add_node("route_first", observed_async("route_turn", route_first))
             builder.add_node(
                 "register_from_route",
