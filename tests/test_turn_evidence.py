@@ -8,7 +8,6 @@ from test_saved_build_explanation import saved_context
 
 from ai_service.capabilities.assistant.react.action_policy import (
     ActionPolicyConfig,
-    semantic_feedback,
 )
 from ai_service.capabilities.assistant.react.actions import (
     FinalAnswerAction,
@@ -175,9 +174,6 @@ def test_saved_part_is_a_subject_but_not_current_driver_evidence():
     ctx = saved_context()
     ctx.saved_build.snapshot.parts[0].name = "RX 6600"
     ctx.task_message = "Tìm driver mới nhất cho GPU trong cấu hình đã lưu"
-    assert semantic_feedback(
-        ResearchDriverArgs(component_name="RX 6700"), ctx.task_message, ctx
-    )
     with pytest.raises(AnswerValidationError, match="research_driver"):
         validate_response(
             RespondAction(
@@ -448,7 +444,6 @@ def test_catalog_exploration_does_not_grant_wrong_subject_evidence():
     from ai_service.capabilities.assistant.react.contracts import SearchCatalogArgs
 
     question = "Shop có RTX 4060 không?"
-    assert semantic_feedback(SearchCatalogArgs(query="RTX 5060"), question, context()) is None
     product = Catalog().product
     product.name = "RTX 5060"
     product.specifications = {"vram_gb": 8}
@@ -566,24 +561,9 @@ def test_driver_version_semantics(request_text, version, valid):
 
     msg = f"{request_text} cho RTX 4070 trên Windows 11"
     args = ResearchDriverArgs(component_name="RTX 4070", version=version)
-    assert (semantic_feedback(args, msg, context()) is None) is valid
     if valid:
         query = research_requests(args, {}, {})[0].query.query
         assert query.endswith(version or "latest")
-
-
-def test_argument_conflicts_and_independent_driver():
-    ctx = context()
-    q = "Theo AMD, TDP của Ryzen 7600 là bao nhiêu?"
-    assert semantic_feedback(ResearchHardwareArgs(model="Ryzen 7 600"), q, ctx)
-    assert not semantic_feedback(ResearchHardwareArgs(model="AMD Ryzen 5 7600"), q, ctx)
-    question = "CPU Ryzen 7600 tương thích với mainboard B650 không? Tìm driver mới nhất cho RX 6600"
-    driver = ResearchDriverArgs(component_name="RX 6600")
-    assert not semantic_feedback(driver, question, ctx)
-    driver.operating_system = "Windows 10"
-    assert semantic_feedback(driver, question, ctx)
-    assert semantic_feedback(driver, question + " Windows 11", ctx)
-    assert not semantic_feedback(driver, question + " Windows 10", ctx)
 
 
 def test_revalidation_rejects_a_catalog_only_answer_for_official_specs():

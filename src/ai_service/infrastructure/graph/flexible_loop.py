@@ -22,7 +22,6 @@ from ai_service.capabilities.assistant.react.action_policy import (
     relevant_offer,
     required_read,
     requires_catalog,
-    semantic_feedback,
 )
 from ai_service.capabilities.assistant.react.actions import (
     ActionKind,
@@ -897,7 +896,6 @@ def build_loop_nodes(
             current_allowed = allowed_tools(ctx, transcript)
             policy = runtime.policy(state)
             routing_tool: ToolName | None = None
-            semantic_hints: list[str] = []
             for call in calls:
                 error = None
                 rejection_reason = None
@@ -936,11 +934,6 @@ def build_loop_nodes(
                                     and required_read(name, ctx, transcript)
                                 ):
                                     routing_tool = name
-                            elif policy.semantic_repair and (
-                                hint := semantic_feedback(args, state["message"], ctx)
-                            ):
-                                error = ToolError.SEMANTIC_MISMATCH
-                                semantic_hints.append(hint)
                 rejected = (
                     ToolResult(
                         tool_call_id=call.call_id,
@@ -965,22 +958,15 @@ def build_loop_nodes(
                 )
             repair_update: FlexibleState = {"repair_feedback": None}
             if (
-                (routing_tool or semantic_hints)
+                routing_tool
                 and state.get("repairs", 0) < runtime.limits.max_repairs
                 and state.get("model_calls", 0) < runtime.limits.max_model_calls
                 and used_tool_calls + len(calls) < runtime.limits.max_tool_calls
             ):
-                hints = list(dict.fromkeys(semantic_hints))
-                if routing_tool:
-                    hints.append(f"Use {routing_tool.value} for the unresolved lookup.")
-                    observe_action("routing_recovery", action=routing_tool)
-                if semantic_hints:
-                    observe_action(
-                        "semantic_repair", rejected_calls=len(semantic_hints)
-                    )
+                hints = [f"Use {routing_tool.value} for the unresolved lookup."]
+                observe_action("routing_recovery", action=routing_tool)
                 repair_update = runtime.repair(state, "INVALID_ACTION", hints)
-                if routing_tool:
-                    repair_update["routing_recovery_tool"] = routing_tool.value
+                repair_update["routing_recovery_tool"] = routing_tool.value
             return runtime.bounded(
                 state,
                 repair_update

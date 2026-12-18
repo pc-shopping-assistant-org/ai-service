@@ -370,17 +370,10 @@ async def test_plain_store_response_with_matching_products_repairs_submission_on
     assert result["repairs"] == 1 and catalog.calls == 1
 
 
-def test_explicit_chipset_driver_request_is_eligible_in_a_mixed_turn():
-    from ai_service.capabilities.assistant.react.action_policy import (
-        required_read,
-        semantic_feedback,
-    )
+def test_a_hidden_read_the_model_asked_for_is_recoverable_in_a_mixed_turn():
+    from ai_service.capabilities.assistant.react.action_policy import required_read
     from ai_service.capabilities.assistant.react.contracts import ToolName
-    from ai_service.capabilities.web_search.research_contracts import ResearchDriverArgs
 
-    args = ResearchDriverArgs(component_name="B650", software_type="CHIPSET_DRIVER")
-    message = "CPU Ryzen 7600 có tương thích với mainboard B650 không? Cho mình driver chipset cho main này."
-    assert semantic_feedback(args, message, context()) is None
     # A hidden read the model asked for is recoverable once; recovery never consults wording.
     assert required_read(ToolName.RESEARCH_COMPATIBILITY, context(), [])
 

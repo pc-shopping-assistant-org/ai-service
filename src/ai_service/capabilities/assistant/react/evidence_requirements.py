@@ -10,12 +10,6 @@ from ai_service.capabilities.assistant.requirements.units import (
     MEASUREMENT,
     UNIT_ALIASES,
 )
-from ai_service.capabilities.assistant.stateful_contracts import Contract
-from ai_service.capabilities.web_search.research_contracts import (
-    ResearchCompatibilityArgs,
-    ResearchDriverArgs,
-    ResearchHardwareArgs,
-)
 from ai_service.capabilities.web_search.source_policy import (
     ResearchSourcePolicy,
     within_domains,
@@ -40,7 +34,6 @@ from .contracts import (
     DetailsResult,
     ProductEvidence,
     ResearchResult,
-    SearchCatalogArgs,
     SearchWebResult,
     ToolContext,
     ToolName,
@@ -269,177 +262,6 @@ def _subject(clause: str, context: ToolContext) -> str:
                 clause + " " + " ".join(match[0] for match in _MODEL.finditer(previous))
             )
     return clause
-
-
-_LATEST_RELEASE = re.compile(r"\b(?:moi nhat|latest|newest|most recent)\b")
-_PINNED_RELEASE = re.compile(
-    r"\b(?:(?:driver|bios|firmware|version|phien ban|ban)\s+v?([a-z]*\d[\w.-]*)"
-    r"|v?(\d+(?:\.\d+)+))\b"
-)
-
-
-def _driver_version_conflict(version: str | None, clauses: tuple[str, ...]) -> str | None:
-    # The query preset defaults to latest. Never silently drop an explicit pin.
-    text = _OS.sub(" ", _MODEL.sub(" ", " ".join(clauses)))
-    pins = {a or b for a, b in _PINNED_RELEASE.findall(text)}
-    latest = _LATEST_RELEASE.search(text)
-    if version is None:
-        if pins and not latest:
-            return "Include the exact driver release requested by the user."
-        return None
-    value = version.casefold()
-    if value == "latest":
-        if latest:
-            return None
-        return "Use latest only for a newest-release request, otherwise copy the release or omit version."
-    if pins and value.removeprefix("v") in pins:
-        return None
-    if not pins and any(c.isdigit() for c in value) and re.search(
-        rf"(?<![\w.]){re.escape(value)}(?![\w.])", text
-    ):
-        return None
-    return "Copy the requested driver release, use latest for the newest release or omit version."
-
-
-_COMPOUND_BRAND_RE = re.compile(r"[,;/&|]|\b(?:or|hoac|and|va)\b")
-_EXPLICIT_UPPER_PRICE_RE = re.compile(
-    r"\b(?:duoi|khong qua|toi da|<=|under|below|max)\s*(\d+(?:[.,]\d+)?)\s*(trieu|tr|cu|k|nghin|ngan|vnd|dong)?\b"
-)
-_EXPLICIT_LOWER_PRICE_RE = re.compile(
-    r"\b(?:tren|tu|toi thieu|>=|over|above|min)\s*(\d+(?:[.,]\d+)?)\s*(trieu|tr|cu|k|nghin|ngan|vnd|dong)?\b"
-)
-
-
-def _parse_vnd_amount(raw: str, unit: str | None) -> int | None:
-    try:
-        val = float(raw.replace(",", "."))
-    except ValueError:
-        return None
-    u = (unit or "").casefold()
-    if u in {"trieu", "tr", "cu"}:
-        return round(val * 1_000_000)
-    if u in {"k", "nghin", "ngan"}:
-        return round(val * 1_000)
-    if val >= 100_000:
-        return round(val)
-    return None
-
-
-def _confirmed_price_bounds(
-    message: str, context: ToolContext
-) -> tuple[int | None, int | None]:
-    """Return confirmed (lower_bound_vnd, upper_bound_vnd) from user constraints.
-    Does NOT trigger on exploratory queries without explicit user price bounds."""
-    from ai_service.capabilities.assistant.requirements.contracts import QuantityValue
-
-    lower: int | None = None
-    upper: int | None = None
-    for goal in context.requirements.goals.values():
-        if (
-            goal.predicate == "budget"
-            and goal.strength == "HARD"
-            and isinstance(goal.value, QuantityValue)
-            and goal.value.unit == "VND"
-        ):
-            if goal.operator in {"LTE", "EQ"}:
-                upper = min(upper, goal.value.amount) if upper is not None else goal.value.amount
-            elif goal.operator == "GTE":
-                lower = max(lower, goal.value.amount) if lower is not None else goal.value.amount
-    folded_msg = _fold(message)
-    for match in _EXPLICIT_UPPER_PRICE_RE.finditer(folded_msg):
-        amt = _parse_vnd_amount(match.group(1), match.group(2))
-        if amt is not None:
-            upper = min(upper, amt) if upper is not None else amt
-    for match in _EXPLICIT_LOWER_PRICE_RE.finditer(folded_msg):
-        amt = _parse_vnd_amount(match.group(1), match.group(2))
-        if amt is not None:
-            lower = max(lower, amt) if lower is not None else amt
-    return lower, upper
-
-
-def argument_conflict(args: Contract, message: str, context: ToolContext) -> str | None:
-    if isinstance(args, SearchCatalogArgs):
-        from ai_service.capabilities.assistant.requirements.contracts import TextValue
-
-        if args.brand:
-            folded_brand = _fold(args.brand)
-            if _COMPOUND_BRAND_RE.search(folded_brand):
-                return (
-                    "Use one brand per search_catalog call; for multiple brands (OR), "
-                    "make separate calls or omit brand."
-                )
-            # Distinguish exploration vs confirmed user constraints: allow exploratory
-            # single brands, but block a brand that directly contradicts an explicit
-            # HARD brand requirement for the same subject/category.
-            for req in context.requirements.requirements.values():
-                if (
-                    req.strength != "HARD"
-                    or req.predicate != "brand"
-                    or not isinstance(req.value, TextValue)
-                ):
-                    continue
-                if args.category is not None and str(req.subject) != str(args.category):
-                    continue
-                req_brand = _fold(req.value.text)
-                if req.operator == "NEQ" and folded_brand == req_brand:
-                    return (
-                        f"brand='{args.brand}' contradicts the user's exclusion "
-                        f"constraint ({req.subject}.brand != {req.value.text})."
-                    )
-                if req.operator == "EQ" and args.category is not None and folded_brand != req_brand:
-                    return (
-                        f"brand='{args.brand}' contradicts the user's required brand "
-                        f"({req.subject}.brand == {req.value.text})."
-                    )
-        if (
-            args.min_price is not None
-            and args.max_price is not None
-            and args.min_price > args.max_price
-        ):
-            return "Invalid price filter: min_price cannot exceed max_price."
-        if args.min_price is not None or args.max_price is not None:
-            lower_bound, upper_bound = _confirmed_price_bounds(message, context)
-            if upper_bound is not None and args.min_price is not None and args.min_price > upper_bound:
-                return (
-                    f"min_price={args.min_price} contradicts the user's upper price "
-                    f"constraint ({upper_bound} VND)."
-                )
-            if lower_bound is not None and args.max_price is not None and args.max_price < lower_bound:
-                return (
-                    f"max_price={args.max_price} contradicts the user's lower price "
-                    f"constraint ({lower_bound} VND)."
-                )
-        return None
-    clauses = request_clauses(message)
-    if isinstance(args, ResearchDriverArgs):
-        clauses = (
-            tuple(c for c in clauses if _independent_software_request(c)) or clauses
-        )
-        supplied = args.component_name
-        if args.operating_system:
-            known = _os(" ".join(clauses))
-            if not known and context.history:
-                known = _os(_fold(context.history[-1].user_text))
-            if not known.intersection(_os(_fold(args.operating_system))):
-                return "Use the requested operating system or omit operating_system when unspecified."
-        # Keep decimal release numbers intact while separating unrelated sentences.
-        sentences = tuple(s for c in clauses for s in re.split(r"\.\s+", c))
-        software = tuple(s for s in sentences if _independent_software_request(s))
-        if conflict := _driver_version_conflict(args.version, software or clauses):
-            return conflict
-    elif isinstance(args, ResearchHardwareArgs):
-        clauses = tuple(c for c in clauses if official_request(c)) or clauses
-        supplied = " ".join(args.subjects)
-    elif isinstance(args, ResearchCompatibilityArgs):
-        clauses = tuple(c for c in clauses if _FIT.search(c)) or clauses
-        supplied = args.part_a + " " + args.part_b
-    else:
-        return None
-    requested = _models(" ".join(_subject(c, context) for c in clauses))
-    actual = _models(_fold(supplied))
-    if requested and actual - requested:
-        return "Preserve the exact model identifiers in the request. Ask if the model is ambiguous."
-    return None
 
 
 @dataclass(frozen=True)

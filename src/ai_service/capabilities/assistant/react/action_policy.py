@@ -15,7 +15,6 @@ from ai_service.config.enums import RoutingMode
 
 from .contracts import (
     CatalogResult,
-    CompareProductsArgs,
     ComparisonResult,
     DetailsResult,
     ToolContext,
@@ -508,20 +507,3 @@ def required_read(
     if name == ToolName.COMPARE_PRODUCTS:
         return any(task.kind == "COMPARE" for task in context.completion_requirements)
     return True
-
-
-def semantic_feedback(args: Contract, message: str, context: ToolContext) -> str | None:
-    """Use explicit request relations and typed arguments independently of routing."""
-    from .evidence_requirements import argument_conflict
-
-    if conflict := argument_conflict(args, message, context):
-        return conflict
-    if isinstance(args, CompareProductsArgs) and args.product_ids and not args.queries:
-        comparisons = [
-            t for t in context.completion_requirements if t.kind == "COMPARE"
-        ]
-        if len(comparisons) == len(context.completion_requirements) == 1 and set(
-            args.product_ids
-        ).isdisjoint(comparisons[0].product_ids):
-            return "Use compare_products with the selected catalog products."
-    return None
