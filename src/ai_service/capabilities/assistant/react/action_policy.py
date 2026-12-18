@@ -10,10 +10,6 @@ from uuid import UUID
 from pydantic import Field, JsonValue, StrictBool, field_validator, model_validator
 
 from ai_service.capabilities.assistant.stateful_contracts import Contract
-from ai_service.capabilities.web_search.research_contracts import (
-    ResearchDriverArgs,
-    SoftwareType,
-)
 from ai_service.capabilities.web_search.source_policy import DEFAULT_MANUFACTURERS
 from ai_service.config.enums import RoutingMode
 
@@ -243,8 +239,6 @@ _PRICE = re.compile(r"\b(?:gia ban|bao gia|gia bao nhieu|gia tai shop|shop price
 _FOLLOWUP_PRICE = re.compile(
     r"^(?:con|mau do|con do|the other|what about)\b.*\b(?:gia|price)\b"
 )
-_PROCESSOR = re.compile(r"\b(?:cpu|processor|ryzen|core i[3579])\b")
-_BOARD = re.compile(r"\b(?:mainboard|main|bo mach chu|motherboard)\b")
 _VERSION_LOOKUP = re.compile(
     r"\b(?:moi nhat|phien ban nao|tai ve|latest|what version|download)\b"
 )
@@ -497,26 +491,23 @@ def _independent_software_request(clause: str) -> bool:
     )
 
 
-def _hardware_pair_question(message: str) -> bool:
-    return any(
-        _FIT.search(part) and _PROCESSOR.search(part) and _BOARD.search(part)
-        for part in request_clauses(message)
-    )
-
-
 def required_read(
-    name: ToolName, message: str, context: ToolContext, records: list[ToolRecord]
+    name: ToolName, context: ToolContext, records: list[ToolRecord]
 ) -> bool:
+    """May a tool the route hid be recovered for this step.
+
+    The model asked for it, it is inside the hard offer (the caller checks), and it has not
+    already produced a result. The route is a narrowing hint, never a gate, so the model's own
+    selection is the signal; no wording is consulted and no authority is granted.
+    """
     if any(
         row.call.name == name and row.result and row.result.status == "COMPLETED"
         for row in records
     ):
         return False
-    if name == ToolName.RESEARCH_COMPATIBILITY:
-        return _hardware_pair_question(message)
     if name == ToolName.COMPARE_PRODUCTS:
         return any(task.kind == "COMPARE" for task in context.completion_requirements)
-    return False
+    return True
 
 
 def semantic_feedback(args: Contract, message: str, context: ToolContext) -> str | None:
@@ -525,18 +516,6 @@ def semantic_feedback(args: Contract, message: str, context: ToolContext) -> str
 
     if conflict := argument_conflict(args, message, context):
         return conflict
-    if (
-        isinstance(args, ResearchDriverArgs)
-        and _hardware_pair_question(message)
-        and not any(
-            _independent_software_request(clause) for clause in request_clauses(message)
-        )
-        and (
-            args.software_type != SoftwareType.BIOS_UPDATE
-            or not any(_SOFTWARE.search(clause) for clause in request_clauses(message))
-        )
-    ):
-        return "Use research_compatibility for the requested CPU and motherboard pair."
     if isinstance(args, CompareProductsArgs) and args.product_ids and not args.queries:
         comparisons = [
             t for t in context.completion_requirements if t.kind == "COMPARE"

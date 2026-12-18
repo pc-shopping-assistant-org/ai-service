@@ -381,7 +381,8 @@ def test_explicit_chipset_driver_request_is_eligible_in_a_mixed_turn():
     args = ResearchDriverArgs(component_name="B650", software_type="CHIPSET_DRIVER")
     message = "CPU Ryzen 7600 có tương thích với mainboard B650 không? Cho mình driver chipset cho main này."
     assert semantic_feedback(args, message, context()) is None
-    assert required_read(ToolName.RESEARCH_COMPATIBILITY, message, context(), [])
+    # A hidden read the model asked for is recoverable once; recovery never consults wording.
+    assert required_read(ToolName.RESEARCH_COMPATIBILITY, context(), [])
 
 
 @pytest.mark.asyncio

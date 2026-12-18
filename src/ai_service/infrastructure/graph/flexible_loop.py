@@ -933,9 +933,7 @@ def build_loop_nodes(
                                     and routing_tool is None
                                     and not state.get("routing_recovery_tool")
                                     and name in offer.filtered_tools
-                                    and required_read(
-                                        name, state["message"], ctx, transcript
-                                    )
+                                    and required_read(name, ctx, transcript)
                                 ):
                                     routing_tool = name
                             elif policy.semantic_repair and (
