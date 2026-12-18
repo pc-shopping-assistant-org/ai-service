@@ -362,10 +362,17 @@ def build_flexible_graph(
             and validated_publication.accepted.flexible.pending_task_resolution
         ):
             start_agent = registration_node
-        elif (action_policy or ActionPolicyConfig()).mode == RoutingMode.LLM:
+        else:
             # Route once before the agent so the user's tasks can be registered from it.
-            # The same node runs later only when this path is not taken (route_turn).
-            builder.add_node("route_first", observed_async("route_turn", route_turn))
+            # The topology never depends on the routing setting: whether to route is read
+            # from the run's own stored policy, so a run resumed after a configuration
+            # change still finds every node it was checkpointed in.
+            async def route_first(state: FlexibleState) -> FlexibleState:
+                if runtime.policy(state).mode != RoutingMode.LLM:
+                    return {}
+                return await route_turn(state)
+
+            builder.add_node("route_first", observed_async("route_turn", route_first))
             builder.add_node(
                 "register_from_route",
                 observed_async(
