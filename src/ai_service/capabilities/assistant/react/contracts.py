@@ -107,7 +107,7 @@ class ToolName(StrEnum):
 
 
 class SearchCatalogArgs(Contract):
-    """Find shop products. Filters narrow results. Independent alternatives can use separate calls. Verify requirements against results or details."""
+    """Find shop products (identity, specifications, price, stock). Filters narrow results. One call per product. Verify requirements against results or details."""
 
     query: Text | None = Field(
         default=None,

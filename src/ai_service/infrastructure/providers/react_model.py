@@ -148,7 +148,7 @@ REACT_SYSTEM_PROMPT = (
     "calls. "
     "Omit absent requirements. Your own tradeoffs require consent; "
     "never invent user authorization, confirm a proposal or discard pending work. "
-    "Catalog tools establish current prices/stock/identity. Saved build prices are "
+    "Catalog tools establish current identity, specifications, prices and stock. Saved build prices are "
     "historical. UNRANKED builds establish budget/compatibility only; do not claim "
     "optimal performance, benchmark scores or FPS for them. For research tools, "
     "preserve exact quotes and select returned fact or passage refs covering every "
