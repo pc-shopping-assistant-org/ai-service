@@ -255,7 +255,8 @@ def build_clarification_nodes(
         """Register the user's tasks from the stored route; never a second model call.
 
         Fixed tasks, pending lifecycles and every command reply keep their own paths:
-        this only acts on a fresh turn. An unusable route, or no anchored task, registers nothing and the tool-driven path runs exactly as before.
+        this only acts on a fresh turn. An unusable route, or no anchored task, registers
+        nothing and the tool-driven path runs exactly as before.
         """
         assert runtime.publication is not None
         publication = runtime.publication
