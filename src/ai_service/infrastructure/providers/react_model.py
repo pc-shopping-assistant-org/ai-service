@@ -700,15 +700,15 @@ def _build_react_request_internal(
         submission_mode != SubmissionMode.NATIVE and context is not None
         and len(context.completion_requirements) <= 1
     )
-    for name in allowed_controls(records, context, repair, message):
-        schema = model_tool_schema(control_input(name, records))
+    for control in allowed_controls(records, context, repair, message):
+        schema = model_tool_schema(control_input(control, records))
         schema.get("properties", {}).pop("kind", None)
         if "required" in schema:
             schema["required"] = [
                 field for field in schema["required"] if field != "kind"
             ]
-        description = CONTROL_DESCRIPTIONS[name]
-        if name == ControlName.SUBMIT_RESULT:
+        description = CONTROL_DESCRIPTIONS[control]
+        if control == ControlName.SUBMIT_RESULT:
             avail_keys = (
                 _available_catalog_spec_keys(
                     records, limits.max_catalog_field_handles
@@ -727,12 +727,12 @@ def _build_react_request_internal(
                         "where N is 1-based in refs; use N: only when a user-requested spec is missing). "
                         f"Available keys: {', '.join(avail_keys)}."
                     )
-        if compact and context is not None and name == ControlName.SUBMIT_RESULT:
+        if compact and context is not None and control == ControlName.SUBMIT_RESULT:
             _compact_submission(schema, records, context)
             description = "Submit grounded results. Use refs for facts, calls for missing data, exact quotes for web sources."
         schemas.append(
             {
-                "name": name.value,
+                "name": control.value,
                 "description": description,
                 "parameters": schema,
             }

@@ -17,8 +17,8 @@ from ai_service.capabilities.assistant.react.action_policy import (
     ActionOffer,
     RequestIntent,
     TurnRoute,
-    catalog_feedback,
     can_stage_requirements,
+    catalog_feedback,
     relevant_offer,
     required_read,
 )
@@ -915,7 +915,7 @@ def build_loop_nodes(
                         error = ToolError.PREREQUISITE_MISSING
                     else:
                         try:
-                            args = TOOL_SCHEMAS[name].model_validate(call.arguments)
+                            TOOL_SCHEMAS[name].model_validate(call.arguments)
                         except ValidationError as exc:
                             error = ToolError.BAD_ARGUMENTS
                             bad_fields = [

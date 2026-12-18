@@ -21,6 +21,7 @@ from ai_service.capabilities.assistant.react.action_policy import (
 from ai_service.capabilities.assistant.react.actions import (
     ActionKind,
     FinalAnswerAction,
+    LookupField,
     RepairFeedback,
 )
 from ai_service.capabilities.assistant.react.contracts import (
@@ -28,11 +29,9 @@ from ai_service.capabilities.assistant.react.contracts import (
     CompletionRequirement,
     ConsultationExplanation,
     ProductEvidence,
-    SearchCatalogArgs,
     ToolCall,
     ToolRecord,
 )
-from ai_service.capabilities.assistant.react.actions import LookupField
 from ai_service.capabilities.assistant.react.dialogue import lookup_clarification
 from ai_service.capabilities.assistant.react.outcomes import (
     AnswerValidationError,

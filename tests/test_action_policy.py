@@ -399,10 +399,10 @@ async def test_recovery_uses_the_policy_pinned_before_a_flag_change():
     assert terminal["model_offer"]["tools"] == list(offers[0])
 
 
-@pytest.mark.asyncio
-@pytest# The former "semantic" cases steered an exposed research_driver call to compatibility from the
+# The former "semantic" cases steered an exposed research_driver call to compatibility from the
 # message wording. That steering was removed; what stays is that a tool the route filtered out
 # is recovered from the model's own selection, in parallel with other calls.
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("recovery", "parallel"),
     [(True, False), (True, True)],

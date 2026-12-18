@@ -2,8 +2,8 @@
 
 import re
 import unicodedata
-from enum import StrEnum
 from collections.abc import Mapping
+from enum import StrEnum
 from typing import Any, Literal, Protocol
 from uuid import UUID
 
@@ -136,7 +136,10 @@ class TurnRoute(Contract):
         return frozenset(intents)
 
 
-def _pending_kind(pending: object) -> str | None:
+PendingKind = Literal["PROPOSAL", "RESOLUTION", "TASK_SELECTION", "CLARIFICATION"]
+
+
+def _pending_kind(pending: object) -> PendingKind | None:
     """Which kind of question is open, so a short reply can be read as its answer."""
     if pending is None:
         return None
@@ -159,7 +162,7 @@ class RouteInput(Contract):
     # pending. Never the full history, product ids or the ledger.
     last_assistant: str | None = Field(default=None, exclude_if=lambda value: value is None)
     recent_products: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
-    pending_kind: Literal["PROPOSAL", "RESOLUTION", "TASK_SELECTION", "CLARIFICATION"] | None = Field(
+    pending_kind: PendingKind | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
 

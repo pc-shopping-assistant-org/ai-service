@@ -2,11 +2,14 @@
 
 import pytest
 from test_pending_relation import pending_graph, stored
-from test_route_coverage import route, with_route
+from test_route_coverage import with_route
 from test_task_dependencies import TASKS, answer, completed, product
 from test_turn_evidence import source
 
-from ai_service.capabilities.assistant.react.action_policy import RequestIntent, TurnRoute
+from ai_service.capabilities.assistant.react.action_policy import (
+    RequestIntent,
+    TurnRoute,
+)
 from ai_service.capabilities.assistant.react.contracts import (
     AnswerCandidate,
     CatalogResult,

@@ -4,13 +4,13 @@ import pytest
 from test_react_tools import Catalog, context
 from test_turn_evidence import catalog_record
 
-from ai_service.capabilities.assistant.react.actions import LookupField, RespondAction
 from ai_service.capabilities.assistant.react.action_policy import (
     RequestIntent,
     RouteClause,
     RouteSlot,
     TurnRoute,
 )
+from ai_service.capabilities.assistant.react.actions import LookupField, RespondAction
 from ai_service.capabilities.assistant.react.contracts import (
     AnswerCandidate,
     CompletionRequirement,
@@ -24,7 +24,9 @@ from ai_service.capabilities.assistant.react.dialogue import (
     lookup_clarification,
     validate_response,
 )
-from ai_service.capabilities.assistant.react.evidence_requirements import require_evidence
+from ai_service.capabilities.assistant.react.evidence_requirements import (
+    require_evidence,
+)
 from ai_service.capabilities.assistant.react.outcomes import AnswerValidationError
 from ai_service.capabilities.assistant.react.route_tasks import route_projection
 

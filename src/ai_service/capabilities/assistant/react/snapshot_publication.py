@@ -64,11 +64,6 @@ from .publication import (
     snapshot_for_requirements,
 )
 from .published_state import FlexiblePublishedState, build_authority_digest
-from .route_tasks import (
-    continues_pending,
-    independent_of_pending,
-    route_projection,
-)
 from .resolution_reply import (
     FreeAmendmentV2,
     FreeResolutionReplyV2,
@@ -79,6 +74,11 @@ from .resolution_reply import (
     apply_task_amendment_receipt,
     derive_resolution_reply,
     derive_task_reply,
+)
+from .route_tasks import (
+    continues_pending,
+    independent_of_pending,
+    route_projection,
 )
 from .submissions import evidence_requirements, reconcile_registered_tasks
 from .task_resolution import (

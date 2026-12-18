@@ -40,7 +40,6 @@ from ai_service.capabilities.pc_builder.application.service import (
 )
 from ai_service.capabilities.web_search.research_contracts import (
     ResearchDriverArgs,
-    ResearchHardwareArgs,
 )
 from ai_service.infrastructure.graph.flexible import build_flexible_graph
 
@@ -300,10 +299,10 @@ def test_catalog_candidates_are_independent_but_comparisons_require_every_target
 
 @pytest.mark.asyncio
 async def test_driver_clarification_revalidated_as_server_question():
+    from ai_service.capabilities.assistant.react.actions import LookupField
     from ai_service.capabilities.assistant.react.control_actions import (
         normalize_control,
     )
-    from ai_service.capabilities.assistant.react.actions import LookupField
     from ai_service.capabilities.assistant.react.dialogue import lookup_clarification
 
     ctx = context()
@@ -455,7 +454,6 @@ def test_fields_follow_each_product_and_unknowns_never_echo_model_keys():
 
 
 def test_catalog_exploration_does_not_grant_wrong_subject_evidence():
-    from ai_service.capabilities.assistant.react.contracts import SearchCatalogArgs
 
     question = "Shop có RTX 4060 không?"
     product = Catalog().product
@@ -573,7 +571,6 @@ def test_stock_is_not_product_visibility_and_nvme_is_not_any_ssd():
 def test_driver_version_semantics(request_text, version, valid):
     from ai_service.capabilities.assistant.react.web_research import research_requests
 
-    msg = f"{request_text} cho RTX 4070 trên Windows 11"
     args = ResearchDriverArgs(component_name="RTX 4070", version=version)
     if valid:
         query = research_requests(args, {}, {})[0].query.query

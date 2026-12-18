@@ -25,7 +25,7 @@ from ai_service.capabilities.assistant.requirements.tasks import (
 from ai_service.capabilities.assistant.source_quotes import quote_span
 
 from .action_policy import RequestIntent, TurnRoute
-from .contracts import RouteProjection, RoutedClause
+from .contracts import RoutedClause, RouteProjection
 
 # Intent to task kind. Several lookup-style intents share the ANSWER kind; the
 # ledger, not this table, decides which evidence completes them.

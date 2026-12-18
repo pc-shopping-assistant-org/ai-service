@@ -32,10 +32,10 @@ from ai_service.capabilities.assistant.react.contracts import (
     ToolContext,
 )
 from ai_service.capabilities.assistant.react.phases import ReActPhase
+from ai_service.capabilities.assistant.react.route_tasks import independent_of_pending
 from ai_service.capabilities.assistant.react.snapshot_publication import (
     FlexiblePublicationInput,
 )
-from ai_service.capabilities.assistant.react.route_tasks import independent_of_pending
 from ai_service.capabilities.assistant.react.task_amendment import TaskAmender
 from ai_service.capabilities.assistant.react.task_resolution import (
     TaskCatalog,

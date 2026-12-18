@@ -293,7 +293,9 @@ def test_the_attribute_slot_reaches_every_submission_mode_the_same_way():
     """A requested attribute makes specs/missing_specs_for part of the submission in each mode."""
     from ai_service.capabilities.assistant.react.contracts import ControlName
     from ai_service.config.qwen import SubmissionMode
-    from ai_service.infrastructure.providers.react_model import _build_react_request_internal
+    from ai_service.infrastructure.providers.react_model import (
+        _build_react_request_internal,
+    )
 
     ctx, records = _make_turn(HEADSET_MSG, _five_headsets())
 

@@ -50,8 +50,8 @@ from ai_service.capabilities.assistant.stateful_contracts import (
 )
 
 from .action_policy import (
-    has_pending_build_continuation_authority,
     can_stage_requirements,
+    has_pending_build_continuation_authority,
 )
 from .actions import (
     AskClarificationAction,

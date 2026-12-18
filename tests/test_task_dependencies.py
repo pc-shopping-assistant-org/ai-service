@@ -7,8 +7,8 @@ from uuid import uuid4
 from ai_service.capabilities.assistant.react.actions import SubmissionReason
 from ai_service.capabilities.assistant.react.contracts import (
     CatalogResult,
-    CompletionRequirement,
     ComparisonResult,
+    CompletionRequirement,
     ProductEvidence,
     ToolResult,
 )

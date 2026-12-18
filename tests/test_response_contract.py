@@ -76,7 +76,9 @@ async def test_a_typed_clarification_survives_the_graph_and_publication_replay(f
         uuid4,
     )
 
-    from ai_service.capabilities.assistant.react.control_actions import normalize_control
+    from ai_service.capabilities.assistant.react.control_actions import (
+        normalize_control,
+    )
 
     ctx = context()
     message = "Cho mình driver mới nhất"

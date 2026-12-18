@@ -28,8 +28,8 @@ from uuid import UUID
 from .actions import SubmissionReason
 from .contracts import (
     CatalogResult,
-    CompletionRequirement,
     ComparisonResult,
+    CompletionRequirement,
     DetailsResult,
     ResearchResult,
     ToolName,
@@ -39,9 +39,12 @@ from .contracts import (
 
 
 class _Answer(Protocol):
-    status: str
-    evidence_refs: list[str]
-    build_ref: UUID | None
+    @property
+    def status(self) -> str: ...
+    @property
+    def evidence_refs(self) -> Sequence[str]: ...
+    @property
+    def build_ref(self) -> UUID | None: ...
 
 
 @dataclass(frozen=True)

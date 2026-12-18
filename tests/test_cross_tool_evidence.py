@@ -5,7 +5,9 @@ from test_route_coverage import with_route
 from test_turn_evidence import source
 
 from ai_service.capabilities.assistant.react.contracts import AnswerCandidate
-from ai_service.capabilities.assistant.react.evidence_requirements import require_evidence
+from ai_service.capabilities.assistant.react.evidence_requirements import (
+    require_evidence,
+)
 from ai_service.capabilities.assistant.react.outcomes import AnswerValidationError
 
 
