@@ -45,8 +45,8 @@ from .contracts import (
     result_web_pages,
 )
 from .submissions import (
-    is_negative_lookup_result,
     is_unavailable_tool_result,
+    is_unresolved_lookup_result,
     matches_lookup,
 )
 
@@ -333,8 +333,7 @@ def disclosed_needs(
             and not need.needs_official()
             and not need.tools & _CATALOG_READS
             and any(
-                item.tool in need.tools
-                and (is_negative_lookup_result(item) or is_unavailable_tool_result(item))
+                item.tool in need.tools and is_unresolved_lookup_result(item)
                 for item in current
             )
         )
@@ -739,6 +738,20 @@ def _ledger_supports_need(
     return False
 
 
+def _need_resolved(
+    need: EvidenceNeed, current: list[ToolResult], context: ToolContext
+) -> bool:
+    """The completed evidence of the whole ledger settles the need (a disclosed one whole)."""
+    if not _ledger_supports_need(need, current, context):
+        return False
+    if not need.disclosed:
+        return True
+    probe = AnswerCandidate(
+        text="probe", evidence_refs=[ref for item in current for ref in item.evidence_refs]
+    )
+    return _covers_subject(need, current, [probe])
+
+
 def ledger_supports_evidence_needs(
     message: str, context: ToolContext, ledger: list[ToolResult]
 ) -> bool:
@@ -750,7 +763,7 @@ def ledger_supports_evidence_needs(
     current = _current_completed(ledger, context)
     if not current:
         return False
-    return all(_ledger_supports_need(need, current, context) for need in needs)
+    return all(_need_resolved(need, current, context) for need in needs)
 
 
 def store_can_resolve(
@@ -768,7 +781,7 @@ def store_can_resolve(
         and not need.needs_official()
         and (need.disclosed or ToolName.SEARCH_CATALOG not in need.tools)
         and need.tools & _CATALOG_READS
-        and not _ledger_supports_need(need, current, context)
+        and not _need_resolved(need, current, context)
         for need in disclosed_needs(evidence_needs(message, context), ledger, context)
     )
 

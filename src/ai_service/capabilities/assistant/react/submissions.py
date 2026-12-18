@@ -274,6 +274,23 @@ def is_unavailable_tool_result(result: ToolResult) -> bool:
     }
 
 
+def is_unresolved_lookup_result(result: ToolResult) -> bool:
+    """A lookup that left part of the request without evidence.
+
+    Empty, unavailable, or partial: a completed research whose section names subjects it could
+    not cover (`missing_subjects`). A partial result is not a tool failure and keeps the
+    evidence it did gather; this only says the lane has not settled every subject.
+    """
+    if is_negative_lookup_result(result) or is_unavailable_tool_result(result):
+        return True
+    payload = result.result
+    return (
+        result.status == "COMPLETED"
+        and isinstance(payload, ResearchResult)
+        and any(section.missing_subjects for section in payload.sections)
+    )
+
+
 def evidence_requirements(
     value: object,
     records: list[ToolRecord],

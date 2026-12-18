@@ -348,3 +348,216 @@ async def test_disclosure_stays_within_the_budget_and_ends():
     assert result["model_calls"] == len(model.allowed) + 1
     assert result["tool_calls"] == 2
     assert result["repairs"] == 0
+
+
+# --- partial research: the tool completed, but named subjects it could not cover ---------------
+
+PAIR = (
+    "Cho mình hỏi CPU Intel Core i5-13400 có lắp chung được với mainboard "
+    "Gigabyte B650M Gaming X AX không?"
+)
+CPU_BOARD = ("Intel Core i5-13400", "Gigabyte B650M Gaming X AX")
+COMPAT = {"part_a": CPU_BOARD[0], "part_b": CPU_BOARD[1]}
+
+
+def research(call, context, *, missing, content):
+    from ai_service.application.ports.web_search import WebPageReadStatus
+    from ai_service.capabilities.assistant.provenance import canonical_hash
+    from ai_service.capabilities.assistant.react.contracts import (
+        WEB_PASSAGE_SEGMENTATION_VERSION,
+        ReadWebPageResult,
+        ResearchResult,
+        ResearchSection,
+        SearchWebItem,
+        ToolName,
+        ToolResult,
+        WebPassageRecord,
+    )
+    from ai_service.capabilities.assistant.react.tools import call_hash
+
+    ref = "web:partial:1"
+    url = "https://www.intel.com/i5-13400"
+    page = ReadWebPageResult(
+        url=url,
+        final_url=url,
+        title="Intel Core i5-13400",
+        status=WebPageReadStatus.READABLE,
+        content=content,
+        content_hash=canonical_hash(content),
+        segmentation_version=WEB_PASSAGE_SEGMENTATION_VERSION,
+        passages=[
+            WebPassageRecord(
+                passage_id="p1", evidence_ref=f"{ref}#p1", source_url=url, text=content
+            )
+        ],
+        evidence_ref=ref,
+    )
+    from ai_service.capabilities.assistant.react.contracts import ResearchSourceStatus
+
+    covered = [s for s in CPU_BOARD if s not in missing]
+    section = ResearchSection(
+        subjects=list(CPU_BOARD),
+        focus="GENERAL",
+        query="compatibility",
+        status=ResearchSourceStatus.READABLE,
+        results=[SearchWebItem(title="Intel Core i5-13400", url=url, snippet=content)],
+        pages=[page],
+        covered_subjects=covered,
+        missing_subjects=list(missing),
+        page_subjects={ref: covered},
+    )
+    return ToolResult(
+        tool_call_id=call.call_id,
+        tool=ToolName.RESEARCH_COMPATIBILITY,
+        status="COMPLETED",
+        input_hash=call_hash(call, context),
+        constraints_revision=context.requirements.revision,
+        result=ResearchResult(
+            tool=ToolName.RESEARCH_COMPATIBILITY,
+            source_policy_version="v1",
+            source_policy_hash="b" * 64,
+            sections=[section],
+        ),
+        evidence_refs=[ref],
+    )
+
+
+class PartialResearch(ToolDispatcher):
+    """Research that read a page about the CPU only (or, with `missing=[]`, about both)."""
+
+    def __init__(self, *args, missing=(CPU_BOARD[1],), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.missing = list(missing)
+
+    async def execute(self, call, context, **kwargs):
+        if call.name == "research_compatibility":
+            content = (
+                "The Intel Core i5-13400 uses socket LGA1700."
+                if self.missing
+                else "The Intel Core i5-13400 is compatible with the Gigabyte B650M Gaming X AX."
+            )
+            return research(call, context, missing=self.missing, content=content)
+        return await super().execute(call, context, **kwargs)
+
+
+async def run_partial(model, route, *, missing=(CPU_BOARD[1],), products=None):
+    ctx = context()
+    products = products or Catalog()
+    graph = build_flexible_graph(
+        model,
+        PartialResearch(
+            products, PreferredBuild(), EmptySearchClient(), MockWebPageReader(content="unused"),
+            missing=missing,
+        ),
+        ctx,
+        [],
+        Budget(),
+        conversation_revision=0,
+        task_catalog=products,
+        publication=FlexiblePublicationInput(
+            accepted=base_snapshot(ctx),
+            task_message_id=uuid4(),
+            task_message=PAIR,
+            request_message=PAIR,
+        ),
+        router=Router(route),
+        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.LLM, routing_recovery=True),
+    )
+    events: list[dict] = []
+    result = None
+    with capture_actions(events.append):
+        try:
+            result = await graph.ainvoke({"message": PAIR})
+        except ValueError as exc:  # a scripted model may give up before a valid answer
+            assert "REACT_VALIDATION_EXHAUSTED" in str(exc)
+    return result, events
+
+
+def PreferredBuild():
+    return PCBuildApplicationService()
+
+
+@pytest.mark.asyncio
+async def test_partial_research_opens_the_store_and_the_answer_must_cover_every_part():
+    cpu = product("CPU Intel Core i5-13400", "catalog:cpu:1", socket="LGA1700")
+    board = product("Mainboard Gigabyte B650M Gaming X AX", "catalog:board:1", socket="AM5")
+    lookup = call("res", "research_compatibility", COMPAT)
+    shop = call("shop", "search_catalog", {"query": "i5-13400 B650M"})
+
+    both = ScriptedModel(lookup, shop, answer_from("catalog:cpu:1", "catalog:board:1"))
+    result, events = await run_partial(both, intents("COMPATIBILITY"), products=Shop(cpu, board))
+    assert both.allowed[0] == {"research_compatibility"}
+    assert both.allowed[1] == READS
+    # Opened while the second part is uncovered; the offer narrows again once the store covers it.
+    assert widenings(events) == ["unresolved_lookup"]
+    assert result["answer"]["outcome"] == "ANSWERED"
+    assert repairs(events) == []
+
+    # The partial page stays valid evidence, but a verdict resting on one part is not enough.
+    one = ScriptedModel(lookup, shop, answer_from("catalog:cpu:1"), answer_from("catalog:cpu:1"))
+    _, events = await run_partial(one, intents("COMPATIBILITY"), products=Shop(cpu, board))
+    assert repairs(events) and {code for code, _ in repairs(events)} == {"MISSING_EVIDENCE"}
+    assert one.allowed[2] == {"research_compatibility"}  # the store already covers both parts
+
+
+@pytest.mark.asyncio
+async def test_a_sibling_call_that_covered_the_missing_part_keeps_the_narrow_offer():
+    cpu = product("CPU Intel Core i5-13400", "catalog:cpu:1", socket="LGA1700")
+    board = product("Mainboard Gigabyte B650M Gaming X AX", "catalog:board:1", socket="AM5")
+    batch = FlexibleDecision(
+        action={
+            "kind": "CALL_TOOLS",
+            "calls": [
+                {"call_id": "res", "name": "research_compatibility", "arguments": COMPAT},
+                {"call_id": "shop", "name": "search_catalog", "arguments": {"query": "i5-13400 B650M"}},
+            ],
+        }
+    )
+    model = ScriptedModel(batch, answer_from("catalog:cpu:1", "catalog:board:1"))
+    _, events = await run_partial(model, intents("COMPATIBILITY", "SEARCH"), products=Shop(cpu, board))
+    assert model.allowed[1] == {"research_compatibility", "search_catalog", "get_product_details"}
+    assert widenings(events) == []
+
+
+@pytest.mark.asyncio
+async def test_complete_research_does_not_open_anything():
+    model = ScriptedModel(
+        call("res", "research_compatibility", COMPAT),
+        give_up("res"),
+    )
+    _, events = await run_partial(model, intents("COMPATIBILITY"), missing=())
+    assert model.allowed[1] == {"research_compatibility"}
+    assert "unresolved_lookup" not in widenings(events)
+
+
+@pytest.mark.asyncio
+async def test_partial_research_does_not_replace_an_official_source():
+    model = ScriptedModel(
+        call("res", "research_compatibility", COMPAT),
+        give_up("res"),
+    )
+    _result, events = await run_partial(
+        model, intents("COMPATIBILITY", sources=("MANUFACTURER",))
+    )
+    assert model.allowed[1] == {"research_compatibility"}
+    assert "unresolved_lookup" not in widenings(events)
+
+
+def test_a_partial_result_is_unresolved_but_not_a_tool_failure():
+    from ai_service.capabilities.assistant.react.submissions import (
+        is_negative_lookup_result,
+        is_unresolved_lookup_result,
+    )
+
+    ctx = context()
+    lookup = research(
+        __import__("ai_service.capabilities.assistant.react.contracts", fromlist=["ToolCall"]).ToolCall(
+            call_id="res", name="research_compatibility", arguments=COMPAT
+        ),
+        ctx,
+        missing=[CPU_BOARD[1]],
+        content="The Intel Core i5-13400 uses socket LGA1700.",
+    )
+    assert lookup.status == "COMPLETED"
+    assert is_unresolved_lookup_result(lookup)
+    assert not is_negative_lookup_result(lookup)

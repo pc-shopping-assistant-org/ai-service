@@ -94,6 +94,7 @@ from ai_service.capabilities.assistant.react.submissions import (
     evidence_requirements,
     is_negative_lookup_result,
     is_unavailable_tool_result,
+    is_unresolved_lookup_result,
 )
 from ai_service.capabilities.assistant.react.tools import (
     ToolDispatcher,
@@ -185,10 +186,7 @@ def lookup_unresolved(
     open, as with an official-source request: a tool the validator rejects is not a way out.
     """
     results = [row.result for row in transcript if row.result is not None]
-    if not any(
-        is_negative_lookup_result(result) or is_unavailable_tool_result(result)
-        for result in results
-    ):
+    if not any(is_unresolved_lookup_result(result) for result in results):
         return False
     return store_can_resolve(message, context, results)
 
