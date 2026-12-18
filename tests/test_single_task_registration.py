@@ -1,14 +1,23 @@
 """A single routed business intent is an obligation, like several: no plain-text bypass."""
 
+from uuid import uuid4
+
 import pytest
-from test_react_tools import context
-from test_turn_routing import Agent, Router, graph
+from langgraph.checkpoint.memory import InMemorySaver
+from test_react_tools import Catalog, context
+from test_turn_routing import Agent, Router
+from test_turn_routing import graph as turn_graph
 
 from ai_service.capabilities.assistant.react.action_policy import (
     RequestIntent,
     RouteClause,
     TurnRoute,
 )
+
+
+def graph(*args, **kwargs):
+    """The production graph registers tasks from the route, which needs a product catalog."""
+    return turn_graph(*args, task_catalog=Catalog(), **kwargs)
 
 
 def routed(kind: RequestIntent, quote: str, *, clarify: bool = False) -> TurnRoute:
@@ -24,13 +33,22 @@ def routed(kind: RequestIntent, quote: str, *, clarify: bool = False) -> TurnRou
 @pytest.mark.asyncio
 async def test_one_routed_lookup_is_registered_and_a_plain_response_cannot_replace_it():
     message = "Shop có ổ SSD nào?"
-    agent = Agent()
-    state = await graph(
-        context(), message, agent, Router(routed(RequestIntent.SEARCH, message))
-    ).ainvoke({"message": message})
+    compiled = graph(
+        context(),
+        message,
+        Agent(),
+        Router(routed(RequestIntent.SEARCH, message)),
+        saver=InMemorySaver(),
+    )
+    config = {"configurable": {"thread_id": str(uuid4())}}
+    # The scripted model only ever answers in plain text, which cannot satisfy the task, so
+    # the turn ends on validation exhaustion instead of publishing that text.
+    with pytest.raises(ValueError, match="REACT_VALIDATION_EXHAUSTED"):
+        await compiled.ainvoke({"message": message}, config)
+    state = (await compiled.aget_state(config)).values
     assert len(state["task_draft"]["tasks"]) == 1
-    # The scripted model only ever answers in plain text, which cannot satisfy the task.
     assert state["repairs"] >= 1
+    assert not state.get("answer")
 
 
 @pytest.mark.asyncio

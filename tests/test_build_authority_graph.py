@@ -4,9 +4,13 @@ No test here sets build_mutation_allowed or fixed tasks: authority has to come f
 turn route, and anything else may only stage a proposal for confirmation.
 """
 
+from uuid import uuid4
+
 import pytest
-from test_react_tools import context
-from test_turn_routing import Agent, Router, graph
+from langgraph.checkpoint.memory import InMemorySaver
+from test_react_tools import Catalog, context
+from test_turn_routing import Agent, Router
+from test_turn_routing import graph as turn_graph
 from test_turn_routing import route as intents
 
 from ai_service.capabilities.assistant.react.action_policy import (
@@ -21,6 +25,11 @@ from ai_service.capabilities.assistant.react.actions import (
 from ai_service.capabilities.assistant.react.contracts import ToolCall
 from ai_service.capabilities.assistant.react.control_actions import normalize_control
 
+def graph(*args, **kwargs):
+    """The production graph registers tasks from the route, which needs a product catalog."""
+    return turn_graph(*args, task_catalog=Catalog(), **kwargs)
+
+
 BUILD_MESSAGE = "Build PC chơi game 1440p"
 
 
@@ -32,6 +41,15 @@ def build_route(message: str = BUILD_MESSAGE) -> TurnRoute:
         mutation_intent=True,
         requires_clarification=False,
     )
+
+
+async def exhausted_state(compiled, message: str) -> dict:
+    """The scripted model only ever offers invalid actions: the turn ends on validation
+    exhaustion and the last checkpoint is what the user's state would have been."""
+    config = {"configurable": {"thread_id": str(uuid4())}}
+    with pytest.raises(ValueError, match="REACT_VALIDATION_EXHAUSTED"):
+        await compiled.ainvoke({"message": message}, config)
+    return (await compiled.aget_state(config)).values
 
 
 class Proposer:
@@ -120,11 +138,18 @@ async def test_without_an_anchored_clause_the_same_proposal_is_only_staged(resul
 @pytest.mark.asyncio
 async def test_explicit_non_build_route_hides_the_proposal_and_rejects_a_forced_one():
     ctx, agent = context(), Proposer()
-    state = await graph(
-        ctx, BUILD_MESSAGE, agent, Router(intents("SEARCH", sources=["STORE"]))
-    ).ainvoke({"message": BUILD_MESSAGE})
+    compiled = graph(
+        ctx,
+        BUILD_MESSAGE,
+        agent,
+        Router(intents("SEARCH", sources=["STORE"])),
+        saver=InMemorySaver(),
+    )
+    state = await exhausted_state(compiled, BUILD_MESSAGE)
     assert "propose_requirements" not in agent.controls[0]
+    # The forced proposal was rejected as an invalid action, not staged or admitted.
     assert not state.get("user_receipts") and not state.get("pending_proposal")
+    assert [row["code"] for row in state["control_history"]] == ["REPAIR"]
     assert state["working_requirements"] == ctx.requirements.model_dump(mode="json")
 
 

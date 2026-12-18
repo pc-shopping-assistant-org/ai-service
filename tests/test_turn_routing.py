@@ -65,7 +65,9 @@ class Agent:
         )
 
 
-def graph(ctx, message, agent, router, mode="llm", saver=None, budget=None):
+def graph(
+    ctx, message, agent, router, mode="llm", saver=None, budget=None, task_catalog=None
+):
     return build_flexible_graph(
         agent,
         ToolDispatcher(Catalog(), PCBuildApplicationService()),
@@ -75,6 +77,7 @@ def graph(ctx, message, agent, router, mode="llm", saver=None, budget=None):
         conversation_revision=0,
         checkpointer=saver,
         router=router,
+        task_catalog=task_catalog,
         publication=FlexiblePublicationInput(
             accepted=base_snapshot(ctx),
             task_message_id=ctx.run_id,
