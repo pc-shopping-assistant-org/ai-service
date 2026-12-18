@@ -352,6 +352,42 @@ def evidence_requirements(
     return tasks
 
 
+def reconcile_registered_tasks(
+    routed: list[CompletionRequirement],
+    value: object,
+    records: list[ToolRecord],
+    context: ToolContext,
+    *,
+    build_authorized: bool = False,
+) -> list[CompletionRequirement]:
+    """Routed tasks are the user's obligations; extra submitted parts are the model's own.
+
+    The router can miss a task the model then answers. Parts indexed beyond the routed
+    tasks are validated as supporting tasks derived from what they cite, exactly like
+    tool-driven registration, so a missed intent never rejects a proven answer. Routed
+    tasks are never dropped here: an omitted routed task stays incomplete.
+    """
+    if not routed or not value:
+        return routed
+    action = decode_flexible_decision(value).action
+    if not isinstance(action, FinalAnswerAction) or len(action.task_answers) <= len(
+        routed
+    ):
+        return routed
+    driven = evidence_requirements(
+        value, records, context, build_authorized=build_authorized
+    )
+    extras = sorted(
+        (
+            (part.task_index, driven[position])
+            for position, part in enumerate(action.task_answers)
+            if part.task_index >= len(routed) and position < len(driven)
+        ),
+        key=lambda item: item[0],
+    )
+    return [*routed, *(task for _, task in extras)]
+
+
 class ResultSelection(Contract):
     specs: CatalogFields = Field(default_factory=list)
     task_index: StrictInt | None = Field(default=0, ge=0, lt=MAX_TASK_RESULTS)

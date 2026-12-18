@@ -15,6 +15,7 @@ from ai_service.capabilities.assistant.provenance import CatalogRowV1, canonical
 from ai_service.capabilities.assistant.react.action_policy import (
     ActionOffer,
     ActionPolicyConfig,
+    TurnRoute,
     derive_build_mutation_authority,
     has_pending_build_continuation_authority,
     is_read_request,
@@ -41,11 +42,15 @@ from ai_service.capabilities.assistant.react.phases import ReActPhase, ReActPhas
 from ai_service.capabilities.assistant.react.resolution_reply import (
     apply_resolution_command,
 )
+from ai_service.capabilities.assistant.react.route_tasks import resolve_route
 from ai_service.capabilities.assistant.react.snapshot_publication import (
     FlexibleExecutionContext,
     FlexiblePublicationInput,
 )
-from ai_service.capabilities.assistant.react.submissions import evidence_requirements
+from ai_service.capabilities.assistant.react.submissions import (
+    evidence_requirements,
+    reconcile_registered_tasks,
+)
 from ai_service.capabilities.assistant.react.task_resolution import TaskResolution
 from ai_service.capabilities.assistant.react.tools import project_current_tools
 from ai_service.capabilities.assistant.requirements.admission import (
@@ -239,15 +244,30 @@ class FlexibleRuntime:
                 state.get("decision"), self.records(state), self.base_context(state)
             )
         if self.registering:
+            ctx = working if working is not None else self._working_context(state)
+            if working is None:
+                ctx.build_mutation_allowed = self.build_mutation_allowed(state, ctx)
             if (state.get("task_draft") or {}).get("tasks"):
-                return (
+                routed = (
                     TaskResolution.model_validate(state["task_resolution"]).requirements
                     if state.get("task_resolution")
                     else []
                 )
-            ctx = working if working is not None else self._working_context(state)
-            if working is None:
-                ctx.build_mutation_allowed = self.build_mutation_allowed(state, ctx)
+                return reconcile_registered_tasks(
+                    routed,
+                    state.get("decision"),
+                    self.records(state),
+                    ctx,
+                    build_authorized=(
+                        self.publication.authorizes_build(
+                            admitted_continuation=False,
+                            resolution_reply=False,
+                            side_read=bool(state.get("side_read")),
+                        )
+                        if self.publication is not None
+                        else False
+                    ),
+                )
             return evidence_requirements(
                 state.get("decision"),
                 self.records(state),
@@ -316,7 +336,24 @@ class FlexibleRuntime:
                     self._cached_catalog_hash = None
                     value.catalog = rows
             value.catalog_ready = True
+        value.task_dependencies = self._task_dependencies(state)
         return value
+
+    def _task_dependencies(self, state: FlexibleState) -> list[tuple[int, int]]:
+        """``uses`` edges of the stored route, valid only for the draft derived from it."""
+        draft = state.get("task_draft") or {}
+        if not draft.get("tasks") or not state.get("turn_route") or not self.publication:
+            return []
+        graph = resolve_route(
+            TurnRoute.model_validate(state["turn_route"]),
+            self.publication.task_message,
+            allow_build=self.publication.build_mutation_allowed(
+                side_read=bool(state.get("side_read"))
+            ),
+        )
+        if graph.draft != TaskDraftBatch.model_validate(draft):
+            return []
+        return list(graph.edges)
 
     def current(self, state: FlexibleState) -> ToolContext:
         value = self._working_context(state)

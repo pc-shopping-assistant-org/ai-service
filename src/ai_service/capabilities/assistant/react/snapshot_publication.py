@@ -77,7 +77,7 @@ from .resolution_reply import (
     derive_resolution_reply,
     derive_task_reply,
 )
-from .submissions import evidence_requirements
+from .submissions import evidence_requirements, reconcile_registered_tasks
 from .task_resolution import (
     PendingTaskDraft,
     TaskResolution,
@@ -1147,6 +1147,26 @@ def revalidate_flexible_publication(
             ]
         ):
             raise ValueError("Registration cannot replace accepted continuation tasks")
+        # Same reconciliation as the runtime: routed tasks stay obligations and extra
+        # submitted parts are validated as the model's own supporting tasks.
+        tasks = reconcile_registered_tasks(
+            tasks,
+            values.get("decision"),
+            [ToolRecord.model_validate(row) for row in values.get("ledger", [])],
+            ctx.model_copy(
+                update={
+                    "requirements": type(ctx.requirements).model_validate(
+                        values.get("working_requirements")
+                    ),
+                    "build_mutation_allowed": mutation_allowed,
+                }
+            ),
+            build_authorized=binding.authorizes_build(
+                admitted_continuation=False,
+                resolution_reply=False,
+                side_read=bool(values.get("side_read", False)),
+            ),
+        )
     elif execution.tool_driven:
         working = ctx.model_copy(
             update={

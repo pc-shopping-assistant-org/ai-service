@@ -362,6 +362,25 @@ def build_flexible_graph(
             and validated_publication.accepted.flexible.pending_task_resolution
         ):
             start_agent = registration_node
+        elif (action_policy or ActionPolicyConfig()).mode == RoutingMode.LLM:
+            # Route once before the agent so the user's tasks can be registered from it.
+            # The same node runs later only when this path is not taken (route_turn).
+            builder.add_node("route_first", observed_async("route_turn", route_turn))
+            builder.add_node(
+                "register_from_route",
+                observed_async(
+                    "register_from_route", clarification.register_from_route
+                ),
+            )
+            builder.add_edge("route_first", "register_from_route")
+            builder.add_conditional_edges(
+                "register_from_route",
+                lambda s: (
+                    "resolve" if (s.get("task_draft") or {}).get("tasks") else "agent"
+                ),
+                {"resolve": "resolve_registered_tasks", "agent": "prepare_agent"},
+            )
+            start_agent = "route_first"
 
     builder.add_conditional_edges(
         "begin_turn",

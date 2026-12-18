@@ -878,6 +878,27 @@ def _build_react_request_internal(
                         if task.product_ids
                         else {}
                     ),
+                    # Which part of the message the task covers, so a part can be
+                    # answered under the right task_index.
+                    **(
+                        {"quote": context.requested_tasks.tasks[index].quote}
+                        if context.requested_tasks is not None
+                        and index < len(context.requested_tasks.tasks)
+                        and context.requested_tasks.tasks[index].kind == task.kind
+                        else {}
+                    ),
+                    # Evidence for this task must come from these earlier tasks' outputs.
+                    **(
+                        {"uses": sources}
+                        if (
+                            sources := [
+                                source
+                                for dependent, source in context.task_dependencies
+                                if dependent == index
+                            ]
+                        )
+                        else {}
+                    ),
                 }
                 for index, task in enumerate(context.completion_requirements)
             ]

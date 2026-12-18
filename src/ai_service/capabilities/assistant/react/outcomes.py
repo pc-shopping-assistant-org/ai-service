@@ -39,6 +39,7 @@ from .submissions import (
     is_unavailable_tool_result,
     only_other_models,
 )
+from .task_dependencies import check_task_dependencies
 
 _WEB_RESEARCH_TOOLS = frozenset(
     {
@@ -899,6 +900,21 @@ def validate_task_answers(
         except ValueError as exc:
             raise InvalidTaskAnswer([index]) from exc
         answers.append(result)
+    findings = check_task_dependencies(context.task_dependencies, tasks, answers, ledger)
+    if contradictions := [f for f in findings if f.kind == "CONTRADICTORY"]:
+        raise InvalidTaskAnswer(
+            sorted({f.task_index for f in contradictions}),
+            detail=AnswerValidationError(
+                "Task output conflicts with the task it uses",
+                repair_code="TASK_INCOMPLETE",
+                missing_fields=["submit_result.refs"],
+                reason=contradictions[0].reason,
+            ),
+        )
+    # A dependent task cannot stay COMPLETED on top of a source without usable evidence.
+    dependency_unavailable = {
+        f.task_index for f in findings if f.kind == "MISSING_EVIDENCE"
+    }
     builds = {answer.build_ref for answer in answers if answer.build_ref is not None}
     reports = [answer.search_evidence for answer in answers if answer.search_evidence]
     if len(builds) > 1 or any(report != reports[0] for report in reports):
@@ -907,6 +923,7 @@ def validate_task_answers(
         outcome="MULTI_TASK",
         status="COMPLETED"
         if all(answer.status == "COMPLETED" for answer in answers)
+        and not dependency_unavailable
         else "UNRESOLVED",
         text="\n\n".join(
             f"{index + 1}. {tasks[index].kind}\n{answer.text}"
@@ -924,6 +941,13 @@ def validate_task_answers(
         search_evidence=reports[0] if reports else None,
         task_outcomes=[
             TaskOutcome(
+                task=tasks[index],
+                status="UNRESOLVED",
+                outcome="DEPENDENCY_UNAVAILABLE",
+                reason="DEPENDENCY_UNAVAILABLE",
+            )
+            if index in dependency_unavailable
+            else TaskOutcome(
                 task=tasks[index],
                 status=answer.status,
                 outcome="INSUFFICIENT_EVIDENCE"

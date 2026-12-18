@@ -819,6 +819,10 @@ class ToolContext(Contract):
     requested_tasks: TaskDraftBatch | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    # (dependent, source) task indexes from route ``uses``; checked, never scheduled.
+    task_dependencies: list[tuple[StrictInt, StrictInt]] = Field(
+        default_factory=list, max_length=28, exclude_if=lambda value: not value
+    )
     task_registration_open: bool = Field(
         default=False, exclude_if=lambda value: not value
     )
