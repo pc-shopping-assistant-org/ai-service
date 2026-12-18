@@ -112,14 +112,22 @@ async def test_plain_claim_cannot_publish_even_on_revalidation(enabled):
 
 
 def test_plain_text_cannot_carry_a_claim_once_lookup_evidence_exists():
-    # A plain response is conversation. When this turn already holds verified lookup evidence,
-    # the answer must go through submit_result so its citations are validated; a typed
-    # clarification is the only plain response that remains possible.
+    # A plain response is conversation, not a result. Verified lookup evidence in the turn does
+    # not make an uncited claim publishable, whatever the claim says.
     ctx = context()
     ctx.task_message = INTEL
     row, _ = source(ctx)
-    with pytest.raises(ValueError, match="submit_result"):
+    # The user asked for a lookup: the claim must cite matching current evidence, and none is cited.
+    with pytest.raises(AnswerValidationError, match="research_hardware"):
         validate_response(RespondAction(text=CLAIM), ctx, [], [row], user_message=INTEL)
+    # Nothing the user asked needs evidence, yet the turn holds verified lookup evidence and the
+    # text is a claim: it has to go through submit_result so its citations are validated.
+    with pytest.raises(ValueError, match="submit_result"):
+        validate_response(RespondAction(text=CLAIM), ctx, [], [row], user_message="Cảm ơn bạn")
+    # Abstaining is the one plain response that stays possible.
+    assert validate_response(
+        RespondAction(text=ABSTAIN), ctx, [], [row], user_message="Cảm ơn bạn"
+    ).text == ABSTAIN
 
 
 @pytest.mark.parametrize(
