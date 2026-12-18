@@ -736,6 +736,7 @@ def validate_final_answer(
             allow_missing_specs=result.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING",
             unresolved=unresolved or None,
             answer_tasks=candidate_tasks,
+            tasks=required,
         )
     return result
 

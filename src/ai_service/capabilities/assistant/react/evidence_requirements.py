@@ -32,6 +32,7 @@ from .contracts import (
     AnswerCandidate,
     CatalogResult,
     ComparisonResult,
+    CompletionRequirement,
     DetailsResult,
     ProductEvidence,
     ResearchResult,
@@ -881,13 +882,67 @@ def _missing_evidence_hint(
     hint = (
         f"No current evidence covers {'; '.join(missing)}."
         if missing
-        else f"No current evidence matches: {need.clause[:80]}."
+        else f"No current evidence matches: {need.clause[:120]}."
     )
     if need.needs_official():
         hint += " An official source is required."
     elif not need.catalog_ok:
         hint += " Store data does not count here."
     return hint + " Cite current evidence, use an available tool, or report insufficient evidence."
+
+
+def _cited_store_products(
+    ledger: Sequence[ToolResult], answers: list[AnswerCandidate], context: ToolContext
+) -> list[ProductEvidence]:
+    refs = {ref for answer in answers for ref in answer.evidence_refs}
+    cited: list[ProductEvidence] = []
+    for item in ledger:
+        payload = item.result
+        if (
+            item.status != "COMPLETED"
+            or item.constraints_revision != context.requirements.revision
+            or not isinstance(payload, (CatalogResult, DetailsResult, ComparisonResult))
+        ):
+            continue
+        products = [payload.product] if isinstance(payload, DetailsResult) else payload.products
+        cited += [product for product in products if product.evidence_ref in refs]
+    return cited
+
+
+def require_named_subject(
+    message: str,
+    context: ToolContext,
+    ledger: list[ToolResult],
+    answers: list[AnswerCandidate],
+    tasks: Sequence[CompletionRequirement] = (),
+) -> None:
+    """A turn with no lookup need still may not publish store products it never asked about.
+
+    Without a route the wording floor can miss a request entirely, and nothing then ties the
+    cited products to the message. The identity a catalog need already checks is applied to
+    them: the typed product ids of the request, else the models the message names (see
+    `_catalog`). A message that names nothing holds the answer to nothing.
+    """
+    from .outcomes import AnswerValidationError
+
+    cited = _cited_store_products(ledger, answers, context)
+    if not cited:
+        return
+    ids = {
+        pid
+        for task in (*context.completion_requirements, *tasks)
+        if task.kind in {"ANSWER", "COMPARE"}
+        for pid in task.product_ids
+    }
+    named = _models(_subject(_fold(message), context))
+    if ids:
+        if any(product.product_id in ids for product in cited):
+            return
+    elif not named or any(named & _models(_fold(product.name)) for product in cited):
+        return
+    floor = EvidenceNeed(_CATALOG_READS, message.strip(), _fold(message), official=False)
+    hint = _missing_evidence_hint(floor, ledger, context)
+    raise AnswerValidationError(hint, repair_code="MISSING_EVIDENCE", missing_fields=[hint])
 
 
 def require_evidence(
@@ -899,10 +954,13 @@ def require_evidence(
     allow_missing_specs: bool = False,
     unresolved: Sequence[ToolRecord | ToolResult] | None = None,
     answer_tasks: Sequence[int | None] | None = None,
+    tasks: Sequence[CompletionRequirement] = (),
 ) -> None:
     from .outcomes import AnswerValidationError
 
     needs = disclosed_needs(evidence_needs(message, context), ledger, context)
+    if not needs:
+        require_named_subject(message, context, ledger, answers, tasks)
     for need in needs:
         if unresolved:
             same_tool_count = sum(1 for other in needs if other.tools == need.tools)
