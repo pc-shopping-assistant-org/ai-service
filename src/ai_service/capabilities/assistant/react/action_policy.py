@@ -128,12 +128,32 @@ class TurnRoute(Contract):
         return frozenset(intents)
 
 
+def _pending_kind(pending: object) -> str | None:
+    """Which kind of question is open, so a short reply can be read as its answer."""
+    if pending is None:
+        return None
+    if getattr(pending, "proposal", None) is not None:
+        return "PROPOSAL"
+    if getattr(pending, "task_selection", None) is not None:
+        return "TASK_SELECTION"
+    if getattr(pending, "resolution", None) is not None:
+        return "RESOLUTION"
+    return "CLARIFICATION"
+
+
 class RouteInput(Contract):
     user_message: str
     recent_requests: list[str]
     saved_parts: list[str]
     accepted_quotes: list[str]
     pending_question: str | None
+    # Compact follow-up context: the last answer, the products it showed and what is
+    # pending. Never the full history, product ids or the ledger.
+    last_assistant: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    recent_products: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
+    pending_kind: Literal["PROPOSAL", "RESOLUTION", "TASK_SELECTION", "CLARIFICATION"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @classmethod
     def from_turn(cls, message: str, context: ToolContext) -> "RouteInput":
@@ -145,13 +165,18 @@ class RouteInput(Contract):
             saved_parts=[p.name for p in context.saved_build.snapshot.parts] if context.saved_build else [],
             accepted_quotes=list(dict.fromkeys(r.evidence.quote[:120] for r in accepted))[:12],
             pending_question=context.pending.question[:300] if context.pending else None,
+            last_assistant=context.history[-1].assistant_text[:300] if context.history else None,
+            recent_products=[p.name[:80] for p in context.history[-1].products[:6]]
+            if context.history
+            else [],
+            pending_kind=_pending_kind(context.pending),
         )
 
     def check(self, route: TurnRoute) -> TurnRoute:
         for slot in route.slots:
             sources = [self.user_message, *self.recent_requests, *self.accepted_quotes]
             if slot.kind == "PRODUCT":
-                sources.extend(self.saved_parts)
+                sources.extend([*self.saved_parts, *self.recent_products])
             if not slot.quote.strip() or not any(slot.quote in text for text in sources):
                 raise ValueError("Unbound routing slot")
         return route

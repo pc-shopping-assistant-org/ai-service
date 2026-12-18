@@ -9,7 +9,7 @@ the per-task validators have accepted them. Four outcomes are kept apart:
   COMPLETED on top of it, so it is reported for downgrade rather than ignored.
 * contradictory evidence: the source has a usable output and the dependent task's
   selected output conflicts with it. This is rejected so the model repairs it.
-* unsupported relation: no typed relation exists for the pair of task kinds (for
+* unsupported relation: no typed relation exists for the pair of outputs (for
   example a web review of a catalog product, which carries no product id). The edge
   is skipped, never guessed from names.
 
@@ -74,7 +74,7 @@ def _product_ids(payloads: Sequence[object], refs: set[str]) -> set[UUID]:
 
 def check_task_dependencies(
     edges: Sequence[tuple[int, int]],
-    tasks: Sequence[CompletionRequirement],
+    tasks: Sequence[CompletionRequirement],  # bounds only: relations follow the evidence
     answers: Sequence[_Answer],
     ledger: Sequence[ToolResult],
 ) -> list[DependencyFinding]:
@@ -88,11 +88,13 @@ def check_task_dependencies(
             continue
         dependent_outputs = _selected(answers[dependent], ledger)
         source_outputs = _selected(answers[source], ledger)
-        if tasks[dependent].kind == "COMPARE":
+        compared_outputs = [
+            payload for payload in dependent_outputs if isinstance(payload, ComparisonResult)
+        ]
+        if compared_outputs:
             compared = {
                 product.product_id
-                for payload in dependent_outputs
-                if isinstance(payload, ComparisonResult)
+                for payload in compared_outputs
                 for product in payload.products
             }
             available = _product_ids(source_outputs, set(answers[source].evidence_refs))
@@ -102,7 +104,7 @@ def check_task_dependencies(
                         dependent, "CONTRADICTORY", SubmissionReason.COMPARISON
                     )
                 )
-        elif tasks[dependent].kind == "ANSWER" and answers[source].build_ref:
+        if answers[source].build_ref:
             expected = f"build:{answers[source].build_ref}"
             if any(
                 isinstance(payload, ResearchResult)

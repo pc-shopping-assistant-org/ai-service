@@ -139,3 +139,58 @@ def test_edges_that_do_not_point_backwards_are_ignored():
         [],
     )
     assert findings == []
+
+
+def test_downgraded_compare_task_is_still_checked_through_its_evidence():
+    # "Tìm 3 tai nghe rồi so sánh chúng": COMPARE had no product slots, so it is an ANSWER
+    # task. The model compared one earlier-history product and one searched product.
+    candidates = [product("A"), product("B"), product("C")]
+    history_product = product("From history")
+    search = completed(
+        "search",
+        "search_catalog",
+        CatalogResult(products=candidates),
+        [p.evidence_ref for p in candidates],
+    )
+    compared = [candidates[0], history_product]
+    comparison = completed(
+        "compare",
+        "compare_products",
+        ComparisonResult(products=compared),
+        [p.evidence_ref for p in compared],
+    )
+    findings = check_task_dependencies(
+        [(1, 0)],
+        TASKS,
+        [
+            answer(refs=[p.evidence_ref for p in candidates]),
+            answer(refs=[p.evidence_ref for p in compared]),
+        ],
+        [search, comparison],
+    )
+    assert [(f.task_index, f.kind) for f in findings] == [(1, "CONTRADICTORY")]
+
+
+def test_dependent_review_of_a_different_build_is_contradictory_for_any_task_kind():
+    from ai_service.capabilities.assistant.react.contracts import ResearchResult
+
+    build_ref = uuid4()
+    review = ResearchResult.model_construct(
+        tool="research_pc_build", build_source_ref="saved-build:thread:checkpoint:hash"
+    )
+    review_call = ToolResult.model_construct(
+        tool_call_id="review",
+        tool="research_pc_build",
+        status="COMPLETED",
+        result=review,
+        evidence_refs=["web:review"],
+    )
+    findings = check_task_dependencies(
+        [(1, 0)],
+        TASKS,
+        [answer(build_ref=build_ref), answer(refs=["web:review"])],
+        [review_call],
+    )
+    assert [(f.task_index, f.reason) for f in findings] == [
+        (1, SubmissionReason.BUILD_REF)
+    ]
