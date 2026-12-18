@@ -37,8 +37,15 @@ def build_route(message: str = BUILD_MESSAGE) -> TurnRoute:
 class Proposer:
     """Proposes one quoted requirement, then gives up; records the controls it was offered."""
 
-    def __init__(self):
+    def __init__(self, item: dict | None = None):
         self.controls, self.calls = [], 0
+        self.item = item or {
+            "target": "GOAL",
+            "subject": "WORKLOAD",
+            "predicate": "use_case",
+            "value": "GAMING_1440P",
+            "quote": "chơi game 1440p",
+        }
 
     async def decide(self, message, transcript, allowed, repair, tool_ctx=None):
         self.controls.append(tuple(tool_ctx.offered_controls or ()))
@@ -48,17 +55,7 @@ class Proposer:
                 ToolCall(
                     call_id="p1",
                     name="propose_requirements",
-                    arguments={
-                        "items": [
-                            {
-                                "target": "GOAL",
-                                "subject": "WORKLOAD",
-                                "predicate": "use_case",
-                                "value": "GAMING_1440P",
-                                "quote": "chơi game 1440p",
-                            }
-                        ]
-                    },
+                    arguments={"items": [self.item]},
                 ),
                 [],
                 message,
@@ -140,3 +137,44 @@ async def test_route_cannot_grant_authority_on_a_read_only_turn():
     ).ainvoke({"message": BUILD_MESSAGE})
     assert "propose_requirements" not in agent.controls[0]
     assert not state.get("user_receipts") and not state.get("pending_proposal")
+
+
+def budget(quote: str, amount: int) -> dict:
+    return {
+        "target": "GOAL",
+        "subject": "SETUP",
+        "predicate": "budget",
+        "operator": "LTE",
+        "value": amount,
+        "unit": "VND",
+        "quote": quote,
+    }
+
+
+@pytest.mark.asyncio
+async def test_implicit_vietnamese_build_with_an_anchored_clause_is_admitted_directly():
+    message = "Cần máy tính làm đồ họa 3D tầm 30 triệu"
+    ctx, agent = context(), Proposer(budget("30 triệu", 30_000_000))
+    state = await graph(ctx, message, agent, Router(build_route(message))).ainvoke(
+        {"message": message}
+    )
+    assert len(state["user_receipts"]) == 1 and not state.get("pending_proposal")
+
+
+@pytest.mark.asyncio
+async def test_shopping_budget_cannot_enter_a_build_in_a_multi_intent_turn():
+    message = "Tìm bàn phím Bluetooth dưới 2 triệu và build PC chơi game 30 triệu"
+    stored = TurnRoute(
+        clauses=[
+            RouteClause(kind=RequestIntent.SEARCH, quote="Tìm bàn phím Bluetooth dưới 2 triệu"),
+            RouteClause(kind=RequestIntent.BUILD, quote="build PC chơi game 30 triệu"),
+        ],
+        slots=[],
+        sources=[],
+        mutation_intent=True,
+        requires_clarification=False,
+    )
+    ctx, agent = context(), Proposer(budget("dưới 2 triệu", 2_000_000))
+    state = await graph(ctx, message, agent, Router(stored)).ainvoke({"message": message})
+    assert not state.get("user_receipts") and not state.get("pending_proposal")
+    assert state["working_requirements"] == ctx.requirements.model_dump(mode="json")
