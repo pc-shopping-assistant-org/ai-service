@@ -139,3 +139,41 @@ async def test_a_widened_offer_is_new_information():
     await run(model, intents("HARDWARE"), message=MESSAGE)
     assert calls_seen(model) == 3
     assert model.allowed[0] != model.allowed[1] == model.allowed[2]
+
+
+@pytest.mark.asyncio
+async def test_the_hint_names_uncovered_subjects_even_without_a_route():
+    lookup = call("res", "research_compatibility", COMPAT)
+    model = ScriptedModel(lookup, give_up("res"), give_up("res"), give_up("res"))
+    await run_partial(model, None)
+    assert "Gigabyte B650M Gaming X AX" in hints(model)[0]
+
+
+@pytest.mark.asyncio
+async def test_an_exhausted_turn_with_a_typed_empty_lookup_publishes_it_honestly():
+    # Every refusal differs (no stall), the budget runs out, and the lane's own empty result
+    # is still a lookup the validator accepts as the honest outcome.
+    message, other = i5_12400f()
+
+    def vary(n):
+        def decide(transcript):
+            selection = ResultSelection(
+                text=f"Theo catalog của shop, lần {n}.",
+                evidence_refs=["catalog:cpu:13400"],
+                supporting_tool_call_ids=["shop"],
+            )
+            return FlexibleDecision(
+                action=derive_final_action(SubmitResults(results=[selection]), transcript)
+            )
+
+        return decide
+
+    model = ScriptedModel(
+        call("res", "research_hardware", {"model": "Intel Core i5-12400F"}),
+        call("shop", "search_catalog", {"query": "i5-12400F"}),
+        vary(1), vary(2), vary(3), vary(4),
+    )
+    result, _events, _ = await run(
+        model, intents("HARDWARE"), message=message, products=Shop(other)
+    )
+    assert result["answer"]["outcome"] == "INSUFFICIENT_EVIDENCE"

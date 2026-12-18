@@ -912,9 +912,26 @@ def rejected_claim_hint(
     needs = disclosed_needs(evidence_needs(message, context), list(ledger), context)
     open_need = next((n for n in needs if not _need_resolved(n, current, context)), None)
     reason = f"{cause[:120]}."
-    if open_need is None:
-        return reason
-    return f"{reason} {_missing_evidence_hint(open_need, ledger, context, way_out=False)}"
+    if open_need is not None:
+        return f"{reason} {_missing_evidence_hint(open_need, ledger, context, way_out=False)}"
+    # No route, or a request the wording floor cannot read: the research sections still say
+    # which subjects no source covered.
+    covered = {
+        _fold(subject)
+        for item in current
+        if isinstance(item.result, ResearchResult)
+        for section in item.result.sections
+        for subject in section.covered_subjects or ()
+    }
+    missing = list(dict.fromkeys(
+        subject[:60]
+        for item in current
+        if isinstance(item.result, ResearchResult)
+        for section in item.result.sections
+        for subject in section.missing_subjects or ()
+        if _fold(subject) not in covered
+    ))[:3]
+    return f"{reason} No current evidence covers {'; '.join(missing)}." if missing else reason
 
 
 def _cited_store_products(

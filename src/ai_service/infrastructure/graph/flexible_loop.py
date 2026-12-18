@@ -381,9 +381,7 @@ def build_loop_nodes(
             task_indices=task_indices, reason=reason, next_actions=next_actions,
         )
         if stalled or state.get("repairs", 0) >= runtime.limits.max_repairs:
-            fallback = _canonical_build_fallback(state)
-            if fallback is None and stalled:
-                fallback = _unresolved_lookup_fallback(state)
+            fallback = _canonical_build_fallback(state) or _unresolved_lookup_fallback(state)
             if fallback is not None:
                 return fallback
         return runtime.repair(
