@@ -14,6 +14,7 @@ from test_turn_routing import graph as turn_graph
 from test_turn_routing import route as intents
 
 from ai_service.capabilities.assistant.react.action_policy import (
+    ActionPolicyConfig,
     RequestIntent,
     RouteClause,
     TurnRoute,
@@ -24,6 +25,8 @@ from ai_service.capabilities.assistant.react.actions import (
 )
 from ai_service.capabilities.assistant.react.contracts import ToolCall
 from ai_service.capabilities.assistant.react.control_actions import normalize_control
+from ai_service.config.enums import RoutingMode
+
 
 def graph(*args, **kwargs):
     """The production graph registers tasks from the route, which needs a product catalog."""
@@ -41,6 +44,15 @@ def build_route(message: str = BUILD_MESSAGE) -> TurnRoute:
         mutation_intent=True,
         requires_clarification=False,
     )
+
+
+ROUTING = ActionPolicyConfig(routing_mode=RoutingMode.LLM, routing_recovery=True)
+
+
+def routed(message):
+    """The user's own BUILD request, as the route a real turn stores: it is the only source of
+    direct requirement authority."""
+    return Router(build_route(message))
 
 
 async def exhausted_state(compiled, message: str) -> dict:

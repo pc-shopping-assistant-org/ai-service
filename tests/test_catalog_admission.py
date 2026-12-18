@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 from agent_task_proposals import WithTaskProposals
 from langgraph.checkpoint.memory import InMemorySaver
-from test_build_authority_graph import build_route
+from test_build_authority_graph import ROUTING, build_route, routed
 from test_flexible_publication import base_snapshot
 from test_flexible_reference_continuation import pending_reference
 from test_react_graph import Budget
@@ -19,10 +19,6 @@ from test_waiting_publication import Proposer
 from ai_service.application.errors import BackendUnavailableError
 from ai_service.application.ports.stateful_conversation import (
     AcceptedConversationSnapshot,
-)
-from ai_service.capabilities.assistant.react.action_policy import (
-    ActionPolicyConfig,
-    RoutingMode,
 )
 from ai_service.capabilities.assistant.react.actions import (
     AskClarificationAction,
@@ -57,15 +53,6 @@ class OfflineHardware:
 
 def unloaded_context():
     return context().model_copy(update={"catalog_ready": False}, deep=True)
-
-
-ROUTING = ActionPolicyConfig(routing_mode=RoutingMode.LLM, routing_recovery=True)
-
-
-def routed(message):
-    """The user's own BUILD request, as the route a real turn stores: it is the only source of
-    direct requirement authority."""
-    return Router(build_route(message))
 
 
 def answering_pending(reply):
