@@ -53,6 +53,7 @@ from ai_service.capabilities.assistant.react.tools import (
 from ai_service.capabilities.pc_builder.application.service import (
     PCBuildApplicationService,
 )
+from ai_service.config.enums import RoutingMode
 from ai_service.infrastructure.graph.flexible import build_flexible_graph
 from ai_service.infrastructure.providers.react_model import build_react_request
 
@@ -1376,9 +1377,15 @@ async def test_canonical_build_fallback_recovers_on_repair_exhaustion_only_with_
     from uuid import uuid4
 
     from test_flexible_publication import base_snapshot
-    from test_react_tools import state
     from test_requirement_pipeline import rows
+    from test_turn_routing import Router
 
+    from ai_service.capabilities.assistant.react.action_policy import (
+        ActionPolicyConfig,
+        RequestIntent,
+        RouteClause,
+        TurnRoute,
+    )
     from ai_service.capabilities.assistant.react.contracts import ReactLimits
     from ai_service.capabilities.assistant.react.control_actions import (
         normalize_control,
@@ -1387,13 +1394,19 @@ async def test_canonical_build_fallback_recovers_on_repair_exhaustion_only_with_
         FlexiblePublicationInput,
     )
 
-    trusted = context(state(), rows(realistic_catalog))
-    requirements = [
-        CompletionRequirement(
-            kind="BUILD", constraints_revision=trusted.requirements.revision
+    # The build exists because the user's quoted requirements were admitted under an anchored
+    # BUILD clause of the validated route; nothing builds from standing state or a fixed task.
+    trusted = context(None, rows(realistic_catalog))
+    msg = "Build giúp mình bộ PC gaming 1440p ngân sách 30 triệu"
+    router = Router(
+        TurnRoute(
+            clauses=[RouteClause(kind=RequestIntent.BUILD, quote=msg)],
+            slots=[],
+            sources=[],
+            mutation_intent=True,
+            requires_clarification=False,
         )
-    ]
-    msg = "Build giúp mình bộ PC gaming 1440p"
+    )
 
     class AlwaysBadAfterBuildModel:
         def __init__(self) -> None:
@@ -1403,15 +1416,34 @@ async def test_canonical_build_fallback_recovers_on_repair_exhaustion_only_with_
         async def decide(self, message, transcript, allowed, repair, ctx=None):
             self.steps += 1
             if not transcript:
-                return FlexibleDecision(
-                    action={
-                        "kind": "CALL_TOOL",
-                        "call": {
-                            "call_id": "build-1",
-                            "name": "build_pc",
-                            "arguments": {},
+                return normalize_control(
+                    ToolCall(
+                        call_id="valid-proposal",
+                        name="propose_requirements",
+                        arguments={
+                            "items": [
+                                {
+                                    "subject": "SETUP",
+                                    "predicate": "budget",
+                                    "target": "GOAL",
+                                    "operator": "LTE",
+                                    "value": 30_000_000,
+                                    "unit": "VND",
+                                    "quote": "30 triệu",
+                                },
+                                {
+                                    "subject": "WORKLOAD",
+                                    "predicate": "use_case",
+                                    "target": "GOAL",
+                                    "value": "GAMING_1440P",
+                                    "quote": "gaming 1440p",
+                                },
+                            ]
                         },
-                    }
+                    ),
+                    [],
+                    message,
+                    ctx,
                 )
             build_result = transcript[0].result
             if rejected_action in {"agent_proposal", "user_proposal"} or (
@@ -1462,7 +1494,7 @@ async def test_canonical_build_fallback_recovers_on_repair_exhaustion_only_with_
                             if rejected_action == "submit" else None
                         ),
                     },
-                    "supporting_tool_call_ids": ["build-1"],
+                    "supporting_tool_call_ids": ["build"],
                 }
             )
 
@@ -1470,7 +1502,7 @@ async def test_canonical_build_fallback_recovers_on_repair_exhaustion_only_with_
         AlwaysBadAfterBuildModel(),
         ToolDispatcher(Catalog(), PCBuildApplicationService()),
         trusted,
-        requirements,
+        [],
         Budget(),
         conversation_revision=0,
         limits=ReactLimits(max_repairs=2),
@@ -1479,6 +1511,11 @@ async def test_canonical_build_fallback_recovers_on_repair_exhaustion_only_with_
             task_message_id=uuid4(),
             task_message=msg,
             request_message=msg,
+        ),
+        task_catalog=Catalog(),
+        router=router,
+        action_policy=ActionPolicyConfig(
+            routing_mode=RoutingMode.LLM, routing_recovery=True
         ),
     )
     if rejected_action in {"user_proposal", "user_proposal_then_submit"}:
@@ -1601,7 +1638,14 @@ async def test_identity_semantics_required_repairs_internally_instead_of_empty_w
     from uuid import uuid4
 
     from test_flexible_publication import base_snapshot
+    from test_turn_routing import Router
 
+    from ai_service.capabilities.assistant.react.action_policy import (
+        ActionPolicyConfig,
+        RequestIntent,
+        RouteClause,
+        TurnRoute,
+    )
     from ai_service.capabilities.assistant.react.control_actions import (
         normalize_control,
     )
@@ -1716,6 +1760,20 @@ async def test_identity_semantics_required_repairs_internally_instead_of_empty_w
             task_message_id=uuid4(),
             task_message=msg,
             request_message=msg,
+        ),
+        # The model's quoted requirements are only repaired (rather than staged for
+        # confirmation) when an anchored BUILD clause of the route admits them directly.
+        router=Router(
+            TurnRoute(
+                clauses=[RouteClause(kind=RequestIntent.BUILD, quote=msg)],
+                slots=[],
+                sources=[],
+                mutation_intent=True,
+                requires_clarification=False,
+            )
+        ),
+        action_policy=ActionPolicyConfig(
+            routing_mode=RoutingMode.LLM, routing_recovery=True
         ),
     )
     result = await compiled.ainvoke({"message": msg})
