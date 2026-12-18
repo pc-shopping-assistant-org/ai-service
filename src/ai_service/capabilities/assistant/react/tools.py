@@ -1276,6 +1276,7 @@ def validate_answer(
             present_fields, incomplete = catalog_fields(
                 task_message, candidate, product,
                 catalog_only=catalog_only, general_spec_request=general_spec_request,
+                route=context.route,
             )
             if not present_fields and not incomplete:
                 continue

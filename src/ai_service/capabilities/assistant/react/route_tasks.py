@@ -11,11 +11,9 @@ renumbered: a clause that cannot be anchored, is merged into an earlier one, or 
 downgraded keeps its position, so ``uses`` always resolves to the task it named.
 """
 
-import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from functools import lru_cache
 from typing import Any
 
 from ai_service.capabilities.assistant.requirements.tasks import (
@@ -308,23 +306,9 @@ def route_projection(
     Only clauses that anchored in ``message`` and survived merging appear, with the anchored
     span, the task index they became and their own sources. A route the offer does not trust
     (unclear, clarification, mutation mismatch) yields None so the wording floor applies.
-
-    The working context is rebuilt at every step, so the resolution is memoised on its inputs.
     """
     if not route:
         return None
-    found = _project(
-        json.dumps(route, sort_keys=True, default=str),
-        message,
-        json.dumps(registered, sort_keys=True, default=str) if registered else "",
-    )
-    return found.model_copy(deep=True) if found else None
-
-
-@lru_cache(maxsize=128)
-def _project(route_json: str, message: str, registered_json: str) -> RouteProjection | None:
-    route = json.loads(route_json)
-    registered = json.loads(registered_json) if registered_json else None
     try:
         parsed = TurnRoute.model_validate(route)
     except ValueError:
@@ -332,11 +316,13 @@ def _project(route_json: str, message: str, registered_json: str) -> RouteProjec
     if not parsed.relevant():
         return None
     products = [s.quote for s in parsed.slots if s.kind == "PRODUCT"][:16]
+    attributes = [s.quote for s in parsed.slots if s.kind == "ATTRIBUTE"][:16]
     if not parsed.clauses:
         # Older routes only name intents; they describe the whole message.
         return RouteProjection(
             intents=[i.value for i in parsed.intents],
             products=products,
+            attributes=attributes,
             sources=list(parsed.sources),
         )
     tasks = (registered or {}).get("tasks") or []
@@ -362,4 +348,6 @@ def _project(route_json: str, message: str, registered_json: str) -> RouteProjec
                 sources=list(source.sources),
             )
         )
-    return RouteProjection(clauses=clauses, products=products, sources=list(parsed.sources))
+    return RouteProjection(
+        clauses=clauses, products=products, attributes=attributes, sources=list(parsed.sources)
+    )

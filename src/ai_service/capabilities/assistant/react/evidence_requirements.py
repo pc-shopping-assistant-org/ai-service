@@ -205,16 +205,26 @@ def _required_catalog_fields(
 def catalog_fields(
     message: str, candidate: AnswerCandidate, product: ProductEvidence,
     *, catalog_only: bool, general_spec_request: bool = False,
+    route: RouteProjection | None = None,
 ) -> tuple[dict[str, str], bool]:
-    """Resolve one product's canonical fields and whether required evidence is missing."""
+    """Resolve one product's canonical fields and whether required evidence is missing.
+
+    With a validated route the user's attribute slots are the requirement: each product must be
+    accounted for by a bound field or an explicit missing report, so a requested attribute cannot
+    vanish because the model submitted no binding. Which key answers which slot is the model's
+    late binding to the real catalog keys; only its existence is checked here, and the value is
+    always the snapshot's. Without a route the wording floor decides what was asked.
+    """
     from .outcomes import AnswerValidationError
 
     bound = [b.key for b in candidate.catalog_bindings if b.ref == product.evidence_ref]
     scoped = [key for key in bound if key is not None]
     selected = [*candidate.specs, *scoped]
+    typed = route is not None
+    asked = bool(route.attributes) if route is not None else general_spec_request
     required = (
         _required_catalog_fields(message, candidate, product, set(selected))
-        if catalog_only else []
+        if catalog_only and not typed else []
     )
     # Legacy unscoped keys are optional across products. A scoped key must exist
     # on its exact ref, even in an answer that also cites web evidence.
@@ -227,8 +237,9 @@ def catalog_fields(
             "Catalog field outside the selected snapshot", repair_code="MISSING_EVIDENCE",
             missing_fields=["submit_result.specs"],
         )
-    missing = any(key not in fields for key in required) or (
-        general_spec_request and (None in bound or (catalog_only and not product.specifications))
+    unaccounted = typed and catalog_only and asked and not bound and not candidate.specs
+    missing = any(key not in fields for key in required) or unaccounted or (
+        asked and (None in bound or (catalog_only and not product.specifications))
     )
     return fields, missing
 
@@ -318,8 +329,9 @@ def evidence_needs(message: str, context: ToolContext) -> list[EvidenceNeed]:
 def _beyond_the_route(route: RouteProjection, context: ToolContext) -> list[EvidenceNeed]:
     """A clause may be anchored wider than the one lookup it was labelled with.
 
-    Inside a routed lookup clause the wording floor can only add a need from another family
-    than the clause already has; it never repeats or contradicts the route's own need.
+    Only a clause that spans several sentences is searched, and the wording floor can only add a
+    need from another family than the clause already has; it never repeats or contradicts the
+    route's own need.
     """
     from dataclasses import replace
 
@@ -327,7 +339,9 @@ def _beyond_the_route(route: RouteProjection, context: ToolContext) -> list[Evid
 
     extra: list[EvidenceNeed] = []
     for clause in route.clauses:
-        if clause.kind in _NO_LOOKUP:
+        # A clause of one sentence is what the router labelled; only a quote spanning several
+        # sentences can hide a second lookup.
+        if clause.kind in _NO_LOOKUP or len(request_clauses(clause.quote)) < 2:
             continue
         lane = _LANES[RequestIntent(clause.kind)]
         extra += [
@@ -496,7 +510,9 @@ def _catalog(
             ref.startswith(("web:", "fixed-web:")) for ref in answer.evidence_refs
         )
         if not allow_missing_specs and not has_web_evidence:
-            _, missing = catalog_fields(need.clause, answer, product, catalog_only=True)
+            _, missing = catalog_fields(
+                need.clause, answer, product, catalog_only=True, route=context.route
+            )
             if missing:
                 continue
         return True
@@ -600,7 +616,9 @@ def requests_catalog_specs(
 ) -> bool:
     """Return True only when the user explicitly asks for technical specs/attributes,
     not general product listing, price/availability, or open-ended comparisons."""
-    del context
+    if context is not None and context.route is not None:
+        # The router already read the request; its ATTRIBUTE slots say whether specs were asked.
+        return bool(context.route.attributes)
     folded = _fold(message)
     if _attributes(folded, _REQUESTED_ATTRIBUTES) - {"nvme"}:
         return True

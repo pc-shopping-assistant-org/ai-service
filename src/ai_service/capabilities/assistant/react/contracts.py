@@ -809,6 +809,8 @@ class RouteProjection(Contract):
     clauses: list[RoutedClause] = Field(default_factory=list, max_length=8)
     intents: list[Text] = Field(default_factory=list, max_length=10)
     products: list[Text] = Field(default_factory=list, max_length=16)
+    # Verbatim ATTRIBUTE slot quotes: what the user asked to know about the products.
+    attributes: list[Text] = Field(default_factory=list, max_length=16)
     sources: list[Text] = Field(default_factory=list, max_length=3)
 
 
