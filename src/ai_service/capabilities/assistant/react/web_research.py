@@ -322,7 +322,10 @@ def hardware_request(
 ) -> ResearchRequest:
     subjects = list(args.subjects)
     effective_focus = (
-        HardwareResearchFocus.OFFICIAL_SPECS
+        args.focus
+        if args.source_preference == "OFFICIAL"
+        and args.focus == HardwareResearchFocus.KNOWN_ISSUES
+        else HardwareResearchFocus.OFFICIAL_SPECS
         if args.source_preference == "OFFICIAL"
         else args.focus
     )

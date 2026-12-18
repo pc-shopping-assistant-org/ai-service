@@ -897,7 +897,7 @@ def test_failed_graph_turn_preserves_model_calls_tool_calls_and_repairs_telemetr
             self.events: list[dict[str, Any]] = []
             self._step = 0
 
-        def bind_tools(self, tools: Any, **kwargs: Any) -> "FailingModel":
+        def bind_tools(self, tools: Any, **kwargs: Any) -> FailingModel:
             return self
 
         async def ainvoke(self, messages: Any) -> AIMessage:

@@ -65,18 +65,15 @@ def bind_publication_context(
 ) -> tuple[ToolContext, list[CompletionRequirement]]:
     """Shared answer/waiting transition; inputs come from the accepted store/request."""
     context = ToolContext.model_validate(context.model_dump())
-    mutation_allowed = (not context.read_only_turn) and (
-        (
-            context.build_mutation_allowed
-            or derive_build_mutation_authority(
-                user_message or "",
-                read_only_turn=context.read_only_turn,
-                confirmation=confirmation is not None,
-            )
-        )
+    # Recompute from trusted inputs for both answer and waiting publication.
+    # Confirmation authorizes only the immutable patch; any extra user receipt
+    # in the same turn must independently hold requirement mutation authority.
+    mutation_allowed = not context.read_only_turn and (
+        derive_build_mutation_authority(user_message or "")
         if build_mutation_allowed is None
         else build_mutation_allowed
     )
+    context.build_mutation_allowed = mutation_allowed
     if (
         accepted.requirement_state is None
         or context.requirements != accepted.requirement_state
@@ -95,6 +92,7 @@ def bind_publication_context(
             accepted_proposal is None
             or confirmation is None
             or conversation_revision is None
+            or context.read_only_turn
         ):
             raise ValueError(
                 "Confirmation publication requires exact accepted proposal and revision"
@@ -114,10 +112,11 @@ def bind_publication_context(
                 build_mutation_allowed=mutation_allowed,
                 continuation_task_id=receipt.proposed.continuation_task_id,
                 expected_continuation_task_id=expected_continuation_task_id,
-                confirmation=confirmation is not None,
             ):
                 raise ValueError(
-                    "User requirement mutation is not authorized for this turn"
+                    "Confirmation publication does not authorize extra requirement mutation"
+                    if confirmation is not None
+                    else "User requirement mutation is not authorized for this turn"
                 )
         if user_message is None:
             raise ValueError(
@@ -231,6 +230,7 @@ def prepare_answer_publication(
         required,
         service,
         user_message=evidence_message or user_message,
+        records=current,
     )
     if answer != FlexibleAnswer.model_validate(values.get("answer")):
         raise ValueError(

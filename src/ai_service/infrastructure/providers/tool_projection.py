@@ -5,8 +5,10 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from ai_service.application.ports.web_search import WebPageReadStatus
 from ai_service.capabilities.assistant.react.contracts import (
     TOOL_SCHEMAS,
+    TOP_LEVEL_CATALOG_KEYS,
     BuildResult,
     CatalogResult,
     ComparisonResult,
@@ -19,6 +21,8 @@ from ai_service.capabilities.assistant.react.contracts import (
     ToolName,
     ToolResult,
 )
+from ai_service.capabilities.web_search.research_contracts import ResearchSourceStatus
+from ai_service.capabilities.web_search.source_policy import SourceTier
 
 
 def _clip(text: str, limit: int) -> str:
@@ -136,6 +140,34 @@ def _research_payload(result: ToolResult, research: ResearchResult, limit: int) 
         projected["missing_conditions"] = [c.value for c in research.missing_conditions]
     if research.build_source_ref is not None:
         projected["build_source_ref"] = research.build_source_ref
+    has_readable_pages = any(
+        page.status == WebPageReadStatus.READABLE
+        for sec in research.sections
+        for page in sec.pages
+    )
+    if not has_readable_pages:
+        projected["guidance"] = (
+            "No readable web sources were retrieved. If verified catalog or build evidence is "
+            "available, answer using the verified evidence and explicitly state that web reviews "
+            "or external sources were unavailable; otherwise cite this call ID in submit_result.calls."
+        )
+    elif any(
+        bool(sec.missing_subjects)
+        or (
+            any(step.tier == SourceTier.INDEPENDENT_REVIEW for step in sec.search_steps)
+            and not any(
+                step.tier in {SourceTier.INDEPENDENT_REVIEW, SourceTier.GENERAL_WEB}
+                and step.status == ResearchSourceStatus.READABLE
+                for step in sec.search_steps
+            )
+        )
+        for sec in research.sections
+    ):
+        projected["guidance"] = (
+            "Partial web coverage: summarize only retrieved sources, clearly distinguish official "
+            "manufacturer specs from independent reviews, and state missing subjects or unavailable "
+            "independent reviews explicitly."
+        )
     payload["result"] = projected
 
     def encoded() -> str:
@@ -143,6 +175,10 @@ def _research_payload(result: ToolResult, research: ResearchResult, limit: int) 
 
     if len(encoded().encode()) <= limit:
         return encoded()
+    if "guidance" in projected:
+        projected.pop("guidance", None)
+        if len(encoded().encode()) <= limit:
+            return encoded()
 
     # Relevance-first pruning: drop lowest-relevance passages first while preserving
     # immutable #pN refs on all surviving passages. Never revert to raw prefix clipping
@@ -386,9 +422,13 @@ def observation_json(result: ToolResult, byte_limit: int, *, call: ToolCall | No
 
         def _project_product(product: Any) -> dict[str, Any]:
             dumped = product.model_dump(mode="json", exclude=excluded_product_fields)
-            keys = product.selectable_catalog_keys()
+            keys = [
+                key
+                for key in product.selectable_catalog_keys()
+                if key not in TOP_LEVEL_CATALOG_KEYS
+            ]
             if keys:
-                dumped["spec_keys"] = list(keys)
+                dumped["spec_keys"] = keys
             return dumped
 
         if isinstance(result.result, DetailsResult):

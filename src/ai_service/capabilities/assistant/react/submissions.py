@@ -162,8 +162,14 @@ def catalog_choices(
     target = set(tasks[0].product_ids) if tasks else set()
     choices: dict[str, CatalogChoice] = {}
     empty: list[CatalogChoice] = []
+    has_products = False
     for row in project_current_tools(records, context):
         result = row.result
+        # A catalog-only menu cannot express a failed web call alongside
+        # product refs. Keep the standard refs/calls submission in that case.
+        if (result and result.constraints_revision == context.requirements.revision
+                and result.status == "FAILED" and result.error == ToolError.WEB_SEARCH_UNAVAILABLE):
+            return ()
         if (
             not result
             or result.status != "COMPLETED"
@@ -172,8 +178,6 @@ def catalog_choices(
             continue
         payload = result.result
         if not isinstance(payload, (CatalogResult, DetailsResult, ComparisonResult)):
-            if isinstance(payload, ResearchResult) and is_negative_lookup_result(result):
-                continue
             return ()
         products = (
             [payload.product]
@@ -190,6 +194,8 @@ def catalog_choices(
                 )
             )
             continue
+        if products:
+            has_products = True
         for product in products:
             if target and product.product_id not in target:
                 continue
@@ -200,6 +206,8 @@ def catalog_choices(
                     row.call.call_id, product.evidence_ref, product.name,
                     product.selectable_catalog_keys(),
                 )
+    if has_products and empty:
+        return ()
     return tuple((list(choices.values()) or empty)[:MAX_SUPPORTING_CALL_IDS])
 
 
@@ -267,7 +275,11 @@ def is_unavailable_tool_result(result: ToolResult) -> bool:
 
 
 def evidence_requirements(
-    value: object, records: list[ToolRecord], context: ToolContext
+    value: object,
+    records: list[ToolRecord],
+    context: ToolContext,
+    *,
+    build_authorized: bool = False,
 ) -> list[CompletionRequirement]:
     """Derive completion checks from canonical operations, never a task LLM call.
 
@@ -288,7 +300,7 @@ def evidence_requirements(
         return [build_task] if started_build else []
     action = decode_flexible_decision(value).action
     if isinstance(action, AskClarificationAction):
-        if not context.build_mutation_allowed:
+        if not (context.build_mutation_allowed or build_authorized):
             return []
         return [
             CompletionRequirement(

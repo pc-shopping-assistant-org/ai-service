@@ -16,6 +16,8 @@ from langchain_core.messages import (
 from pydantic import ValidationError
 
 from ai_service.application.ports.model_provider import ModelProvider
+from ai_service.application.ports.web_search import WebPageReadStatus
+from ai_service.capabilities.assistant.public_contracts import RankingStatus
 from ai_service.capabilities.assistant.react.actions import (
     ActionKind,
     AskClarificationAction,
@@ -41,6 +43,8 @@ from ai_service.capabilities.assistant.react.contracts import (
     ControlRecord,
     DetailsResult,
     ReactLimits,
+    ResearchResult,
+    SavedBuildEvidence,
     ToolCall,
     ToolContext,
     ToolName,
@@ -57,6 +61,7 @@ from ai_service.capabilities.assistant.react.control_actions import (
     submission_decision,
 )
 from ai_service.capabilities.assistant.react.evidence_requirements import (
+    evidence_needs,
     requests_catalog_specs,
 )
 from ai_service.capabilities.assistant.react.model_contracts import (
@@ -68,6 +73,7 @@ from ai_service.capabilities.assistant.react.submission_normalization import (
     grounded_submission_candidate,
 )
 from ai_service.capabilities.assistant.react.submissions import (
+    MAX_TASK_RESULTS,
     CatalogChoice,
     ResultSelection,
     catalog_choices,
@@ -122,16 +128,16 @@ REACT_SYSTEM_PROMPT = (
     "against battery capacity in mAh as battery life). Never speculate unverified quality, features, "
     "EQ, microphone clarity, or compatibility from price or product name when specs are missing—"
     "state the missing data honestly (or research if needed), avoid absolute 'best' claims without "
-    "sufficient evidence, and cite exact prices or exact price differences rather than rough multipliers. "
+    "sufficient evidence. When mentioning prices, quote each product's exact catalog price directly "
+    "with its full name on a separate line. Avoid rough multipliers or computed price-difference figures. "
     "If build_result is already in context, "
     "submit it with submit_result. Do not substitute generic advice "
-    "for a requested build. Use propose_requirements ONLY for whole-system PC builds, "
-    "valid PC-build modifications, or answering a pending PC build "
-    "(set continuation_task_id to pending.task_message_id). "
-    "Do not treat standalone product preferences (budget, specs, features) as PC-build requirements—"
-    "use catalog or research tools directly for standalone products. "
-    "A pending PC build in context is a waiting task, not the default goal if the user asks about "
-    "a separate product. After a control action or repair, continue fulfilling all remaining obligations. "
+    "for a requested build. Use propose_requirements only for whole-PC builds or edits. "
+    "For pending build replies set continuation_task_id to pending.task_message_id. "
+    "If a build or edit is intended but that control is unavailable, discuss it as unapplied "
+    "and ask for an explicit build or edit request. Never claim it was saved. "
+    "Use catalog or research directly for standalone shopping, even during a pending build. "
+    "After a control action or repair, continue fulfilling all remaining obligations. "
     "If required input is missing, reply in plain text to ask for it. "
     "A core build requires budget and workload. Brand, appearance and paid accessories "
     "are optional; do not delay a requested build to ask about them. "
@@ -322,12 +328,235 @@ def _has_catalog_evidence(records: list[ToolRecord]) -> bool:
     )
 
 
+def _project_saved_build(
+    saved: SavedBuildEvidence, *, full: bool
+) -> dict[str, Any]:
+    """Project saved_build as full snapshot on build/explain turns, compact on shopping turns.
+
+    Compact projection drops the outer snapshot wrapper, default false/null flags, and
+    build-only variant_id (which is NOT interchangeable with catalog product_id), while
+    retaining all irrecoverable historical metadata including per-part spending_vnd.
+    """
+    if full:
+        return {
+            "evidence_ref": saved.evidence_ref,
+            "snapshot": saved.snapshot.model_dump(mode="json"),
+        }
+    parts: list[dict[str, Any]] = []
+    for part in saved.snapshot.parts:
+        entry: dict[str, Any] = {
+            "slot": part.slot.value,
+            "name": part.name,
+            "spending_vnd": part.spending_vnd,
+        }
+        if part.synthetic_kind is not None:
+            entry["synthetic_kind"] = part.synthetic_kind
+        if part.is_owned:
+            entry["is_owned"] = True
+        if part.is_pinned:
+            entry["is_pinned"] = True
+        parts.append(entry)
+    compact: dict[str, Any] = {
+        "evidence_ref": saved.evidence_ref,
+        "total_spending_vnd": saved.snapshot.total_spending_vnd,
+        "parts": parts,
+    }
+    if saved.snapshot.objective is not None:
+        compact["objective"] = saved.snapshot.objective.value
+    if saved.snapshot.ranking_status != RankingStatus.RANKED:
+        compact["ranking_status"] = saved.snapshot.ranking_status.value
+    if saved.snapshot.stale:
+        compact["stale"] = True
+    return compact
+
+
+def _build_turn_progress(
+    records: list[ToolRecord],
+    latest_build: BuildResult | None,
+    *,
+    context: ToolContext | None = None,
+    retained_call_ids: set[str] | None = None,
+) -> dict[str, Any]:
+    """Derive compact ephemeral progress from current-revision ledger records."""
+    from ai_service.capabilities.assistant.react.tools import project_current_tools
+
+    active_records = (
+        project_current_tools(records, context) if context is not None else records
+    )
+    if not active_records and latest_build is None:
+        return {}
+    retained_product_refs: set[str] = set()
+    if retained_call_ids is not None:
+        for row in active_records:
+            res = row.result
+            if (
+                res is None
+                or res.status != "COMPLETED"
+                or row.call.call_id not in retained_call_ids
+            ):
+                continue
+            payload = res.result
+            if isinstance(payload, (CatalogResult, DetailsResult, ComparisonResult)):
+                products = (
+                    [payload.product]
+                    if isinstance(payload, DetailsResult)
+                    else payload.products
+                )
+                valid_refs = set(res.evidence_refs)
+                for product in products:
+                    if product.evidence_ref in valid_refs:
+                        retained_product_refs.add(product.evidence_ref)
+
+    catalog_count = 0
+    with_specs_count = 0
+    pruned_catalog_products: list[dict[str, Any]] = []
+    seen_refs: set[str] = set()
+    empty_catalog_calls: list[str] = []
+    research_entries: list[dict[str, Any]] = []
+    has_failed_research = False
+
+    for row in active_records:
+        res = row.result
+        if res is None:
+            continue
+        payload = res.result
+        if res.status == "COMPLETED" and isinstance(
+            payload, (CatalogResult, DetailsResult, ComparisonResult)
+        ):
+            products = (
+                [payload.product]
+                if isinstance(payload, DetailsResult)
+                else payload.products
+            )
+            if isinstance(payload, CatalogResult) and not products:
+                empty_catalog_calls.append(row.call.call_id)
+            valid_refs = set(res.evidence_refs)
+            for product in products:
+                if (
+                    product.evidence_ref not in valid_refs
+                    or product.evidence_ref in seen_refs
+                ):
+                    continue
+                seen_refs.add(product.evidence_ref)
+                catalog_count += 1
+                has_specs = bool(product.specifications)
+                if has_specs:
+                    with_specs_count += 1
+                if (
+                    retained_call_ids is not None
+                    and product.evidence_ref not in retained_product_refs
+                    and len(pruned_catalog_products) < 8
+                ):
+                    pruned_catalog_products.append(
+                        {
+                            "name": product.name,
+                            "ref": product.evidence_ref,
+                            "has_specs": has_specs,
+                        }
+                    )
+        elif isinstance(payload, ResearchResult):
+            readable_pages = sum(
+                1
+                for sec in payload.sections
+                for page in sec.pages
+                if page.status == WebPageReadStatus.READABLE
+            )
+            covered = list(
+                dict.fromkeys(
+                    s for sec in payload.sections for s in (sec.covered_subjects or ())
+                )
+            )
+            missing = list(
+                dict.fromkeys(
+                    s
+                    for sec in payload.sections
+                    for s in (
+                        sec.missing_subjects
+                        if sec.missing_subjects is not None
+                        else ([] if readable_pages else sec.subjects)
+                    )
+                )
+            )
+            if readable_pages == 0:
+                status = "UNAVAILABLE"
+                has_failed_research = True
+            elif missing:
+                status = "PARTIAL"
+            else:
+                status = "READABLE"
+            entry: dict[str, Any] = {
+                "call_id": row.call.call_id,
+                "status": status,
+            }
+            if covered:
+                entry["covered_subjects"] = covered
+            if missing:
+                entry["missing_subjects"] = missing
+            research_entries.append(entry)
+        elif res.status == "FAILED" and row.call.name in {
+            ToolName.RESEARCH_HARDWARE,
+            ToolName.RESEARCH_COMPATIBILITY,
+            ToolName.RESEARCH_WORKLOAD,
+            ToolName.RESEARCH_DRIVER,
+            ToolName.RESEARCH_PC_BUILD,
+        }:
+            has_failed_research = True
+            research_entries.append(
+                {
+                    "call_id": row.call.call_id,
+                    "status": "UNAVAILABLE",
+                }
+            )
+
+    progress: dict[str, Any] = {}
+    if catalog_count:
+        progress["catalog"] = {
+            "available": True,
+            "product_count": catalog_count,
+            "with_specs_count": with_specs_count,
+        }
+    if pruned_catalog_products:
+        progress["pruned_catalog_products"] = pruned_catalog_products
+    if empty_catalog_calls:
+        progress["empty_catalog_calls"] = empty_catalog_calls
+    if research_entries:
+        progress["research"] = research_entries
+    if has_failed_research and (
+        catalog_count > 0
+        or (latest_build is not None and latest_build.receipt.outcome == "BUILT")
+    ):
+        progress["note"] = (
+            "Verified catalog/build evidence is available while web research returned no readable "
+            "sources; answer using the verified evidence and state the web research limitation explicitly."
+        )
+    return progress
+
+
 def _compact_submission(
     schema: dict[str, Any], records: list[ToolRecord], context: ToolContext
 ) -> None:
-    """Expose only identifiers available for a single current task."""
+    """Limit fields to available evidence. Never lock maxItems=1 when secondary work exists."""
     results = schema["properties"]["results"]
-    results.update(minItems=1, maxItems=1)
+    has_build = any(
+        row.result and isinstance(row.result.result, BuildResult)
+        for row in records
+    )
+    has_non_build = any(
+        row.result and not isinstance(row.result.result, BuildResult)
+        for row in records
+    )
+    single_task_only = (
+        len(context.completion_requirements) == 1
+        and not (has_build and has_non_build)
+        and not (
+            context.completion_requirements[0].kind == "BUILD"
+            and bool(evidence_needs(context.task_message or "", context))
+        )
+    )
+    results.update(
+        minItems=1,
+        maxItems=1 if single_task_only else MAX_TASK_RESULTS,
+    )
     item = results["items"]
     fields = item["properties"]
     fields["explanation"]["description"] = "Answer in the user's language. No URLs."
@@ -342,7 +571,9 @@ def _compact_submission(
     if any(row.result and (not row.result.evidence_refs or is_negative_lookup_result(row.result)) for row in records) or any(
         choice.ref is None for choice in catalog_choices(records, context, context.task_message or "")
     ):
-        fields["calls"]["description"] = "Select supporting tool call IDs, especially for empty results."
+        fields["calls"]["description"] = (
+            "Cite empty or unavailable lookups by call ID. Keep verified product refs when research fails."
+        )
     else:
         fields.pop("calls")
     for node in (schema, item):
@@ -495,7 +726,7 @@ def _build_react_request_internal(
                     )
         if compact and context is not None and name == ControlName.SUBMIT_RESULT:
             _compact_submission(schema, records, context)
-            description = "Submit one grounded answer. Use refs for facts, calls for missing data, exact quotes for web sources."
+            description = "Submit grounded results. Use refs for facts, calls for missing data, exact quotes for web sources."
         schemas.append(
             {
                 "name": name.value,
@@ -512,6 +743,7 @@ def _build_react_request_internal(
         schemas = [tool for tool in schemas if tool["name"] == ControlName.SUBMIT_RESULT]
         instruction += " For this submission only, return submit_result arguments as JSON with a results array. Do not emit tool calls."
         if choices:
+            schemas[0]["parameters"]["properties"]["results"]["maxItems"] = 1
             item = schemas[0]["parameters"]["properties"]["results"]["items"]
             has_products = any(c.ref is not None for c in choices)
             all_products = all(c.ref is not None for c in choices)
@@ -689,6 +921,13 @@ def _build_react_request_internal(
                 turn.model_dump(mode="json") for turn in context.history
             ]
             history_sections["history"] = context_payload["history"]
+        if any(turn.products for turn in context.history):
+            ref_hint = (
+                " Reuse product_id from history[].products with get_product_details "
+                "or compare_products; always verify current price and stock via tools."
+            )
+            instruction += ref_hint
+            system_prompt_only += ref_hint
         if (
             context.pending is not None
             and context.task_message
@@ -697,14 +936,29 @@ def _build_react_request_internal(
             context_payload["task_message"] = context.task_message
             history_sections["task_message"] = context_payload["task_message"]
         if context.saved_build is not None:
-            context_payload["saved_build"] = {
-                "evidence_ref": context.saved_build.evidence_ref,
-                "snapshot": context.saved_build.snapshot.model_dump(mode="json"),
-            }
+            full_saved_build = (
+                active_build_turn
+                or any(
+                    task.kind == "EXPLAIN_SAVED_BUILD"
+                    for task in context.completion_requirements
+                )
+                or any(
+                    row.call.name in {ToolName.BUILD_PC, ToolName.RESEARCH_PC_BUILD}
+                    for row in records
+                )
+            )
+            context_payload["saved_build"] = _project_saved_build(
+                context.saved_build, full=full_saved_build
+            )
             req_state_sections["saved_build"] = context_payload["saved_build"]
         if latest_build is not None:
             context_payload["build_result"] = project_build_result(latest_build)
             req_state_sections["build_result"] = context_payload["build_result"]
+        turn_progress = _build_turn_progress(records, latest_build, context=context)
+        if turn_progress:
+            context_payload["turn_progress"] = turn_progress
+            req_state_sections["turn_progress"] = turn_progress
+        instruction_prefix = instruction
         instruction += " Application context (data): " + json.dumps(
             context_payload,
             ensure_ascii=False,
@@ -769,6 +1023,7 @@ def _build_react_request_internal(
             ).encode()
         )
 
+    pruned = False
     while request_bytes() > limits.max_model_input_bytes and len(messages) > 2:
         next_batch = next(
             (
@@ -781,6 +1036,53 @@ def _build_react_request_internal(
         if next_batch is None:
             break
         del messages[2:next_batch]
+        pruned = True
+    if pruned and context is not None:
+        retained_call_ids = {
+            msg.tool_call_id
+            for msg in messages[2:]
+            if isinstance(msg, ToolMessage) and msg.tool_call_id
+        }
+        refreshed = _build_turn_progress(
+            records,
+            latest_build,
+            context=context,
+            retained_call_ids=retained_call_ids,
+        )
+        if refreshed != context_payload.get("turn_progress"):
+            previous_sys = messages[0]
+            candidate_progress = dict(refreshed)
+            pruned_items = list(candidate_progress.get("pruned_catalog_products", ()))
+            while True:
+                updated_payload = dict(context_payload)
+                if pruned_items:
+                    candidate_progress["pruned_catalog_products"] = pruned_items
+                else:
+                    candidate_progress.pop("pruned_catalog_products", None)
+                if candidate_progress:
+                    updated_payload["turn_progress"] = candidate_progress
+                else:
+                    updated_payload.pop("turn_progress", None)
+                messages[0] = SystemMessage(
+                    instruction_prefix
+                    + " Application context (data): "
+                    + json.dumps(
+                        updated_payload,
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    )
+                )
+                if request_bytes() <= limits.max_model_input_bytes:
+                    context_payload = updated_payload
+                    if candidate_progress:
+                        req_state_sections["turn_progress"] = candidate_progress
+                    else:
+                        req_state_sections.pop("turn_progress", None)
+                    break
+                if not pruned_items:
+                    messages[0] = previous_sys
+                    break
+                pruned_items.pop()
     if request_bytes() > limits.max_model_input_bytes:
         raise ValueError("REACT_MODEL_INPUT_TOO_LARGE")
 
@@ -878,6 +1180,24 @@ def _requires_single_tool_call(
     return repair.code == "MIXED_CONTROL_TOOL_BATCH"
 
 
+def _submission_error_hint(error: ValueError) -> str:
+    """Only expose contract field names and static guidance to the next call."""
+    if isinstance(error, ValidationError):
+        for issue in error.errors(include_input=False, include_context=False):
+            location = issue["loc"]
+            if len(location) >= 3 and location[0] == "results" and location[2] in ResultInput.model_fields:
+                field = location[2]
+                if issue["type"] == "extra_forbidden":
+                    return f"submit_result.{field}: omit this field. It is unavailable in the offered schema."
+                return f"submit_result.{field}: check the required type and limits in the offered schema."
+    if str(error).startswith("Select at least one field handle in specs"):
+        return (
+            "submit_result.specs: Select at least one field handle in specs "
+            "from the menu (N:key, e.g. 1:key) or report missing_specs_for."
+        )
+    return "submit_result.results: use the offered schema and only current evidence references."
+
+
 def parse_flexible_response(
     response: AIMessage,
     allowed: tuple[ToolName, ...],
@@ -893,7 +1213,7 @@ def parse_flexible_response(
     """Reject malformed native protocol; plain text never asserts task completion."""
     if response.invalid_tool_calls:
         bad = [
-            str(item.get("name") or "tool")
+            str(item["name"]) if item.get("name") in (*CONTROL_SCHEMAS, *allowed) else "tool"
             for item in response.invalid_tool_calls
             if isinstance(item, dict)
         ]
@@ -935,7 +1255,8 @@ def parse_flexible_response(
                 )
                 business_names = list(
                     dict.fromkeys(
-                        call.name for call in calls if call.name not in CONTROL_SCHEMAS
+                        call.name if call.name in TOOL_SCHEMAS else "unknown tool"
+                        for call in calls if call.name not in CONTROL_SCHEMAS
                     )
                 )
                 if len(calls) > 1 and business_names:
@@ -1040,14 +1361,22 @@ def parse_flexible_response(
             else []
         )
         call_names = [call.name for call in calls] if "calls" in locals() else []
-        reason = str(error)[:160]
+        if call_names == [ControlName.SUBMIT_RESULT] and isinstance(error, ValueError):
+            reason = _submission_error_hint(error)
+        elif str(error) == "Source quote not found":
+            reason = "Source quote not found"
+        elif isinstance(error, ValidationError):
+            reason = "Invalid arguments. Check the required fields and types in the offered schema."
+        else:
+            reason = "Invalid action. Use the offered schema and references from the current evidence."
         if rejection_out is not None:
             hint = (
                 " (copy exact words from the latest user message, never from saved_build)"
                 if "Source quote not found" in reason
                 else ""
             )
-            prefix = f"{','.join(call_names)}: " if call_names else ""
+            known_calls = [name for name in call_names if name in CONTROL_SCHEMAS or name in allowed]
+            prefix = f"{','.join(known_calls)}: " if known_calls and not reason.startswith("submit_result.") else ""
             rejection_out.append(f"{prefix}{reason}{hint}"[:240])
         logger.warning(
             "model.response_rejected calls=%s error_type=%s fields=%s reason=%s",
@@ -1206,25 +1535,23 @@ class NativeFlexibleModel:
                 if not isinstance(raw, dict) or set(raw) != {"results"}:
                     raise ValueError("Expected one submission")
                 results = raw["results"]
-                fields = schemas[0]["parameters"]["properties"]["results"]["items"]["properties"]
-                allowed_fields = set(fields.keys()) | (
-                    {
-                        key
-                        for key in ("specs", "missing_specs_for")
-                        if isinstance(results, list)
-                        and len(results) == 1
-                        and isinstance(results[0], dict)
-                        and results[0].get(key) == []
-                    }
-                )
-                if (
-                    not isinstance(results, list) or len(results) != 1
-                    or not isinstance(results[0], dict) or not set(results[0]) <= allowed_fields
-                    or not isinstance(results[0].get("explanation"), str)
-                    or not results[0]["explanation"].strip()
-                    or not any(results[0].get(key) for key in ("refs", "calls", "build_ref", "quotes", "evidence"))
-                ):
+                result_schema = schemas[0]["parameters"]["properties"]["results"]
+                fields = result_schema["items"]["properties"]
+                if not isinstance(results, list) or not 1 <= len(results) <= result_schema["maxItems"]:
                     raise ValueError("Invalid submission fields")
+                for row in results:
+                    if not isinstance(row, dict) or not row:
+                        raise ValueError("Invalid submission fields")
+                    for key in ("specs", "missing_specs_for"):
+                        if key not in fields and row.get(key) == []:
+                            del row[key]
+                    if (
+                        not row.keys() <= fields.keys()
+                        or not isinstance(row.get("explanation"), str)
+                        or not row["explanation"].strip()
+                        or not any(row.get(key) for key in ("refs", "calls", "build_ref", "quotes", "evidence"))
+                    ):
+                        raise ValueError("Invalid submission fields")
                 bindings: list[CatalogBinding] = []
                 if choices:
                     if context is None or choice_scope != (
@@ -1255,12 +1582,7 @@ class NativeFlexibleModel:
                         raise ValueError("Catalog fields require a final answer or response")
                 return submission.model_copy(update={"structured_submission": True})
             except ValueError as error:
-                detail = str(error).strip()
-                self.last_rejection_reason = (
-                    detail[:240]
-                    if detail
-                    else "Expected one valid submit_result with selected evidence."
-                )
+                self.last_rejection_reason = _submission_error_hint(error)
                 logger.warning(
                     "model.constrained_submission_rejected reason=%s",
                     self.last_rejection_reason,

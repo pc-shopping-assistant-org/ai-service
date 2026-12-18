@@ -111,7 +111,7 @@ CONTROL_DESCRIPTIONS = {
         "ALWAYS provide a clear, helpful user-facing consultation in clean Markdown in `explanation` "
         "(directly answer the user, explain why recommended items fit, compare verified differences/tradeoffs "
         "only across compatible units, state data limits instead of speculating features from price, "
-        "cite exact prices/differences, and mention products naturally by exact catalog name so the UI "
+        "quote each product's exact catalog price directly, and mention products naturally by exact catalog name so the UI "
         "links them; never emit HTML tags, raw internal field names, bare price lists, or raw URLs). "
         "For web/research sources, prefer passing returned passage refs like 'web:...#p1' directly in `refs` "
         "(the server attaches the exact source excerpt automatically); `quotes` is only needed for custom verbatim substrings."
@@ -125,21 +125,28 @@ def allowed_controls(
     repair: RepairFeedback | None,
     message: str = "",
 ) -> tuple[ControlName, ...]:
-    from .action_policy import requests_build
+    from .action_policy import derive_build_mutation_authority
     from .dialogue import lookup_clarification
 
     controls = []
     if context and not records and lookup_clarification(message or context.task_message or "", context):
         controls.append(ControlName.ASK_CLARIFICATION)
     can_propose_build = (
-        requests_build(message)
+        derive_build_mutation_authority(message)
         if context is None
         else (
-            not context.read_only_turn
+            context.execution_allowed
+            and context.read_catalog_allowed
+            and not context.read_only_turn
             and (
                 context.build_mutation_allowed
                 or context.pending_build_continuation_available
-                or requests_build(message)
+                # Standalone schema previews have no graph-bound decision.
+                or (
+                    context.task_message is None
+                    and "build_mutation_allowed" not in context.model_fields_set
+                    and derive_build_mutation_authority(message)
+                )
             )
             and (
                 context.pending is None

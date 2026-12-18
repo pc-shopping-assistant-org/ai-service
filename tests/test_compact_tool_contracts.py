@@ -168,3 +168,121 @@ async def test_source_admission_cannot_target_another_requirement(operation):
         await resolve_requirement_proposal(
             ProposeRequirementsAction(draft=replacement), ctx, "SSD 64GB", 0
         )
+
+
+def test_model_tool_schema_trims_research_aliases_and_server_budget_while_preserving_pydantic_compat():
+    """Model-facing schemas omit legacy research_hardware aliases (model/question) and
+    server-owned max_sources while exposing optional HardwareResearchFocus (`focus`,
+    default GENERAL) across providers and preserving legacy Pydantic validation."""
+    from ai_service.application.ports.web_search import WebSearchCategory
+    from ai_service.capabilities.assistant.react.contracts import (
+        TOOL_SCHEMAS,
+        CompareProductsArgs,
+        ToolName,
+    )
+    from ai_service.capabilities.assistant.react.web_research import (
+        hardware_request,
+        source_plan,
+    )
+    from ai_service.capabilities.web_search.research_contracts import (
+        HardwareResearchFocus,
+        ResearchHardwareArgs,
+    )
+    from ai_service.capabilities.web_search.source_policy import (
+        ResearchSourcePolicy,
+        SourceTier,
+    )
+    from ai_service.infrastructure.providers.react_model import build_react_request
+    from ai_service.infrastructure.providers.tool_schema import model_tool_schema
+
+    hw_schema = model_tool_schema(ResearchHardwareArgs)
+    assert set(hw_schema["properties"]) == {
+        "subjects",
+        "query",
+        "focus",
+        "source_preference",
+    }
+    assert hw_schema["required"] == ["subjects"]
+    assert hw_schema["properties"]["focus"]["enum"] == [
+        item.value for item in HardwareResearchFocus
+    ]
+    assert ResearchHardwareArgs(subjects=["RTX 5070"]).focus == HardwareResearchFocus.GENERAL
+
+    # Provider parity across openai, qwen, and gemini request builders
+    provider_schemas = []
+    for provider_name in ("openai", "qwen", "gemini"):
+        _, tools = build_react_request(
+            "Check PSU tier list",
+            [],
+            (ToolName.RESEARCH_HARDWARE,),
+            None,
+            context(),
+            provider_name=provider_name,
+        )
+        provider_schemas.append(tools[0]["parameters"])
+    assert provider_schemas[0] == provider_schemas[1] == provider_schemas[2] == hw_schema
+
+    # Preset routing and source_preference interaction preserve model query & source policy
+    policy = ResearchSourcePolicy()
+    psu_req = hardware_request(
+        ResearchHardwareArgs(
+            subjects=["Corsair RM850e"],
+            query="tier list rating",
+            focus=HardwareResearchFocus.PSU_TIER,
+        )
+    )
+    assert psu_req.focus == HardwareResearchFocus.PSU_TIER.value
+    assert psu_req.query.category == WebSearchCategory.PSU_TIER
+    assert "tier list rating" in psu_req.query.query
+    _, psu_stages = source_plan(psu_req, policy)
+    review_stage = next(q for tier, q in psu_stages if tier == SourceTier.INDEPENDENT_REVIEW)
+    assert review_stage.target_domains == ["cultists.network", "hwbusters.com"]
+
+    for pref in ("AUTO", "OFFICIAL"):
+        issues_req = hardware_request(
+            ResearchHardwareArgs(
+                subjects=["Intel Core i9-14900K"],
+                query="instability microcode advisory",
+                focus=HardwareResearchFocus.KNOWN_ISSUES,
+                source_preference=pref,
+            )
+        )
+        assert issues_req.focus == HardwareResearchFocus.KNOWN_ISSUES.value
+        assert issues_req.query.category == WebSearchCategory.HARDWARE_ISSUES
+        _, issue_stages = source_plan(issues_req, policy)
+        official_stage = next(q for tier, q in issue_stages if tier == SourceTier.OFFICIAL)
+        assert "instability microcode advisory" in official_stage.query
+        if pref == "OFFICIAL":
+            assert all(tier == SourceTier.OFFICIAL for tier, _ in issue_stages)
+
+    official_default = hardware_request(
+        ResearchHardwareArgs(
+            subjects=["ASUS RTX 5070"],
+            query="length mm",
+            source_preference="OFFICIAL",
+        )
+    )
+    assert official_default.focus == HardwareResearchFocus.OFFICIAL_SPECS.value
+    assert official_default.query.category == WebSearchCategory.VENDOR_SPECS
+
+    for tool_name in (
+        ToolName.RESEARCH_HARDWARE,
+        ToolName.RESEARCH_COMPATIBILITY,
+        ToolName.RESEARCH_WORKLOAD,
+        ToolName.RESEARCH_DRIVER,
+    ):
+        schema = model_tool_schema(TOOL_SCHEMAS[tool_name])
+        assert "max_sources" not in schema["properties"]
+
+    # Primary question field on compare_products and research_pc_build stays intact
+    assert "question" in model_tool_schema(CompareProductsArgs)["properties"]
+    assert "question" in model_tool_schema(TOOL_SCHEMAS[ToolName.RESEARCH_PC_BUILD])["properties"]
+
+    # Legacy Pydantic deserialization remains 100% compatible
+    legacy = ResearchHardwareArgs.model_validate(
+        {"model": "RTX 5070", "focus": "PERFORMANCE", "question": "1440p", "max_sources": 2}
+    )
+    assert legacy.subjects == ["RTX 5070"]
+    assert legacy.query == "1440p"
+    assert legacy.max_sources == 2
+

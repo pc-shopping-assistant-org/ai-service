@@ -9,7 +9,6 @@ from ai_service.capabilities.assistant.react.actions import (
     ActionKind,
     decode_flexible_decision,
 )
-from ai_service.capabilities.assistant.react.contracts import ControlRecord
 from ai_service.capabilities.assistant.react.phases import ReActPhase
 from ai_service.capabilities.assistant.react.public_views import (
     public_resolution_options,
@@ -296,23 +295,7 @@ def build_clarification_nodes(
             else None
         )
         if decision and decision.registration is not None:
-            history = list(ctx.control_history)
-            if decision.registration_call:
-                history.append(
-                    ControlRecord(
-                        call=decision.registration_call,
-                        code="TASKS_REGISTERED",
-                        model_step=state.get("model_calls", 0),
-                    )
-                )
-            update.update(
-                {
-                    "control_history": [
-                        entry.model_dump(mode="json") for entry in history
-                    ],
-                    "phase": ReActPhase.DECIDED.code,
-                }
-            )
+            update["phase"] = ReActPhase.DECIDED.code
         return runtime.bounded(state, update)
 
     async def interpret_task_reply(state: FlexibleState) -> FlexibleState:

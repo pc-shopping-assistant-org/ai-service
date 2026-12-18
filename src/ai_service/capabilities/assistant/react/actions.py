@@ -207,7 +207,18 @@ def decode_flexible_decision(value: object) -> FlexibleDecision:
         )
 
 
+class SubmissionReason(StrEnum):
+    PRICE = "The stated price does not match the cited product. Use each full product name and exact catalog price on a separate line."
+    SPEC = "The stated specification conflicts with the cited product or lacks evidence."
+    COMPARISON = "Cite all requested products from the verified comparison and explain their differences."
+    CATALOG = "Keep verified catalog refs alongside the failed research call. Disclose the missing web evidence."
+    REVIEW = "An independent review requires readable sources and matching excerpts."
+    QUOTE = "Copy the quote verbatim from the cited readable source."
+    BUILD_REF = "Use the build_ref from the verified optimizer result for this revision."
+
+
 class RepairFeedback(Contract):
+    reason: SubmissionReason | None = Field(default=None, exclude_if=lambda value: value is None)
     code: Literal[
         "INVALID_ACTION",
         "MIXED_CONTROL_TOOL_BATCH",

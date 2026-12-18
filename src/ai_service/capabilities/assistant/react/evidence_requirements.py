@@ -1,6 +1,7 @@
 """Turn evidence obligations. Never infer them from a model action or an offer."""
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -41,13 +42,15 @@ from .contracts import (
     ProductEvidence,
     ResearchResult,
     SearchCatalogArgs,
+    SearchWebResult,
     ToolContext,
     ToolName,
+    ToolRecord,
     ToolResult,
     WebExcerpt,
     result_web_pages,
 )
-from .submissions import matches_lookup
+from .submissions import is_unavailable_tool_result, matches_lookup
 
 _SOURCES = ResearchSourcePolicy()
 _STOCK = re.compile(r"\b(?:con hang|het hang|ton kho|in stock|out of stock)\b")
@@ -140,22 +143,12 @@ _LEGACY_CATALOG_FIELDS = {
 }
 
 
-def required_catalog_fields(
-    message: str, candidate: AnswerCandidate, product: ProductEvidence,
+def _required_catalog_fields(
+    message: str, candidate: AnswerCandidate, product: ProductEvidence, selected: set[str],
 ) -> list[str]:
-    """Return catalog spec fields required to satisfy explicit user attribute obligations."""
+    """Keep user obligations independent of optional fields selected by the model."""
     from .outcomes import AnswerValidationError
 
-    selected: set[str] = set(candidate.specs)
-    for binding in candidate.catalog_bindings:
-        if binding.ref != product.evidence_ref or binding.key is None:
-            continue
-        if product.display_spec(binding.key) is None:
-            raise AnswerValidationError(
-                "Catalog field outside the selected snapshot", repair_code="MISSING_EVIDENCE",
-                missing_fields=["submit_result.specs"],
-            )
-        selected.add(binding.key)
     request = _fold(message)
     specs = product.specifications
     # Keep pre-existing attribute obligations as a floor when a model omits a
@@ -177,10 +170,9 @@ def required_catalog_fields(
             prose = _fold(candidate.explanation.text if candidate.explanation else candidate.text)
             standard = specs["form_factor"]
             if (
-                re.search(r"(?<![a-z])(?:mm|cm|inch(?:es)?)\b", request)
+                re.search(r"(?<![a-z])(?:mm|cm|inch(?:es)?)\b", f"{request} {prose}")
                 or ("form_factor" not in selected and (
                     not isinstance(standard, str) or not standard.strip()
-                    or re.search(r"(?<![a-z])(?:mm|cm|inch(?:es)?)\b", prose)
                     or not re.search(rf"(?<!\w){re.escape(_fold(standard))}(?!\w)", prose)
                 ))
             ):
@@ -206,15 +198,33 @@ def required_catalog_fields(
 
 def catalog_fields(
     message: str, candidate: AnswerCandidate, product: ProductEvidence,
-) -> list[str]:
-    fields = dict.fromkeys(candidate.specs)
-    for binding in candidate.catalog_bindings:
-        if binding.ref != product.evidence_ref or binding.key is None:
-            continue
-        fields[binding.key] = None
-    for key in required_catalog_fields(message, candidate, product):
-        fields[key] = None
-    return list(fields)
+    *, catalog_only: bool, general_spec_request: bool = False,
+) -> tuple[dict[str, str], bool]:
+    """Resolve one product's canonical fields and whether required evidence is missing."""
+    from .outcomes import AnswerValidationError
+
+    bound = [b.key for b in candidate.catalog_bindings if b.ref == product.evidence_ref]
+    scoped = [key for key in bound if key is not None]
+    selected = [*candidate.specs, *scoped]
+    required = (
+        _required_catalog_fields(message, candidate, product, set(selected))
+        if catalog_only else []
+    )
+    # Legacy unscoped keys are optional across products. A scoped key must exist
+    # on its exact ref, even in an answer that also cites web evidence.
+    fields = {
+        key: value for key in dict.fromkeys([*required, *selected])
+        if (value := product.display_spec(key)) is not None
+    }
+    if any(key not in fields for key in scoped):
+        raise AnswerValidationError(
+            "Catalog field outside the selected snapshot", repair_code="MISSING_EVIDENCE",
+            missing_fields=["submit_result.specs"],
+        )
+    missing = any(key not in fields for key in required) or (
+        general_spec_request and (None in bound or (catalog_only and not product.specifications))
+    )
+    return fields, missing
 
 
 def _os(text: str) -> set[str]:
@@ -522,15 +532,10 @@ def _catalog(
         has_web_evidence = bool(answer.web_excerpts) or any(
             ref.startswith(("web:", "fixed-web:")) for ref in answer.evidence_refs
         )
-        if (
-            not allow_missing_specs
-            and not has_web_evidence
-            and any(
-                product.display_spec(key) is None
-                for key in required_catalog_fields(need.clause, answer, product)
-            )
-        ):
-            continue
+        if not allow_missing_specs and not has_web_evidence:
+            _, missing = catalog_fields(need.clause, answer, product, catalog_only=True)
+            if missing:
+                continue
         return True
     return False
 
@@ -679,6 +684,59 @@ def ledger_supports_evidence_needs(
     return True
 
 
+def _unresolved_covers(
+    need: EvidenceNeed,
+    entry: ToolRecord | ToolResult,
+    context: ToolContext,
+    same_tool_need_count: int,
+) -> bool:
+    """Match an unresolved failed/empty tool record/result to one EvidenceNeed using
+    structured tool identity (call arguments, ResearchSection subjects, adapter error)."""
+    record = entry if isinstance(entry, ToolRecord) else None
+    item = entry.result if isinstance(entry, ToolRecord) else entry
+    if (
+        item is None
+        or item.tool != need.tool
+        or item.constraints_revision != context.requirements.revision
+    ):
+        return False
+    if is_unavailable_tool_result(item):
+        return True
+    payload = item.result
+    if need.tool == ToolName.SEARCH_CATALOG and isinstance(payload, CatalogResult):
+        if record is not None:
+            return matches_lookup(need.subject, record)
+        return same_tool_need_count == 1
+    if isinstance(payload, ResearchResult):
+        failed_subjects = [
+            subj
+            for sec in payload.sections
+            for subj in (
+                sec.missing_subjects
+                if sec.missing_subjects is not None
+                else sec.subjects
+            )
+            if subj and subj.strip()
+        ]
+        if not failed_subjects:
+            return same_tool_need_count == 1
+        need_models = _models(need.subject)
+        if need_models:
+            return need_models <= _models(_fold(" ".join(failed_subjects)))
+        folded_need = _fold(need.subject)
+        return any(
+            folded_subj in folded_need or folded_need in folded_subj
+            for subj in failed_subjects
+            if (folded_subj := _fold(subj))
+        )
+    if isinstance(payload, SearchWebResult):
+        need_models = _models(need.subject)
+        if need_models:
+            return need_models <= _models(_fold(payload.query))
+        return same_tool_need_count == 1
+    return same_tool_need_count == 1
+
+
 def require_evidence(
     message: str,
     context: ToolContext,
@@ -686,13 +744,19 @@ def require_evidence(
     answers: list[AnswerCandidate],
     *,
     allow_missing_specs: bool = False,
-    unresolved_tools: set[ToolName] | None = None,
+    unresolved: Sequence[ToolRecord | ToolResult] | None = None,
 ) -> None:
     from .outcomes import AnswerValidationError
 
-    for need in evidence_needs(message, context):
-        if unresolved_tools and need.tool in unresolved_tools:
-            continue
+    needs = evidence_needs(message, context)
+    for need in needs:
+        if unresolved:
+            same_tool_count = sum(1 for other in needs if other.tool == need.tool)
+            if any(
+                _unresolved_covers(need, entry, context, same_tool_count)
+                for entry in unresolved
+            ):
+                continue
         if not any(
             _supports(need, item, answer, context, allow_missing_specs)
             for item in ledger

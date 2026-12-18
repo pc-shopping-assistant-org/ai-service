@@ -283,7 +283,8 @@ async def test_legacy_rule_based_policy_and_settings_coerce_safely_to_off():
     legacy_rule = ActionPolicyConfig.model_validate({"routing_mode": "rule_based"})
     assert legacy_soft.mode == RoutingMode.OFF
     assert legacy_rule.mode == RoutingMode.OFF
-    assert Settings(action_routing_mode="rule_based").action_routing_mode == RoutingMode.OFF
+    assert "soft_routing" not in ActionPolicyConfig().model_dump(mode="json")
+    assert Settings(action_routing_mode="rule_based", action_soft_routing=True).action_routing_mode == RoutingMode.OFF
 
     seen_tools: list[tuple[str, ...]] = []
 

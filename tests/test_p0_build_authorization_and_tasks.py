@@ -754,6 +754,68 @@ async def test_saved_build_plus_unrelated_shopping_preserves_build_and_requireme
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(("message", "saved", "direct"), [
+    ("Build PC văn phòng 20 triệu", False, True),
+    ("Build PC và tìm bàn phím", False, True),
+    ("Build PC và tra cứu driver", False, True),
+    ("Thay GPU trong cấu hình sang RTX 4070", True, True),
+    ("Tư vấn cấu hình 20 triệu chơi Valorant", False, False),
+    ("Cần máy tính làm đồ họa 3D tầm 30 triệu", False, False),
+    ("Sửa GPU trong saved build", True, False),
+    ("Đổi sang RTX 5070 đi", True, False),
+    ("Mua GPU", False, False),
+    ("Mua RAM", False, False),
+    ("Mua SSD", True, False),
+])
+@pytest.mark.asyncio
+async def test_fresh_request_authority_without_injected_tasks(message, saved, direct):
+    ctx = saved_context() if saved else context()
+    accepted = base_snapshot(ctx)
+    if saved:
+        accepted.public_build = ctx.saved_build.snapshot
+    request = TurnRequestV2(
+        conversation_id=ctx.conversation_id, request_id=uuid4(), expected_revision=0,
+        message=message,
+    )
+    binding = FlexiblePublicationInput.for_request(accepted, request, owner=ctx.account_id)
+    assert binding.build_mutation_allowed() is direct
+    assert not binding.build_mutation_allowed(side_read=True)
+    assert binding.pending_build_continuation_task_id() is None
+    assert binding.authorizes_build(
+        admitted_continuation=False, resolution_reply=False, side_read=False,
+    ) is direct
+    if direct:
+        return
+
+    class AskWithoutMutation:
+        async def decide(self, msg, transcript, allowed, repair, tool_ctx=None):
+            assert ControlName.PROPOSE_REQUIREMENTS.value not in tool_ctx.offered_controls
+            assert not tool_ctx.build_mutation_allowed
+            return FlexibleDecision(action=RespondAction(text="Bạn muốn mình tư vấn theo hướng nào?"))
+
+    service = PCBuildApplicationService()
+    catalog = Catalog()
+    graph = build_flexible_graph(
+        AskWithoutMutation(), ToolDispatcher(catalog, service), ctx, [], Budget(),
+        conversation_revision=0, publication=binding, task_catalog=catalog,
+    )
+    terminal = await graph.ainvoke(request.execution_input())
+    published = revalidate_flexible_publication(
+        terminal, accepted, request, owner=ctx.account_id, run_id=ctx.run_id,
+        base_ref=ctx.saved_build.source_ref if saved else CheckpointRefV1(
+            thread_id=ctx.conversation_id, checkpoint_id="c0"
+        ),
+        service=service,
+    )
+    assert published.requirement_state == accepted.requirement_state
+    assert published.public_build == accepted.public_build
+    assert not terminal.get("user_receipts")
+    assert not terminal.get("unsupported_repair")
+    assert not terminal.get("pending_proposal")
+    assert not terminal.get("ledger")
+    assert not published.flexible or published.flexible.status != "WAITING_INPUT"
+
+
 def test_genuine_implicit_build_fails_closed_under_conservative_requests_build_guard():
     """Conservative containment: unchanged requests_build() does not match implicit
     phrasing without explicit build verbs; mutation authority fails closed instead

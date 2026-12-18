@@ -675,7 +675,6 @@ def test_open_response_rubric_remains_manual_review() -> None:
 def test_provider_error_metadata_keeps_diagnostics_and_redacts_secrets() -> None:
     from ai_service.capabilities.assistant.recovery_policy import RetryFailure
     from ai_service.infrastructure.execution.supervisor import ExecutionFailed
-
     from benchmark.runner.production_runtime import _provider_error_metadata
 
     class FakeResponse:
@@ -1200,6 +1199,7 @@ def test_core_suite_preserves_review_required_for_inspection() -> None:
 
 def test_short_evidence_refs_in_production_runtime() -> None:
     import asyncio
+
     from benchmark.runner.production_runtime import (
         FixedWebEvidence,
         FixedWebReader,
@@ -1547,7 +1547,6 @@ async def test_fixed_web_fixture_models_readable_unavailable_and_blocked_pages()
     None
 ):
     from ai_service.application.ports.web_search import WebSearchQuery
-
     from benchmark.runner.production_runtime import (
         FixedWebEvidence,
         FixedWebReader,
@@ -2241,9 +2240,9 @@ def test_production_runtime_continues_published_quantity_clarification(
 
 def test_production_runtime_postprocessing_failure_is_atomic(monkeypatch) -> None:
     pytest.importorskip("ai_service")
-    from ai_service.capabilities.assistant.react.contracts import DialogueTurn
     from langchain_core.messages import AIMessage, ToolMessage
 
+    from ai_service.capabilities.assistant.react.contracts import DialogueTurn
     from benchmark.runner import production_runtime as runtime_module
     from benchmark.runner.adapters.gemini_adapter import GeminiAdapter
     from benchmark.runner.production_runtime import ProductionAgentRuntime

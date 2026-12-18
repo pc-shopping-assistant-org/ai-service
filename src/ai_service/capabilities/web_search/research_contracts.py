@@ -100,9 +100,9 @@ class ResearchHardwareArgs(Contract):
     focus: HardwareResearchFocus = Field(
         default=HardwareResearchFocus.GENERAL,
         description=(
-            "Optional legacy focus hint (GENERAL, PERFORMANCE, PRODUCTIVITY, THERMAL_NOISE, "
-            "MOTHERBOARD, MEMORY, STORAGE, CASE_AIRFLOW, PSU_TIER, PSU_QUALITY, KNOWN_ISSUES, OFFICIAL_SPECS). "
-            "Prefer setting `query` directly for specific aspects or peripherals."
+            "Optional domain preset (default GENERAL). Set PSU_TIER, PSU_QUALITY, KNOWN_ISSUES, "
+            "STORAGE, PRODUCTIVITY, or OFFICIAL_SPECS when specialized source domains apply; "
+            "still provide `query` for specific aspects."
         ),
     )
     question: ResearchQuestion | None = Field(

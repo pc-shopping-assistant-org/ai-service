@@ -34,6 +34,7 @@ from ai_service.capabilities.assistant.react.actions import (
     ProposeRequirementsAction,
     RepairFeedback,
     RespondAction,
+    SubmissionReason,
     action_calls,
     decode_flexible_decision,
 )
@@ -247,6 +248,7 @@ def build_loop_nodes(
                 ctx.completion_requirements,
                 dispatcher.service,
                 user_message=evidence_message(state),
+                records=transcript,
             )
         except (ValueError, InvalidTaskAnswer):
             return None
@@ -275,6 +277,7 @@ def build_loop_nodes(
         missing: list[str] | None = None,
         *,
         task_indices: list[int] | None = None,
+        reason: SubmissionReason | None = None,
         next_actions: list[ActionKind] | None = None,
     ) -> FlexibleState:
         if state.get("repairs", 0) >= runtime.limits.max_repairs:
@@ -286,6 +289,7 @@ def build_loop_nodes(
             code,
             missing,
             task_indices=task_indices,
+            reason=reason,
             next_actions=next_actions,
         )
 
@@ -603,12 +607,6 @@ def build_loop_nodes(
             for entry in entries
         )
         eligible_controls = allowed_controls(transcript, ctx, feedback, state["message"])
-        if not ctx.build_mutation_allowed and not ctx.pending_build_continuation_available:
-            eligible_controls = tuple(
-                name
-                for name in eligible_controls
-                if name != ControlName.PROPOSE_REQUIREMENTS
-            )
         if (
             state.get("unsupported_repair")
             or state.get("tool_calls", 0) >= runtime.limits.max_tool_calls
@@ -740,8 +738,9 @@ def build_loop_nodes(
             "INVALID_ACTION",
             [
                 (
-                    "propose_requirements is only allowed for PC build requests; "
-                    "use catalog/research tools or respond directly for standalone product shopping."
+                    "Use catalog/research for standalone shopping. If a whole PC or saved-build "
+                    "change is intended, ask for an explicit build request in a plain reply. "
+                    "Do not claim requirements were applied."
                 )
             ],
             next_actions=[
@@ -785,6 +784,9 @@ def build_loop_nodes(
                 state,
                 rejection_code,
                 missing_items[:6] or None,
+                reason=prev_feedback.reason
+                if prev_feedback and rejection_code == prev_feedback.code
+                else None,
                 next_actions=prev_feedback.allowed_next_actions
                 if prev_feedback
                 and prev_feedback.allowed_next_actions != list(ActionKind)
@@ -1365,12 +1367,15 @@ def build_loop_nodes(
                 validation_tasks,
                 dispatcher.service,
                 user_message=validation_message,
+                records=transcript,
             )
         except InvalidTaskAnswer as exc:
+            detail = exc.detail
             return repair_or_fallback(
                 state,
-                "TASK_INCOMPLETE",
-                ["task_answers"],
+                detail.repair_code if detail else "TASK_INCOMPLETE",
+                detail.missing_fields if detail else ["task_answers"],
+                reason=detail.reason if detail else None,
                 task_indices=exc.task_indices,
                 next_actions=[a for a in ActionKind if a != ActionKind.RESPOND],
             )
@@ -1391,6 +1396,7 @@ def build_loop_nodes(
                 state,
                 exc.repair_code,
                 exc.missing_fields or None,
+                reason=exc.reason,
                 next_actions=non_respond,
             )
         except ValueError as exc:
@@ -1733,7 +1739,9 @@ def build_loop_nodes(
             )
             return runtime.bounded(
                 state,
-                loaded | repair_or_fallback(state, "INVALID_ACTION", [str(exc)[:160]]),
+                loaded | repair_or_fallback(
+                    state, "INVALID_ACTION", ["propose_requirements.items: check the proposal against the current request."]
+                ),
             )
         return runtime.bounded(
             state, loaded | runtime.acknowledge_control(state, update)
