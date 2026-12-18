@@ -116,6 +116,7 @@ class NativeTaskExtractor:
             "WEB for external research, [] for general concepts. "
             "Use previous context only for explicit references. Copy short exact slot quotes "
             "including numbers and units. Never invent IDs, budget, OS or requirements. "
+            "One ATTRIBUTE slot per distinct attribute asked, quoted from the clause that asks it. "
             "Use [] for absent slots. Flag clarification only when routing itself is unclear. "
             "Also list every separate task of user_message, in order, as clauses "
             "{kind, quote, uses, sources}: quote is an exact span of user_message covering only that "
