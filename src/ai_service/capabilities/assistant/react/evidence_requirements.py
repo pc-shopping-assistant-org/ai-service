@@ -310,7 +310,32 @@ def evidence_needs(message: str, context: ToolContext) -> list[EvidenceNeed]:
     if not route.clauses:
         return routed or _worded_needs(message, context)
     rest = _uncovered_text(message, route)
-    return routed + (_worded_needs(rest, context) if rest else [])
+    return routed + _beyond_the_route(route, context) + (
+        _worded_needs(rest, context) if rest else []
+    )
+
+
+def _beyond_the_route(route: RouteProjection, context: ToolContext) -> list[EvidenceNeed]:
+    """A clause may be anchored wider than the one lookup it was labelled with.
+
+    Inside a routed lookup clause the wording floor can only add a need from another family
+    than the clause already has; it never repeats or contradicts the route's own need.
+    """
+    from dataclasses import replace
+
+    from .action_policy import _LANES, RequestIntent
+
+    extra: list[EvidenceNeed] = []
+    for clause in route.clauses:
+        if clause.kind in _NO_LOOKUP:
+            continue
+        lane = _LANES[RequestIntent(clause.kind)]
+        extra += [
+            replace(need, task=clause.task)
+            for need in _worded_needs(clause.quote, context)
+            if need.tools.isdisjoint(lane)
+        ]
+    return extra
 
 
 def _uncovered_text(message: str, route: RouteProjection) -> str:
@@ -327,6 +352,10 @@ def _uncovered_text(message: str, route: RouteProjection) -> str:
     return " ".join(piece.strip() for piece in pieces if piece.strip(" .,;:!?\n"))
 
 
+# Research tools whose subject is a specific component, so the subject must carry a model.
+_COMPONENT_BOUND = frozenset({
+    ToolName.RESEARCH_HARDWARE, ToolName.RESEARCH_COMPATIBILITY, ToolName.RESEARCH_DRIVER,
+})
 _NO_LOOKUP = frozenset({"GENERAL", "UNCLEAR", "BUILD", "SAVED_BUILD", "COMPARE"})
 
 
@@ -498,6 +527,10 @@ def _supports(
     if not need.tools - _CATALOG_READS:
         return False
     models = _models(need.subject)
+    # An empty set is not a verified subject: a lookup about a component needs to name the model
+    # it is about, or the page could be about anything.
+    if not models and need.tools & _COMPONENT_BOUND:
+        return False
     if isinstance(payload, ResearchResult) and payload.tool not in need.tools:
         return False
     # Routed needs carry the source requirement as data; wording is read only for the floor.

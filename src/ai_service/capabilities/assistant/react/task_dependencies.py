@@ -9,9 +9,10 @@ the per-task validators have accepted them. Four outcomes are kept apart:
   COMPLETED on top of it, so it is reported for downgrade rather than ignored.
 * contradictory evidence: the source has a usable output and the dependent task's
   selected output conflicts with it. This is rejected so the model repairs it.
-* unsupported relation: no typed relation exists for the pair of outputs (for
-  example a web review of a catalog product, which carries no product id). The edge
-  is skipped, never guessed from names.
+* unsupported relation: no typed relation exists for the pair of outputs. A web review of
+  a catalog product carries no product id, so it is only judged through model identities
+  (the same structural parser the evidence checks use) and only when both sides name a
+  model; otherwise the edge is skipped as unverifiable, never guessed.
 
 Known limits: the product relation is a subset test against the union of the completed
 sources, not equality or a count, and it is skipped when either side names no product; an
@@ -33,6 +34,7 @@ from .contracts import (
     ResearchResult,
     ToolName,
     ToolResult,
+    result_web_pages,
 )
 
 
@@ -71,6 +73,33 @@ def _product_ids(payloads: Sequence[object], refs: set[str]) -> set[UUID]:
         elif isinstance(payload, DetailsResult) and payload.product.evidence_ref in refs:
             found.add(payload.product.product_id)
     return found
+
+
+def _models_named(texts: Sequence[str]) -> set[str]:
+    from .evidence_requirements import _fold, _models
+
+    return _models(_fold(" ".join(texts)))
+
+
+def _source_models(payloads: Sequence[object], refs: set[str]) -> set[str]:
+    """Model identities of the catalog products a completed source selected."""
+    names: list[str] = []
+    for payload in payloads:
+        if isinstance(payload, (CatalogResult, ComparisonResult)):
+            names += [p.name for p in payload.products if p.evidence_ref in refs]
+        elif isinstance(payload, DetailsResult) and payload.product.evidence_ref in refs:
+            names.append(payload.product.name)
+    return _models_named(names)
+
+
+def _page_models(payloads: Sequence[object]) -> set[str]:
+    """Model identities the dependent's own research pages are about."""
+    texts: list[str] = []
+    for payload in payloads:
+        for page in result_web_pages(payload):  # type: ignore[arg-type]
+            texts.append(page.title or "")
+            texts += [f.fact.model for f in page.facts]
+    return _models_named(texts)
 
 
 def check_task_dependencies(
@@ -114,6 +143,16 @@ def check_task_dependencies(
                         dependent, "CONTRADICTORY", SubmissionReason.COMPARISON
                     )
                 )
+        # A review of a catalog product must be about a product the source selected. This is
+        # only judged when both sides name a model; otherwise it is unverifiable, not wrong.
+        reviewed = _page_models(dependent_outputs)
+        chosen = _source_models(
+            _selected(answers[source], ledger), set(answers[source].evidence_refs)
+        )
+        if reviewed and chosen and reviewed.isdisjoint(chosen):
+            findings.append(
+                DependencyFinding(dependent, "CONTRADICTORY", SubmissionReason.COMPARISON)
+            )
         if answers[source].build_ref:
             expected = f"build:{answers[source].build_ref}"
             if any(

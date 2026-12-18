@@ -67,7 +67,7 @@ def test_pending_relation_is_data_and_never_widens_authority():
     assert not continues_pending(stored(RequestIntent.SEARCH, SHOPPING, "UNCLEAR"))
 
 
-def pending_graph(router, mode="llm"):
+def pending_graph(router, mode="llm", agent=None):
     ctx = context()
     accepted, _ = _pending_build_clarification_snapshot(ctx)
     request = TurnRequestV2(
@@ -78,7 +78,7 @@ def pending_graph(router, mode="llm"):
     )
     binding = FlexiblePublicationInput.for_request(accepted, request, owner=ctx.account_id)
     graph = build_flexible_graph(
-        Agent(),
+        agent or Agent(),
         ToolDispatcher(Catalog(), PCBuildApplicationService()),
         ctx,
         [],

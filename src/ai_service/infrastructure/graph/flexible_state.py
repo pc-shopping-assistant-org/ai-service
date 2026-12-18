@@ -206,7 +206,9 @@ class FlexibleRuntime:
 
     def context_digest_payload(self, ctx: ToolContext) -> dict[str, Any]:
         """Compact context representation for model-call idempotency hashing without dumping raw catalog rows."""
-        payload = ctx.model_dump(mode="json", exclude={"catalog"})
+        # `route` is derived from the stored turn route and read by validators only. Keeping it out of
+        # the digest keeps the idempotency key of a model call reserved before this field existed.
+        payload = ctx.model_dump(mode="json", exclude={"catalog", "route"})
         payload["catalog_hash"] = self.catalog_hash(ctx)
         return payload
 
