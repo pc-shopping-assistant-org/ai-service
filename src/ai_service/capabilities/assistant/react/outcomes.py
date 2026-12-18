@@ -884,6 +884,11 @@ def validate_task_answers(
                     "task_message": context.requested_tasks.tasks[index].quote
                 }
             )
+        if context.route is not None:
+            # The task sees only the route facts that were anchored inside its own clause.
+            task_context = task_context.model_copy(
+                update={"route": context.route.for_task(index)}
+            )
         try:
             if part.outcome == "BUILT" and task.kind != "BUILD":
                 raise ValueError(

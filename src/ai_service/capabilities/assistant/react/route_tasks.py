@@ -348,6 +348,37 @@ def route_projection(
                 sources=list(source.sources),
             )
         )
+    # Each ATTRIBUTE slot is scoped by where its quote lies in the message: inside a task clause it
+    # belongs to that task, elsewhere to none in particular. The n-th slot with one quote binds the
+    # n-th occurrence, so a repeated quote in two clauses is two slots.
+    scoped: dict[int, list[str]] = {}
+    loose: list[str] = []
+    cursor: dict[str, int] = {}
+    for slot in parsed.slots:
+        if slot.kind != "ATTRIBUTE":
+            continue
+        try:
+            found = quote_span(message, slot.quote, start=cursor.get(slot.quote, 0), allow_repeated=True)
+        except ValueError:
+            loose.append(slot.quote)
+            continue
+        cursor[slot.quote] = found["end"]
+        owner = min(
+            (
+                index for index, c in enumerate(clauses)
+                if c.start <= found["start"] and found["end"] <= c.end
+            ),
+            key=lambda index: clauses[index].end - clauses[index].start,
+            default=None,
+        )
+        if owner is None:
+            loose.append(slot.quote)
+        else:
+            scoped.setdefault(owner, []).append(slot.quote)
+    clauses = [
+        c.model_copy(update={"attributes": scoped.get(index, [])[:16]})
+        for index, c in enumerate(clauses)
+    ]
     return RouteProjection(
-        clauses=clauses, products=products, attributes=attributes, sources=list(parsed.sources)
+        clauses=clauses, products=products, attributes=loose[:16], sources=list(parsed.sources)
     )

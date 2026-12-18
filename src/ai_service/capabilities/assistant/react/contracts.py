@@ -795,6 +795,8 @@ class RoutedClause(Contract):
     end: int = Field(default=0, ge=0)
     task: int | None = Field(default=None, ge=0, exclude_if=lambda value: value is None)
     sources: list[Text] = Field(default_factory=list, max_length=3, exclude_if=lambda v: not v)
+    # ATTRIBUTE slot quotes the user wrote inside this clause: the scope the router already gave.
+    attributes: list[Text] = Field(default_factory=list, max_length=16, exclude_if=lambda v: not v)
 
 
 class RouteProjection(Contract):
@@ -809,9 +811,38 @@ class RouteProjection(Contract):
     clauses: list[RoutedClause] = Field(default_factory=list, max_length=8)
     intents: list[Text] = Field(default_factory=list, max_length=10)
     products: list[Text] = Field(default_factory=list, max_length=16)
-    # Verbatim ATTRIBUTE slot quotes: what the user asked to know about the products.
+    # ATTRIBUTE slot quotes that lie inside no task clause (or on a route with no clauses).
     attributes: list[Text] = Field(default_factory=list, max_length=16)
     sources: list[Text] = Field(default_factory=list, max_length=3)
+
+    def attributes_for(self, task: int | None) -> list[str]:
+        """What the user asked to know in one task, from the scope the route anchored.
+
+        A slot belongs to the task clause that contains it. With a single task clause the whole
+        turn is that task. With several, a slot outside every clause belongs to no task in
+        particular and is not enforced on any of them: an attribute is never assumed to apply to
+        every task or every product.
+        """
+        if len(self.clauses) <= 1:
+            if any(c.task not in (None, task) and task is not None for c in self.clauses):
+                return []
+            pool = [*self.attributes, *(a for c in self.clauses for a in c.attributes)]
+        elif task is None:
+            return []
+        else:
+            pool = [a for c in self.clauses if c.task == task for a in c.attributes]
+        return list({a.casefold(): a for a in pool}.values())
+
+    def for_task(self, task: int) -> "RouteProjection":
+        """This projection as one registered task sees it (its own clauses and attributes)."""
+        if len(self.clauses) <= 1 and all(c.task in (None, task) for c in self.clauses):
+            return self
+        return self.model_copy(
+            update={
+                "clauses": [c for c in self.clauses if c.task == task],
+                "attributes": [],
+            }
+        )
 
 
 class ToolContext(Contract):

@@ -1229,6 +1229,7 @@ def validate_answer(
             continue
 
     from .evidence_requirements import (
+        attributes_unaccounted,
         catalog_fields,
         requests_general_catalog_specs,
     )
@@ -1270,13 +1271,21 @@ def validate_answer(
     )
     task_message = context.task_message or ""
     general_spec_request = requests_general_catalog_specs(task_message)
+    slots = context.route.attributes_for(None) if context.route is not None else []
+    if catalog_only and fallback_catalog_products and attributes_unaccounted(slots, candidate):
+        # The user asked for attributes; bind each to a catalog key or report it missing.
+        raise AnswerValidationError(
+            "Bind each requested attribute to a catalog key, or report it missing",
+            repair_code="MISSING_EVIDENCE",
+            missing_fields=["submit_result.specs"],
+        )
     if fallback_catalog_products and (catalog_only or bindings or candidate.specs):
         targets = {pid for task in required for pid in task.product_ids}
         for product in fallback_catalog_products:
             present_fields, incomplete = catalog_fields(
                 task_message, candidate, product,
                 catalog_only=catalog_only, general_spec_request=general_spec_request,
-                route=context.route,
+                asked=bool(slots), scope=fallback_catalog_products,
             )
             if not present_fields and not incomplete:
                 continue

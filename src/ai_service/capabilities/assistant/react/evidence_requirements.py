@@ -205,25 +205,20 @@ def _required_catalog_fields(
 def catalog_fields(
     message: str, candidate: AnswerCandidate, product: ProductEvidence,
     *, catalog_only: bool, general_spec_request: bool = False,
-    route: RouteProjection | None = None,
+    asked: bool = False, scope: Sequence[ProductEvidence] = (),
 ) -> tuple[dict[str, str], bool]:
     """Resolve one product's canonical fields and whether required evidence is missing.
 
-    With a validated route the user's attribute slots add a requirement beyond what the wording
-    floor recognises: each product must be accounted for by a bound field or an explicit missing
-    report, so a requested attribute cannot vanish because no binding was submitted. Which key
-    answers which slot is the model's late binding to the real catalog keys; only its existence is
-    checked, and the value is always the snapshot's.
+    `asked` says the task's own attribute slots (see `attributes_for`) requested specs. A product
+    with no specifications is only reported missing then when no product of its task has any, so a
+    sibling the user did not ask about is never flagged. Whether a requested attribute was bound at
+    all is a task-level question (`attributes_unaccounted`), not a per-product one.
     """
     from .outcomes import AnswerValidationError
 
     bound = [b.key for b in candidate.catalog_bindings if b.ref == product.evidence_ref]
     scoped = [key for key in bound if key is not None]
     selected = [*candidate.specs, *scoped]
-    typed = route is not None
-    asked = general_spec_request or bool(route and route.attributes)
-    # The wording floor still renders the fields it recognises (it knows the key); the slots add
-    # the accounting for every attribute it does not.
     required = (
         _required_catalog_fields(message, candidate, product, set(selected))
         if catalog_only else []
@@ -239,11 +234,27 @@ def catalog_fields(
             "Catalog field outside the selected snapshot", repair_code="MISSING_EVIDENCE",
             missing_fields=["submit_result.specs"],
         )
-    unaccounted = typed and catalog_only and asked and not bound and not candidate.specs
-    missing = any(key not in fields for key in required) or unaccounted or (
-        asked and (None in bound or (catalog_only and not product.specifications))
+    no_data = catalog_only and not product.specifications and (
+        general_spec_request or (asked and not any(p.specifications for p in scope))
     )
+    missing = any(key not in fields for key in required) or (
+        (general_spec_request or asked) and None in bound
+    ) or no_data
     return fields, missing
+
+
+def attributes_unaccounted(slots: Sequence[str], candidate: AnswerCandidate) -> bool:
+    """The user asked for attributes, yet the answer neither binds enough keys nor reports a gap.
+
+    Every bound key is one the model chose from the real catalog menu and the value shown is the
+    snapshot's; this only keeps a requested attribute from vanishing because nothing was bound.
+    Fewer distinct keys than slots, with no explicit missing report, is a necessary-condition
+    failure. Enough keys is not proof that each is the right one: that stays the model's binding.
+    """
+    if not slots or any(b.key is None for b in candidate.catalog_bindings):
+        return False
+    keys = {b.key for b in candidate.catalog_bindings} | set(candidate.specs)
+    return len(keys) < len(slots)
 
 
 def _os(text: str) -> set[str]:
@@ -512,10 +523,12 @@ def _catalog(
             ref.startswith(("web:", "fixed-web:")) for ref in answer.evidence_refs
         )
         if not allow_missing_specs and not has_web_evidence:
+            slots = context.route.attributes_for(need.task) if context.route else []
             _, missing = catalog_fields(
-                need.clause, answer, product, catalog_only=True, route=context.route
+                need.clause, answer, product, catalog_only=True, asked=bool(slots),
+                scope=products,
             )
-            if missing:
+            if missing or attributes_unaccounted(slots, answer):
                 continue
         return True
     return False
@@ -618,7 +631,7 @@ def requests_catalog_specs(
 ) -> bool:
     """Return True only when the user explicitly asks for technical specs/attributes,
     not general product listing, price/availability, or open-ended comparisons."""
-    if context is not None and context.route is not None and context.route.attributes:
+    if context is not None and context.route is not None and context.route.attributes_for(None):
         return True  # the router read an ATTRIBUTE the wording floor may not know
     folded = _fold(message)
     if _attributes(folded, _REQUESTED_ATTRIBUTES) - {"nvme"}:
