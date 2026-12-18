@@ -283,7 +283,11 @@ def build_clarification_nodes(
             publication.task_message,
             allow_build=publication.build_mutation_allowed(route=state["turn_route"]),
         )
-        if len(graph.draft.tasks) < 2:
+        tasks = graph.draft.tasks
+        # One routed lookup is an obligation too (a plain response cannot replace it), so a
+        # single task follows the same path as several. A lone BUILD stays tool-driven: its
+        # authority, receipt and clarification flow is handled by the build path.
+        if not tasks or (len(tasks) == 1 and tasks[0].kind == "BUILD"):
             return {}
         return runtime.bounded(
             state, {"task_draft": graph.draft.model_dump(mode="json")}
