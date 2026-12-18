@@ -261,6 +261,20 @@ class FlexiblePublicationInput(Contract):
             "accepted_snapshot": None,
         }
 
+    def _pending_build_task_requested(self) -> bool:
+        """A waiting BUILD task whose stored source message still requests a build.
+
+        Containment guard: a BUILD task outcome alone never re-grants authority,
+        so a polluted/legacy WAITING_INPUT snapshot fails closed.
+        """
+        pending = self.accepted.flexible
+        return bool(
+            pending is not None
+            and pending.status == "WAITING_INPUT"
+            and any(item.task.kind == "BUILD" for item in pending.task_outcomes)
+            and requests_build(pending.task_message)
+        )
+
     def pending_build_continuation_task_id(
         self, *, side_read: bool = False
     ) -> UUID | None:
@@ -272,13 +286,11 @@ class FlexiblePublicationInput(Contract):
             and not self.discard_pending
             and not is_read_request(self.request_message)
             and pending is not None
-            and pending.status == "WAITING_INPUT"
             and pending.clarification is not None
             and pending.pending_proposal is None
             and pending.pending_resolution is None
             and pending.pending_task_resolution is None
-            and any(item.task.kind == "BUILD" for item in pending.task_outcomes)
-            and requests_build(pending.task_message)
+            and self._pending_build_task_requested()
         ):
             return pending.task_message_id
         return None
@@ -306,12 +318,9 @@ class FlexiblePublicationInput(Contract):
             return True
         if admitted_continuation and self.pending_build_continuation_available():
             return True
-        pending = self.accepted.flexible
         return bool(
             (self.reference_reply or self.unit_reply or self.task_reply or resolution_reply)
-            and pending and pending.status == "WAITING_INPUT"
-            and any(item.task.kind == "BUILD" for item in pending.task_outcomes)
-            and requests_build(pending.task_message)
+            and self._pending_build_task_requested()
         )
 
     def is_side_answer(
