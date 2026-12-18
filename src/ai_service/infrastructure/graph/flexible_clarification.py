@@ -281,7 +281,7 @@ def build_clarification_nodes(
         graph = resolve_route(
             route,
             publication.task_message,
-            allow_build=publication.build_mutation_allowed(),
+            allow_build=publication.build_mutation_allowed(route=state["turn_route"]),
         )
         if len(graph.draft.tasks) < 2:
             return {}

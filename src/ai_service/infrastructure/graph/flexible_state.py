@@ -263,6 +263,7 @@ class FlexibleRuntime:
                             admitted_continuation=False,
                             resolution_reply=False,
                             side_read=bool(state.get("side_read")),
+                            route=state.get("turn_route"),
                         )
                         if self.publication is not None
                         else False
@@ -277,6 +278,7 @@ class FlexibleRuntime:
                         admitted_continuation=False,
                         resolution_reply=False,
                         side_read=bool(state.get("side_read")),
+                        route=state.get("turn_route"),
                     )
                     if self.publication is not None
                     else False
@@ -348,7 +350,8 @@ class FlexibleRuntime:
             TurnRoute.model_validate(state["turn_route"]),
             self.publication.task_message,
             allow_build=self.publication.build_mutation_allowed(
-                side_read=bool(state.get("side_read"))
+                side_read=bool(state.get("side_read")),
+                route=state.get("turn_route"),
             ),
         )
         if graph.draft != TaskDraftBatch.model_validate(draft):
@@ -439,10 +442,12 @@ class FlexibleRuntime:
             return False
         if self.publication is not None:
             return self.publication.build_mutation_allowed(
-                side_read=bool(state.get("side_read"))
+                side_read=bool(state.get("side_read")),
+                route=state.get("turn_route"),
             )
         return derive_build_mutation_authority(
             state.get("message", ""),
+            route=state.get("turn_route"),
             read_only_turn=context.read_only_turn,
             confirmation=bool(state.get("confirmation")),
             explicit_build_task=any(task.kind == "BUILD" for task in self.tasks),
@@ -457,6 +462,7 @@ class FlexibleRuntime:
             admitted_continuation=self.has_admitted_build_continuation(state, context),
             resolution_reply=bool(state.get("free_resolution_reply")),
             side_read=bool(state.get("side_read")),
+            route=state.get("turn_route"),
         )
 
     def may_start_build(self, state: FlexibleState, context: ToolContext) -> bool:

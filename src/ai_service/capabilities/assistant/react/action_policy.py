@@ -3,7 +3,8 @@
 import re
 import unicodedata
 from enum import StrEnum
-from typing import Literal, Protocol
+from collections.abc import Mapping
+from typing import Any, Literal, Protocol
 from uuid import UUID
 
 from pydantic import Field, JsonValue, StrictBool, field_validator, model_validator
@@ -336,6 +337,7 @@ def requests_build(message: str) -> bool:
 def derive_build_mutation_authority(
     request_message: str,
     *,
+    route: Mapping[str, Any] | None = None,
     read_only_turn: bool = False,
     discard_pending: bool = False,
     confirmation: bool = False,

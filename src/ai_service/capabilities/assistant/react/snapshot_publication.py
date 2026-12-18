@@ -298,11 +298,18 @@ class FlexiblePublicationInput(Contract):
     def pending_build_continuation_available(self, *, side_read: bool = False) -> bool:
         return self.pending_build_continuation_task_id(side_read=side_read) is not None
 
-    def build_mutation_allowed(self, *, side_read: bool = False) -> bool:
+    def build_mutation_allowed(
+        self, *, side_read: bool = False, route: Mapping[str, Any] | None = None
+    ) -> bool:
+        """Direct requirement-mutation authority: the one rule shared by runtime and revalidation.
+
+        ``route`` is the turn route stored by the run; revalidation passes the same stored value.
+        """
         if self.dialogue_continuation:
             return False
         return derive_build_mutation_authority(
             self.request_message,
+            route=route,
             read_only_turn=self.read_only_turn or side_read,
             discard_pending=self.discard_pending,
             confirmation=False,
@@ -310,11 +317,12 @@ class FlexiblePublicationInput(Contract):
 
     def authorizes_build(
         self, *, admitted_continuation: bool, resolution_reply: bool, side_read: bool,
+        route: Mapping[str, Any] | None = None,
     ) -> bool:
         """Builder authority, independent of compiler readiness and model task drafts."""
         if self.read_only_turn or side_read or self.discard_pending:
             return False
-        if self.confirmation is not None or self.build_mutation_allowed():
+        if self.confirmation is not None or self.build_mutation_allowed(route=route):
             return True
         if admitted_continuation and self.pending_build_continuation_available():
             return True
@@ -755,7 +763,9 @@ class FlexiblePublicationInput(Contract):
             decode_user_requirement_receipt(row, message=self.request_message)
             for row in values.get("user_receipts", [])
         ]
-        mutation_allowed = self.build_mutation_allowed(side_read=side_read)
+        mutation_allowed = self.build_mutation_allowed(
+            side_read=side_read, route=values.get("turn_route")
+        )
         expected_continuation_task_id = self.pending_build_continuation_task_id(
             side_read=side_read
         )
@@ -841,6 +851,7 @@ class FlexiblePublicationInput(Contract):
                 admitted_continuation=bool(user_receipts),
                 resolution_reply=bool(values.get("free_resolution_reply")),
                 side_read=side_read,
+                route=values.get("turn_route"),
             ):
                 raise ValueError("Build publication is not authorized for this turn")
         return accepted_snapshot_for(
@@ -867,6 +878,8 @@ class FlexiblePublicationInput(Contract):
         continuing = self.dialogue_continuation and not receipts
         mutation_allowed = self.build_mutation_allowed(
             side_read=bool(values.get("side_read", False))
+            ,
+            route=values.get("turn_route"),
         )
         expected_continuation_task_id = self.pending_build_continuation_task_id(
             side_read=bool(values.get("side_read", False))
@@ -1056,7 +1069,8 @@ def revalidate_flexible_publication(
         draft.validate_source(binding.task_message)
         validate_multi_task_spans(draft)
         mutation_allowed = binding.build_mutation_allowed(
-            side_read=bool(values.get("side_read", False))
+            side_read=bool(values.get("side_read", False)),
+            route=values.get("turn_route"),
         )
         previous_task = (
             binding.accepted.flexible.pending_task_resolution
@@ -1165,6 +1179,7 @@ def revalidate_flexible_publication(
                 admitted_continuation=False,
                 resolution_reply=False,
                 side_read=bool(values.get("side_read", False)),
+                route=values.get("turn_route"),
             ),
         )
     elif execution.tool_driven:
@@ -1174,7 +1189,8 @@ def revalidate_flexible_publication(
                     values.get("working_requirements")
                 ),
                 "build_mutation_allowed": binding.build_mutation_allowed(
-                    side_read=bool(values.get("side_read", False))
+                    side_read=bool(values.get("side_read", False)),
+                    route=values.get("turn_route"),
                 ),
             }
         )
@@ -1186,6 +1202,7 @@ def revalidate_flexible_publication(
                 admitted_continuation=False,
                 resolution_reply=False,
                 side_read=bool(values.get("side_read", False)),
+                route=values.get("turn_route"),
             ),
         )
     elif not request.selected_product_ids and (
