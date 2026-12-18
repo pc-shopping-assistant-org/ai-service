@@ -92,11 +92,19 @@ def test_evidence_of_one_task_cannot_complete_another_of_the_same_kind():
         AnswerCandidate(text="b", evidence_refs=["ref-4070"]),
     ]
     require_evidence(message, ctx, rows, own, answer_tasks=[0, 1])
-    # Both tasks cite the 4060: the 4070 task has no evidence of its own, even though the
-    # pooled answers would have covered every model name.
+    # Both tasks cite the 4060: the 4070 task has no evidence of its own.
     swapped = [own[0], AnswerCandidate(text="b", evidence_refs=["ref-4060"])]
     with pytest.raises(AnswerValidationError):
         require_evidence(message, ctx, rows, swapped, answer_tasks=[0, 1])
+    # The first task cites both products and the second only the 4060. Pooled, the answers would
+    # cover every model name; scoped, the 4070 lookup is still unanswered by its own task.
+    pooled = [
+        AnswerCandidate(text="a", evidence_refs=["ref-4060", "ref-4070"]),
+        AnswerCandidate(text="b", evidence_refs=["ref-4060"]),
+    ]
+    require_evidence(message, ctx, rows, pooled)  # no task mapping: answers are pooled
+    with pytest.raises(AnswerValidationError):
+        require_evidence(message, ctx, rows, pooled, answer_tasks=[0, 1])
     with pytest.raises(AnswerValidationError):
         require_evidence(message, ctx, rows, [own[0]], answer_tasks=[0])
 

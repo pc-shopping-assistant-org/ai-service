@@ -95,6 +95,8 @@ def test_a_slot_belongs_to_the_clause_that_contains_it():
         ("ATTRIBUTE", "180Hz"),
     )
     assert projection.attributes_for(0) == [] and projection.attributes_for(1) == ["180Hz"]
+    # With several task clauses the turn as a whole owns no attribute: it belongs to one task.
+    assert projection.attributes_for(None) == []
     # A task sees only what was anchored in its own clause (Case E).
     assert projection.for_task(0).attributes_for(None) == []
     assert projection.for_task(1).attributes_for(None) == ["180Hz"]
@@ -129,6 +131,7 @@ def test_a_slot_outside_every_clause_is_not_enforced_across_several_tasks():
         ("ATTRIBUTE", "TDP"),
     )
     assert projection.attributes_for(0) == [] and projection.attributes_for(1) == []
+    assert projection.attributes_for(None) == []  # nor on the turn as a whole
 
 
 def test_the_number_of_slots_never_changes_what_is_required():
