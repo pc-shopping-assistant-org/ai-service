@@ -47,6 +47,10 @@ if hasattr(sys.stdout, "reconfigure"):
 VIETNAM_TZ = timezone(timedelta(hours=7))
 
 
+def _report_name(adapter: BaseModelAdapter) -> str:
+    return adapter.report_name if isinstance(adapter, GeminiAdapter) else adapter.model_name
+
+
 def _sanitize_slug(value: str) -> str:
     slug = re.sub(r"[^A-Za-z0-9._-]+", "-", value).strip("-.")
     return slug or "model"
@@ -278,6 +282,8 @@ class BenchmarkRunner:
                 self.config.gemini_api_key,
                 api_keys=self.config.gemini_api_keys,
                 key_cooldown=self.config.gemini_key_cooldown,
+                fallback_models=self.config.gemini_fallback_models,
+                selection=self.config.gemini_selection,
                 **common,
             )
         if model_key.casefold() == "qwen":
@@ -686,7 +692,7 @@ class BenchmarkRunner:
         if self.evaluator.preflight_error(case_data) is not None:
             return self.evaluator.evaluate_test_case(
                 case_data,
-                adapter.model_name,
+                _report_name(adapter),
                 [],
                 repetition,
                 run_id=self.run_id,
@@ -771,7 +777,7 @@ class BenchmarkRunner:
                 break
         return self.evaluator.evaluate_test_case(
             case_data,
-            adapter.model_name,
+            _report_name(adapter),
             turn_evaluations,
             repetition,
             usage=dict(usage),
@@ -856,7 +862,7 @@ class BenchmarkRunner:
                 for model_key in order:
                     completion_key = (
                         case.get("benchmark_id", case["id"]),
-                        adapters[model_key].model_name,
+                        _report_name(adapters[model_key]),
                         repetition,
                     )
                     if completion_key in completed:
@@ -878,7 +884,7 @@ class BenchmarkRunner:
                             case_id=case.get("benchmark_id", case["id"]),
                             group=case.get("group", ""),
                             classification=case.get("classification", ""),
-                            model_name=adapters[model_key].model_name,
+                            model_name=_report_name(adapters[model_key]),
                             repetition=repetition,
                             outcome="SYSTEM_FAILURE",
                             error_owner="BENCHMARK_SYSTEM",
@@ -1099,6 +1105,8 @@ class BenchmarkRunner:
                     "evaluator_version": EVALUATOR_VERSION,
                     "created_at": datetime.now(UTC).isoformat(),
                     "models": models,
+                    "gemini_fallback_models": self.config.gemini_fallback_models,
+                    "gemini_selection": self.config.gemini_selection,
                     "repetitions": self.config.repetitions,
                     "action_policy_mode": self.config.action_policy_mode,
                     "routing_mode": self.config.routing_mode,
@@ -1361,10 +1369,9 @@ class BenchmarkRunner:
                         str(item.get("id") or "").removeprefix("models/")
                         for item in response.json().get("data", [])
                     }
-                if adapter.model_name.removeprefix("models/") not in ids:
-                    errors.append(
-                        f"{key}: model {adapter.model_name!r} not listed by {base_url}"
-                    )
+                for name in getattr(adapter, "models", (adapter.model_name,)):
+                    if name.removeprefix("models/") not in ids:
+                        errors.append(f"{key}: model {name!r} not listed by {base_url}")
             except (httpx.HTTPError, ValueError, KeyError) as exc:
                 errors.append(
                     f"{key}: model-list preflight failed ({type(exc).__name__})"

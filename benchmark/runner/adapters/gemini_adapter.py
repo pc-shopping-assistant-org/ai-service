@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import time
 from email.utils import parsedate_to_datetime
+from random import SystemRandom
 from typing import Any
 
 import httpx
 
 from .openai_compatible import OpenAICompatibleAdapter
+
+_rng = SystemRandom()
 
 
 class GeminiKeyPool:
@@ -19,6 +22,12 @@ class GeminiKeyPool:
         self._ready = [0.0] * len(keys)
         self._index = 0
         self.cooldown = cooldown
+
+    def randomize(self) -> None:
+        now = time.monotonic()
+        ready = [i for i, deadline in enumerate(self._ready) if deadline <= now]
+        if ready:
+            self._index = _rng.choice(ready)
 
     def current(self) -> str | None:
         now = time.monotonic()
@@ -73,7 +82,22 @@ class GeminiAdapter(OpenAICompatibleAdapter):
         timeout: float = 120.0,
         api_keys: tuple[str, ...] = (),
         key_cooldown: int = 60,
+        fallback_models: tuple[str, ...] = (),
+        selection: str = "ordered",
         **kwargs: Any,
     ) -> None:
         self.key_pool = GeminiKeyPool(api_keys, key_cooldown) if len(api_keys) > 1 else None
+        self.models = tuple(dict.fromkeys((model_name, *fallback_models)))
+        self.selection = selection
+        self.report_name = (
+            f"random({', '.join(self.models)})"
+            if selection == "random" else " -> ".join(self.models)
+        )
         super().__init__(model_name, base_url, api_keys[0] if api_keys else api_key, timeout, **kwargs)
+
+    def start_scenario(self) -> tuple[str, ...]:
+        if self.selection == "random":
+            if self.key_pool:
+                self.key_pool.randomize()
+            return tuple(_rng.sample(self.models, len(self.models)))
+        return self.models

@@ -90,7 +90,7 @@ from ai_service.infrastructure.providers.requirement_extractor import (
 
 from .action_policy_metrics import action_turn_measurement
 from .adapters.base import AdapterResponse, ModelToolCall
-from .adapters.gemini_adapter import GeminiKeyPool
+from .adapters.gemini_adapter import GeminiAdapter, GeminiKeyPool
 from .adapters.openai_compatible import OpenAICompatibleAdapter
 from .mock_engine import MockToolEngine
 from .production_contract import canonical_tool_name
@@ -339,11 +339,14 @@ async def _post_with_transient_retries(
     events: list[dict[str, Any]],
     max_retries: int = 2,
     key_pool: GeminiKeyPool | None = None,
+    model_chain: list[str] | None = None,
 ) -> httpx.Response:
     """POST with two automatic retries for 429, 5xx and timeouts."""
     retry_number = 0
     while True:
         rejected = None
+        if model_chain:
+            payload = {**payload, "model": model_chain[0]}
         if key_pool:
             key = key_pool.current()
             if key is None:
@@ -364,6 +367,20 @@ async def _post_with_transient_retries(
         except (httpx.TimeoutException, httpx.HTTPStatusError) as exc:
             retryable, reason = _retryable_provider_failure(exc)
             switched = False
+            if (
+                model_chain and len(model_chain) > 1
+                and isinstance(exc, httpx.HTTPStatusError)
+                and exc.response.status_code == 503
+            ):
+                previous = model_chain.pop(0)
+                events.append({
+                    "event": "model_failover",
+                    "http_status": 503,
+                    "from_model": previous,
+                    "to_model": model_chain[0],
+                    "retry_current_call": retry_number < max_retries,
+                })
+                reason = "model_unavailable"
             if key_pool and rejected:
                 if key_pool.current() is None:
                     raise
@@ -371,7 +388,10 @@ async def _post_with_transient_retries(
             if not retryable or retry_number >= max_retries:
                 raise
             retry_number += 1
-            delay = 0.0 if switched else _retry_delay_seconds(exc, retry_number)
+            delay = (
+                0.0 if switched or reason == "model_unavailable"
+                else _retry_delay_seconds(exc, retry_number)
+            )
             events.append(
                 {
                     "event": "provider_retry",
@@ -1063,8 +1083,11 @@ class BenchmarkNativeChatModel:
         max_tokens: int,
         transport: httpx.AsyncBaseTransport | None = None,
         key_pool: GeminiKeyPool | None = None,
+        models: tuple[str, ...] = (),
     ) -> None:
         self.key_pool = key_pool
+        # bind_tools makes shallow copies. Share the remaining models within this case only.
+        self.model_chain = list(models) if len(models) > 1 else []
         self.model_name = model_name
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
@@ -1195,6 +1218,7 @@ class BenchmarkNativeChatModel:
                 headers=headers,
                 events=self.events,
                 **({"key_pool": self.key_pool} if self.key_pool else {}),
+                **({"model_chain": self.model_chain} if self.model_chain else {}),
                 **({"max_retries": 0} if structured_output == "TurnRoute" else {}),
             )
             data = response.json()
@@ -1257,6 +1281,8 @@ class BenchmarkNativeChatModel:
         }
         event = {
             "event": "model_response",
+            "requested_model": self.model_chain[0] if self.model_chain else self.model_name,
+            "provider_model": data.get("model"),
             "step": 1
             + sum(event.get("event") == "model_response" for event in self.events),
             "text": None if structured_output else wire.get("content") or None,
@@ -1289,7 +1315,7 @@ class BenchmarkNativeChatModel:
             }
         response_metadata: dict[str, Any] = {
             "finish_reason": choice.get("finish_reason"),
-            "model_name": data.get("model") or self.model_name,
+            "model_name": data.get("model") or event["requested_model"],
         }
         if usage:
             response_metadata["token_usage"] = usage
@@ -1316,6 +1342,7 @@ class BenchmarkProductionProvider:
             base_url=adapter.base_url,
             api_key=adapter.api_key,
             key_pool=getattr(adapter, "key_pool", None),
+            models=adapter.start_scenario() if isinstance(adapter, GeminiAdapter) else (),
             timeout=adapter.timeout,
             temperature=float(adapter.kwargs.get("temperature", 0.0)),
             top_p=float(adapter.kwargs.get("top_p", 0.95)),
@@ -1902,7 +1929,10 @@ class ProductionAgentRuntime:
             usage: Counter[str] = Counter()
             for event in events:
                 usage.update(event.get("usage") or {})
-            first = next((e for e in events if e.get("structured_output") != "TurnRoute"), {})
+            first = next((
+                e for e in events
+                if e.get("event") == "model_response" and e.get("structured_output") != "TurnRoute"
+            ), {})
             response = AdapterResponse(
                 raw_text=text,
                 tool_calls=calls,
@@ -1962,7 +1992,7 @@ class ProductionAgentRuntime:
                 latency_ms=elapsed,
             )
             control_names = {"propose_requirements", "submit_result", "ask_clarification"}
-            model_calls = len(events)
+            model_calls = sum(e.get("event") == "model_response" for e in events)
             tool_calls = sum(
                 1 for call in partial_calls if call.name not in control_names
             )

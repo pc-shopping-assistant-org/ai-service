@@ -108,6 +108,26 @@ the interrupted case. After cooldown or updating credentials, replace
 `--run-id NAME` with `--resume-run NAME` and keep the other arguments unchanged.
 Key availability is process-local. Resume starts with the first configured key.
 
+**Optional Gemini model failover**
+
+Set `BENCHMARK_GEMINI_FALLBACK_MODELS=gemini-3.1-flash-lite` or a comma-separated
+list. By default each scenario starts on the primary model. HTTP 503 advances to the next
+model on the same credential for the rest of that scenario. Requests retain
+the existing retry limits, including zero retries on TurnRoute. When no more
+fallbacks exist, normal 5xx handling applies. Other status codes do not switch
+models. Preflight checks model listings only, which cannot guarantee generation.
+
+Set `BENCHMARK_GEMINI_SELECTION=random` to sample one available key and shuffle
+the model order independently at the start of each scenario. The pair stays
+fixed across turns until a failover. Repeated draws can select the same pair.
+Use `ordered` (default) for reproducible model ordering. Give random runs a
+distinct run ID and keep the selection mode unchanged on resume.
+
+Reports label the entire configured chain. Inspect `model_failover` and the
+`requested_model` and `provider_model` fields on `model_response` for actual usage.
+Keep the chain unchanged on resume. For a single-model baseline, run with
+`BENCHMARK_GEMINI_FALLBACK_MODELS=""` in the shell and use a separate run ID.
+
 **OpenAI-Compatible Gateway / Proxy:**
 
 ```env

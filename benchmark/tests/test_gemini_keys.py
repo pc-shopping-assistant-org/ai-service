@@ -118,3 +118,98 @@ async def test_pause_resume_and_preflight(tmp_path, monkeypatch):
     results = await runner.run_benchmark(["gemini"], [], resume=True)
     assert [r.case_id for r in results] == ["one", "two", "three"]
     assert done == ["one", "two", "two", "three"]
+
+
+@pytest.mark.asyncio
+async def test_model_and_key_switches_share_retry_budget(tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.setenv("BENCHMARK_GEMINI_MODEL", "gemini-main")
+    monkeypatch.setenv("BENCHMARK_GEMINI_API_KEYS", "secret-a,secret-b")
+    monkeypatch.setenv("BENCHMARK_GEMINI_FALLBACK_MODELS", " alt, alt,gemini-main, ")
+    monkeypatch.setenv("BENCHMARK_GEMINI_SELECTION", "ordered")
+    config = load_config()
+    config.output_dir = tmp_path
+    adapter = BenchmarkRunner(config).get_adapter("gemini")
+    assert adapter.report_name == "gemini-main -> alt"
+    attempts = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        attempts.append((request.headers["Authorization"], body.pop("model"), body))
+        if len(attempts) <= 2:
+            return httpx.Response(503 if len(attempts) == 1 else 429)
+        return httpx.Response(200, json={
+            "model": "served-version",
+            "choices": [{"message": {"content": "ok"}}],
+        })
+
+    model = BenchmarkProductionProvider(adapter).model
+    model.transport = httpx.MockTransport(handler)
+    message = [HumanMessage(content="hello")]
+    await model.bind_tools([]).ainvoke(message)
+    await model.ainvoke(message)
+    assert [(key, name) for key, name, _ in attempts] == [
+        ("Bearer secret-a", "gemini-main"), ("Bearer secret-a", "alt"),
+        ("Bearer secret-b", "alt"), ("Bearer secret-b", "alt"),
+    ]
+    assert all(body == attempts[0][2] for _, _, body in attempts)
+    assert model.events[0]["event"] == "model_failover"
+    assert model.events[-1]["requested_model"] == "alt"
+    assert model.events[-1]["provider_model"] == "served-version"
+    assert "secret-" not in str(model.events)
+    assert BenchmarkProductionProvider(adapter).model.model_chain[0] == "gemini-main"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("budget", "count"), [(0, 1), (2, 3)])
+async def test_503_cannot_expand_retry_budget(budget, count):
+    chain = ["primary", "secondary", "third", "fourth"]
+    attempts = []
+    events = []
+
+    def fail(request):
+        attempts.append(request)
+        return httpx.Response(503)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(fail)) as client:
+        with pytest.raises(httpx.HTTPStatusError):
+            await _post_with_transient_retries(
+                client, "https://example.invalid", payload={}, headers={}, events=events,
+                max_retries=budget, model_chain=chain,
+            )
+    assert len(attempts) == count
+    assert chain[0] == ("secondary" if not budget else "fourth")
+    assert events[-1]["retry_current_call"] is False
+
+
+def test_random_pair_drawn_once_per_scenario_only_from_ready_keys(tmp_path, monkeypatch):
+    from benchmark.runner.adapters import gemini_adapter
+
+    monkeypatch.setenv("BENCHMARK_GEMINI_SELECTION", "random")
+    monkeypatch.setenv("BENCHMARK_GEMINI_MODEL", "main")
+    monkeypatch.setenv("BENCHMARK_GEMINI_FALLBACK_MODELS", "alt")
+    monkeypatch.setenv("BENCHMARK_GEMINI_API_KEYS", "one,two,three")
+    config = load_config()
+    config.output_dir = tmp_path
+    adapter = BenchmarkRunner(config).get_adapter("gemini")
+    assert adapter.report_name == "random(main, alt)"
+    draws = []
+
+    def choose(ready):
+        draws.append(ready)
+        return ready[-1]
+
+    monkeypatch.setattr(gemini_adapter._rng, "choice", choose)
+    monkeypatch.setattr(gemini_adapter._rng, "sample", lambda models, n: models[::-1])
+    first = BenchmarkProductionProvider(adapter)
+    assert first.create_model().model_chain == ["alt", "main"]
+    assert first.create_model().key_pool.current() == "three"
+    assert first.create_model().bind_tools([]).key_pool.current() == "three"
+    adapter.key_pool.reject(httpx.Response(429))
+    second = BenchmarkProductionProvider(adapter)
+    assert second.model.key_pool.current() == "two"
+    adapter.key_pool.reject(httpx.Response(401))
+    third = BenchmarkProductionProvider(adapter)
+    assert third.model.key_pool.current() == "one"
+    assert draws == [[0, 1, 2], [0, 1], [0]]
