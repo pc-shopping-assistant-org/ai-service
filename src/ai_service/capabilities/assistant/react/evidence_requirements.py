@@ -854,6 +854,39 @@ def _answers_for(
     return [a for a, task in zip(answers, answer_tasks, strict=True) if task == need.task]
 
 
+def _missing_evidence_hint(
+    need: EvidenceNeed, ledger: Sequence[ToolResult], context: ToolContext
+) -> str:
+    """What is still missing and which source rule really applies, never which tool to call.
+
+    The subjects come from the research sections themselves (`missing_subjects`); a source rule
+    is stated only when the need carries it. The way out stays open: current evidence, any
+    available tool, or an honest report of insufficient evidence.
+    """
+    asked = _fold(need.subject)
+    missing = list(dict.fromkeys(
+        subject[:60]
+        for item in ledger
+        if item.constraints_revision == context.requirements.revision
+        and item.tool in need.tools
+        and isinstance(item.result, ResearchResult)
+        for section in item.result.sections
+        for subject in section.missing_subjects or ()
+        # Only subjects this need asked about: another lookup's gap is not this one's.
+        if _fold(subject) in asked
+    ))[:3]
+    hint = (
+        f"No current evidence covers {'; '.join(missing)}."
+        if missing
+        else f"No current evidence matches: {need.clause[:80]}."
+    )
+    if need.needs_official():
+        hint += " An official source is required."
+    elif not need.catalog_ok:
+        hint += " Store data does not count here."
+    return hint + " Cite current evidence, use an available tool, or report insufficient evidence."
+
+
 def require_evidence(
     message: str,
     context: ToolContext,
@@ -883,7 +916,7 @@ def require_evidence(
             for item in ledger
             for answer in scoped
         ) or (need.disclosed and not _covers_subject(need, ledger, scoped)):
-            hint = f"{need.tool.value}: cite matching current evidence for {need.clause[:120]} or report insufficient evidence."
+            hint = _missing_evidence_hint(need, ledger, context)
             if need.tool == ToolName.SEARCH_CATALOG:
                 current = [r for r in ledger if r.constraints_revision == context.requirements.revision]
                 refs = [ref for answer in answers for ref in answer.evidence_refs]

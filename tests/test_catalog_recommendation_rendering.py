@@ -1638,5 +1638,5 @@ def test_user_stated_fps_target_may_be_restated_but_fabricated_fps_is_rejected()
     # Without a route the wording floor reads "144 FPS" as a workload question, which a catalog
     # answer cannot satisfy however honestly it restates the figure.
     ctx.route = None
-    with pytest.raises(AnswerValidationError, match="research_workload"):
+    with pytest.raises(AnswerValidationError, match="No current evidence"):
         _submit_native(msg, ctx, records, explanation=restated, refs=[gprox.evidence_ref], specs=[])
