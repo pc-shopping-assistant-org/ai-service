@@ -321,7 +321,7 @@ def disclosed_needs(
     tool the lane already exhausted. An official-source request, a clause that excluded the
     store, and a need the store's reads already serve are left exactly as they were, and the
     identity checks of `_supports` still apply (a disclosed need must also be covered whole,
-    see `_covers_subject`).
+    see `_covers_subject`, and must name a model the store can be checked against).
     """
     from dataclasses import replace
 
@@ -332,6 +332,9 @@ def disclosed_needs(
             need.catalog_ok
             and not need.needs_official()
             and not need.tools & _CATALOG_READS
+            # Store evidence is checked against the identity the request names; without one
+            # (a game, a workload) nothing in the store could ever satisfy it.
+            and _models(need.subject)
             and any(
                 item.tool in need.tools and is_unresolved_lookup_result(item)
                 for item in current

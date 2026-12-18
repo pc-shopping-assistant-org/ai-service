@@ -125,8 +125,12 @@ async def run(
         ),
     )
     events: list[dict] = []
+    result = None
     with capture_actions(events.append):
-        result = await graph.ainvoke({"message": message})
+        try:
+            result = await graph.ainvoke({"message": message})
+        except ValueError as exc:  # a scripted model may give up before a valid answer
+            assert "REACT_VALIDATION_EXHAUSTED" in str(exc)
     return result, events, products
 
 
@@ -606,3 +610,17 @@ async def test_a_store_exclusion_is_not_reported_as_an_official_requirement():
     hint = await hint_for(intents("COMPATIBILITY", sources=("WEB",)))
     assert "Store data does not count here." in hint
     assert "official" not in hint.lower()
+
+
+@pytest.mark.asyncio
+async def test_a_request_with_no_named_model_is_not_handed_to_the_store():
+    # "Monster Hunter Wilds" names no model a product could be checked against: the store can
+    # never satisfy it, so a partial or empty workload lookup does not open the catalog.
+    message = "Theo cấu hình chính thức, chơi Monster Hunter Wilds mức Recommended cần cấu hình gì?"
+    model = ScriptedModel(
+        call("res", "research_workload", {"workload": "Monster Hunter Wilds"}),
+        give_up("res"),
+    )
+    _, events, _ = await run(model, intents("WORKLOAD"), message=message)
+    assert model.allowed[1] == {"research_workload"}
+    assert "unresolved_lookup" not in widenings(events)
