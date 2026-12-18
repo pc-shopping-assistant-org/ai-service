@@ -239,28 +239,9 @@ def _os(text: str) -> set[str]:
 
 
 def _subject(clause: str, context: ToolContext) -> str:
-    if (
-        context.saved_build
-        and not _models(clause)
-        and re.search(r"\b(?:cau hinh|bo pc|dan may|saved build|my build)\b", clause)
-    ):
-        parts = [
-            part.name
-            for part in context.saved_build.snapshot.parts
-            if re.search(rf"\b{re.escape(part.slot.value.casefold())}\b", clause)
-        ]
-        if parts:
-            return _fold(" ".join([clause, *parts]))
-    if (
-        context.history
-        and not _models(clause)
-        and re.search(r"\b(?:nay|do|tren|vua roi|cua no|that|this|its)\b", clause)
-    ):
-        previous = _fold(context.history[-1].user_text)
-        if len(_models(previous)) == 1:
-            return (
-                clause + " " + " ".join(match[0] for match in _MODEL.finditer(previous))
-            )
+    """The clause plus the products its references resolve to (validated route slots)."""
+    if context.route_products and not _models(clause):
+        return _fold(" ".join([clause, *context.route_products]))
     return clause
 
 
@@ -334,7 +315,9 @@ def _catalog(
     for product in products:
         if product.evidence_ref not in refs or (ids and product.product_id not in ids):
             continue
-        if not matches_lookup(need.subject, None, product):
+        # A resolved product id is the typed identity of the request; wording only decides when
+        # nothing was resolved.
+        if not ids and not matches_lookup(need.subject, None, product):
             continue
         if re.search(r"\b(?:gia|price)\b", need.clause) and product.price_vnd is None:
             continue
@@ -349,7 +332,7 @@ def _catalog(
         # Match a candidate to a target. Explicit task coverage (including every
         # product and ref in a comparison) is enforced separately by validate_answer.
         requested = _models(need.subject)
-        if requested and requested.isdisjoint(_models(_fold(product.name))):
+        if not ids and requested and requested.isdisjoint(_models(_fold(product.name))):
             continue
         has_web_evidence = bool(answer.web_excerpts) or any(
             ref.startswith(("web:", "fixed-web:")) for ref in answer.evidence_refs

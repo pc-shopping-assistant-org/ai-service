@@ -199,8 +199,8 @@ def catalog_choices(
         for product in products:
             if target and product.product_id not in target:
                 continue
-            if product.evidence_ref in result.evidence_refs and matches_lookup(
-                message, row, product
+            if product.evidence_ref in result.evidence_refs and (
+                target or matches_lookup(message, row, product)
             ):
                 choices[product.evidence_ref] = CatalogChoice(
                     row.call.call_id, product.evidence_ref, product.name,

@@ -64,7 +64,11 @@ from .publication import (
     snapshot_for_requirements,
 )
 from .published_state import FlexiblePublishedState, build_authority_digest
-from .route_tasks import continues_pending, independent_of_pending
+from .route_tasks import (
+    continues_pending,
+    independent_of_pending,
+    route_product_quotes,
+)
 from .resolution_reply import (
     FreeAmendmentV2,
     FreeResolutionReplyV2,
@@ -846,7 +850,12 @@ class FlexiblePublicationInput(Contract):
             prepared = prepare_answer_publication(
                 values,
                 self.accepted,
-                context.model_copy(update={"task_message": self.task_message}),
+                context.model_copy(
+                    update={
+                        "task_message": self.task_message,
+                        "route_products": route_product_quotes(values.get("turn_route")),
+                    }
+                ),
                 tasks,
                 service,
                 accepted_proposal=proposal,

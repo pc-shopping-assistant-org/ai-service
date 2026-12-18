@@ -831,6 +831,11 @@ class ToolContext(Contract):
     task_registration_open: bool = Field(
         default=False, exclude_if=lambda value: not value
     )
+    # Verbatim PRODUCT slot quotes from the validated turn route: the product a reference such
+    # as "that one" or "the saved GPU" resolves to. Typed data, never read from wording.
+    route_products: list[Text] = Field(
+        default_factory=list, max_length=16, exclude_if=lambda value: not value
+    )
     completion_requirements: list[CompletionRequirement] = Field(
         default_factory=list, max_length=8
     )
