@@ -1600,14 +1600,30 @@ def test_explicit_english_core_or_thread_request_still_requires_catalog_field() 
 
 
 def test_user_stated_fps_target_may_be_restated_but_fabricated_fps_is_rejected() -> None:
+    from ai_service.capabilities.assistant.react.action_policy import (
+        RequestIntent,
+        RouteClause,
+        TurnRoute,
+    )
+    from ai_service.capabilities.assistant.react.route_tasks import route_projection
+
     gprox = _five_headsets()[0]
     msg = "Tai nghe Logitech G Pro X có hợp để chơi game cần 144 FPS không?"
-    ctx, records = _make_turn(msg, [gprox])
-    ok = _submit_native(
-        msg, ctx, records,
-        explanation="Catalog không có số liệu FPS nên mình không xác nhận được mục tiêu 144 FPS của bạn.",
-        refs=[gprox.evidence_ref], specs=[],
+    restated = "Catalog không có số liệu FPS nên mình không xác nhận được mục tiêu 144 FPS của bạn."
+    # The product is the task's resolved subject and the route reads a store lookup: the catalog
+    # answer is then the evidence the task owes, and only its FPS grounding is under test.
+    ctx, records = _make_turn(
+        msg, [gprox],
+        required=[CompletionRequirement(kind="ANSWER", product_ids=[gprox.product_id])],
     )
+    ctx.route = route_projection(
+        TurnRoute(
+            clauses=[RouteClause(kind=RequestIntent.SEARCH, quote=msg)], slots=[],
+            sources=["STORE"], mutation_intent=False, requires_clarification=False,
+        ).model_dump(mode="json"),
+        msg,
+    )
+    ok = _submit_native(msg, ctx, records, explanation=restated, refs=[gprox.evidence_ref], specs=[])
     assert ok.status == "COMPLETED"
 
     with pytest.raises(AnswerValidationError, match="FPS") as exc:
@@ -1618,3 +1634,9 @@ def test_user_stated_fps_target_may_be_restated_but_fabricated_fps_is_rejected()
         )
     assert exc.value.missing_fields == ["submit_result.explanation"]
     assert exc.value.reason is not None
+
+    # Without a route the wording floor reads "144 FPS" as a workload question, which a catalog
+    # answer cannot satisfy however honestly it restates the figure.
+    ctx.route = None
+    with pytest.raises(AnswerValidationError, match="research_workload"):
+        _submit_native(msg, ctx, records, explanation=restated, refs=[gprox.evidence_ref], specs=[])
