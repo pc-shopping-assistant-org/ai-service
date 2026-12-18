@@ -18,7 +18,7 @@ from ai_service.capabilities.assistant.react.action_policy import (
     RequestIntent,
     TurnRoute,
     catalog_feedback,
-    has_proposal_mutation_authority,
+    can_stage_requirements,
     relevant_offer,
     required_read,
     requires_catalog,
@@ -82,6 +82,7 @@ from ai_service.capabilities.assistant.react.phases import ReActPhase
 from ai_service.capabilities.assistant.react.proposal_resolution import (
     resolve_requirement_proposal,
 )
+from ai_service.capabilities.assistant.react.route_tasks import items_outside_build
 from ai_service.capabilities.assistant.react.submission_normalization import (
     grounded_submission_candidate,
 )
@@ -706,9 +707,12 @@ def build_loop_nodes(
         state: FlexibleState, ctx: ToolContext, action: ProposeRequirementsAction
     ) -> bool:
         expected_id = runtime.pending_build_continuation_task_id(state, ctx)
-        return has_proposal_mutation_authority(
+        # Staging needs no direct authority; the route only decides whether a build was
+        # asked for at all. A bound continuation answers its own pending question.
+        return (
+            expected_id is not None or runtime.proposal_eligible(state)
+        ) and can_stage_requirements(
             read_only_turn=ctx.read_only_turn,
-            build_mutation_allowed=ctx.build_mutation_allowed,
             continuation_task_id=action.continuation_task_id,
             expected_continuation_task_id=expected_id,
         )
@@ -1527,6 +1531,27 @@ def build_loop_nodes(
                         )
                     ],
                 )
+        if (
+            action.source_text is None
+            and ctx.build_mutation_allowed
+            and not (raw_task_draft or {}).get("tasks")
+            and (
+                outside := items_outside_build(
+                    state.get("turn_route"), state["message"], list(action.draft.items)
+                )
+            )
+        ):
+            observe_action("action_rejected", reason="REQUIREMENT_OUTSIDE_BUILD_SPAN")
+            return repair_or_fallback(
+                state,
+                "INVALID_ACTION",
+                [
+                    (
+                        f"propose_requirements: item(s) {outside} quote text outside the PC build "
+                        "part of the message. Only quote requirements from the PC build part."
+                    )
+                ],
+            )
         if state.get("pending_proposal"):
             return repair_or_fallback(state, "PROPOSAL_CONFIRMATION_REQUIRED")
         if state.get("pending_draft"):
@@ -1588,6 +1613,8 @@ def build_loop_nodes(
                 ctx,
                 state["message"],
                 runtime.conversation_revision,
+                direct=ctx.build_mutation_allowed
+                or action.continuation_task_id is not None,
             )
             update: FlexibleState = {
                 "repair_feedback": None,
@@ -1727,6 +1754,7 @@ def build_loop_nodes(
                         "pending_proposal": result.pending.model_dump(mode="json")
                         if result.pending
                         else None,
+                        "requirement_admission_pending": False,
                         "phase": ReActPhase.WAITING_INPUT.code
                         if result.disposition == "NEEDS_CONFIRMATION"
                         else ReActPhase.REQUIREMENTS_UNCHANGED.code,

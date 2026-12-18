@@ -39,7 +39,6 @@ from ai_service.capabilities.pc_builder.application.service import (
 from .action_policy import (
     derive_build_mutation_authority,
     is_read_request,
-    requests_build,
 )
 from .actions import (
     AskClarificationAction,
@@ -262,17 +261,17 @@ class FlexiblePublicationInput(Contract):
         }
 
     def _pending_build_task_requested(self) -> bool:
-        """A waiting BUILD task whose stored source message still requests a build.
+        """A waiting BUILD task in the accepted snapshot.
 
-        Containment guard: a BUILD task outcome alone never re-grants authority,
-        so a polluted/legacy WAITING_INPUT snapshot fails closed.
+        The snapshot is server-written: a BUILD clarification is published only after
+        authority and prerequisites were revalidated, and continuation still needs the
+        exact stored task id. The task outcome alone never re-grants fresh authority.
         """
         pending = self.accepted.flexible
         return bool(
             pending is not None
             and pending.status == "WAITING_INPUT"
             and any(item.task.kind == "BUILD" for item in pending.task_outcomes)
-            and requests_build(pending.task_message)
         )
 
     def pending_build_continuation_task_id(
@@ -1080,7 +1079,7 @@ def revalidate_flexible_publication(
         if (
             any(task.kind == "BUILD" for task in draft.tasks)
             and not mutation_allowed
-            and not (previous_task is not None and requests_build(previous_task.message))
+            and previous_task is None
         ):
             raise ValueError("Unauthorized BUILD task registration")
         resolution = TaskResolution.model_validate(values.get("task_resolution"))

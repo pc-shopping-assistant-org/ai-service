@@ -15,11 +15,11 @@ from ai_service.capabilities.assistant.provenance import CatalogRowV1, canonical
 from ai_service.capabilities.assistant.react.action_policy import (
     ActionOffer,
     ActionPolicyConfig,
+    RequestIntent,
     TurnRoute,
     derive_build_mutation_authority,
     has_pending_build_continuation_authority,
     is_read_request,
-    requests_build_from_saved_requirements,
 )
 from ai_service.capabilities.assistant.react.actions import (
     ActionKind,
@@ -453,6 +453,15 @@ class FlexibleRuntime:
             explicit_build_task=any(task.kind == "BUILD" for task in self.tasks),
         )
 
+    def proposal_eligible(self, state: FlexibleState) -> bool:
+        """The route did not rule a build out. No route (off, failed, broad) leaves the model free
+        to propose; that is safe because a proposal without direct authority is only staged."""
+        raw = state.get("turn_route")
+        if not raw:
+            return True
+        relevant = TurnRoute.model_validate(raw).relevant()
+        return not relevant or RequestIntent.BUILD in relevant
+
     def has_build_request(self, state: FlexibleState, context: ToolContext) -> bool:
         if context.read_only_turn or state.get("side_read"):
             return False
@@ -473,7 +482,6 @@ class FlexibleRuntime:
             or bool(state.get("user_receipts"))
             or bool(self.publication and self.publication.confirmation)
             or context.requirements != self.trusted.requirements
-            or requests_build_from_saved_requirements(state["message"])
         )
 
     def offer(self, state: FlexibleState) -> ActionOffer | None:

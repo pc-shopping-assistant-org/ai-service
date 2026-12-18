@@ -2,16 +2,19 @@
 
 The router only proposes ``(kind, quote, uses)``. Offsets come from ``quote_span``,
 canonical product identities from ``resolve_tasks`` and completion from the ledger.
-Nothing here grants authority or chooses tools: BUILD authority is decided by the
-caller and passed in as ``allow_build``.
+Nothing here chooses tools. ``routed_build`` reports whether a BUILD clause is anchored;
+authority is still decided by the caller (read-only, discard, continuation) and passed in
+as ``allow_build``.
 
 Clause identity is the clause's position in ``TurnRoute.clauses``. It is never
 renumbered: a clause that cannot be anchored, is merged into an earlier one, or is
 downgraded keeps its position, so ``uses`` always resolves to the task it named.
 """
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Any
 
 from ai_service.capabilities.assistant.requirements.tasks import (
     TaskDraft,
@@ -213,3 +216,42 @@ def resolve_route(
             elif (dependent, source) not in edges:
                 edges.append((dependent, source))
     return RouteGraph(batch, tuple(clauses), tuple(edges), tuple(issues))
+
+
+def _build_spans(
+    route: Mapping[str, Any] | None, message: str
+) -> list[tuple[int, int]]:
+    """Spans of BUILD tasks that a valid, mutation-consistent route anchors in ``message``."""
+    if not route:
+        return []
+    try:
+        parsed = TurnRoute.model_validate(route)
+    except ValueError:
+        return []
+    if not parsed.relevant():
+        return []
+    graph = resolve_route(parsed, message, allow_build=True)
+    return [(task.start, task.end) for task in graph.draft.tasks if task.kind == "BUILD"]
+
+
+def routed_build(route: Mapping[str, Any] | None, message: str) -> bool:
+    """The stored turn route anchors a BUILD clause in this message.
+
+    This is the semantic replacement for the old wording check. It is evidence of the
+    user's intent, not of authority: callers still apply read-only, discard, pending and
+    continuation rules, and a receipt still has to verify its own quotes. An absent,
+    failed, malformed or unanchored route is simply False (fail closed).
+    """
+    return bool(_build_spans(route, message))
+
+
+def items_outside_build(
+    route: Mapping[str, Any] | None, message: str, items: Sequence[Any]
+) -> list[int]:
+    """Indexes of requirement items whose quote lies outside every routed BUILD clause."""
+    spans = _build_spans(route, message)
+    return [
+        index
+        for index, item in enumerate(items)
+        if not any(start <= item.start and item.end <= end for start, end in spans)
+    ]

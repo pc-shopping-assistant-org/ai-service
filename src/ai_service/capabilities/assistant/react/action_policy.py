@@ -330,10 +330,6 @@ def request_access(message: str) -> tuple[bool, bool]:
     return read_only, False
 
 
-def requests_build(message: str) -> bool:
-    return request_access(message)[1]
-
-
 def derive_build_mutation_authority(
     request_message: str,
     *,
@@ -349,15 +345,19 @@ def derive_build_mutation_authority(
     automatically grants fresh build mutation authority. Never grants authority
     from model-declared BUILD drafts, existing requirements, saved_build,
     started_build, AskClarificationAction, pending BUILD task existence alone,
-    or read_only_turn=False. Retains existing requests_build() as a temporary
-    conservative containment guard without expanding it.
+    or read_only_turn=False.
+
+    The user's intent comes from the validated turn route (an anchored BUILD clause), not
+    from wording. A missing, failed or unanchored route grants nothing; the model's own
+    proposals are then only staged for confirmation.
     """
     if read_only_turn or discard_pending:
         return False
     if confirmation:
         return True
-    read_only, requested = request_access(request_message)
-    return not read_only and (requested or explicit_build_task)
+    from .route_tasks import routed_build
+
+    return explicit_build_task or routed_build(route, request_message)
 
 
 def has_pending_build_continuation_authority(
@@ -369,6 +369,25 @@ def has_pending_build_continuation_authority(
         expected_task_message_id is not None
         and continuation_task_id == expected_task_message_id
     )
+
+
+def can_stage_requirements(
+    *,
+    read_only_turn: bool,
+    continuation_task_id: UUID | None = None,
+    expected_continuation_task_id: UUID | None = None,
+) -> bool:
+    """Staging a proposal for confirmation changes no state, so it needs no direct authority.
+
+    A bound continuation must still carry the accepted pending task id.
+    """
+    if read_only_turn:
+        return False
+    if continuation_task_id is not None or expected_continuation_task_id is not None:
+        return has_pending_build_continuation_authority(
+            continuation_task_id, expected_continuation_task_id
+        )
+    return True
 
 
 def has_proposal_mutation_authority(
@@ -472,16 +491,6 @@ def catalog_feedback(
                     "If unresolved, submit its ID in calls without product refs."
                 )
     return hint
-
-
-def requests_build_from_saved_requirements(message: str) -> bool:
-    return any(
-        _build_clause(clause)
-        and re.search(
-            r"\b(?:theo yeu cau da xac nhan|using the confirmed requirements)\b", clause
-        )
-        for clause in request_clauses(message)
-    )
 
 
 def is_read_request(message: str) -> bool:
