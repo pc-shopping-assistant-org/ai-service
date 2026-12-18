@@ -71,6 +71,7 @@ from ai_service.capabilities.assistant.react.evidence_requirements import (
     ledger_supports_evidence_needs,
     needs_catalog,
     non_claim,
+    rejected_claim_hint,
     store_can_resolve,
 )
 from ai_service.capabilities.assistant.react.outcomes import (
@@ -1474,7 +1475,14 @@ def build_loop_nodes(
                 return repair_or_fallback(
                     state,
                     "MISSING_EVIDENCE",
-                    ["supporting_tool_call_ids"],
+                    [
+                        rejected_claim_hint(
+                            str(exc),
+                            validation_message,
+                            validation_ctx,
+                            [entry.result for entry in transcript if entry.result],
+                        )
+                    ],
                     next_actions=non_respond,
                 )
             return repair_or_fallback(

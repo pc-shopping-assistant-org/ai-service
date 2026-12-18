@@ -859,7 +859,11 @@ def _answers_for(
 
 
 def _missing_evidence_hint(
-    need: EvidenceNeed, ledger: Sequence[ToolResult], context: ToolContext
+    need: EvidenceNeed,
+    ledger: Sequence[ToolResult],
+    context: ToolContext,
+    *,
+    way_out: bool = True,
 ) -> str:
     """What is still missing and which source rule really applies, never which tool to call.
 
@@ -888,7 +892,29 @@ def _missing_evidence_hint(
         hint += " An official source is required."
     elif not need.catalog_ok:
         hint += " Store data does not count here."
-    return hint + " Cite current evidence, use an available tool, or report insufficient evidence."
+    return hint + (
+        " Cite current evidence, use an available tool, or report insufficient evidence."
+        if way_out
+        else ""
+    )
+
+
+def rejected_claim_hint(
+    cause: str, message: str, context: ToolContext, ledger: Sequence[ToolResult]
+) -> str:
+    """Why a missing-data claim was refused, and the part of the request still open, if any.
+
+    The cause is the validator's own static reason. The open part is what `_missing_evidence_hint`
+    reports for the first need the current evidence does not settle (its missing subjects come
+    from the research sections), so the next call knows what the claim left uncovered.
+    """
+    current = _current_completed(list(ledger), context)
+    needs = disclosed_needs(evidence_needs(message, context), list(ledger), context)
+    open_need = next((n for n in needs if not _need_resolved(n, current, context)), None)
+    reason = f"{cause[:120]}."
+    if open_need is None:
+        return reason
+    return f"{reason} {_missing_evidence_hint(open_need, ledger, context, way_out=False)}"
 
 
 def _cited_store_products(
