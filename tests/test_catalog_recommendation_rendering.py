@@ -1597,3 +1597,24 @@ def test_ambiguous_vietnamese_words_do_not_create_core_or_thread_obligations(
 def test_explicit_english_core_or_thread_request_still_requires_catalog_field() -> None:
     assert requests_catalog_specs("How many cores does it have?", None) is True
     assert requests_catalog_specs("How many threads does it have?", None) is True
+
+
+def test_user_stated_fps_target_may_be_restated_but_fabricated_fps_is_rejected() -> None:
+    gprox = _five_headsets()[0]
+    msg = "Tai nghe Logitech G Pro X có hợp để chơi game cần 144 FPS không?"
+    ctx, records = _make_turn(msg, [gprox])
+    ok = _submit_native(
+        msg, ctx, records,
+        explanation="Catalog không có số liệu FPS nên mình không xác nhận được mục tiêu 144 FPS của bạn.",
+        refs=[gprox.evidence_ref], specs=[],
+    )
+    assert ok.status == "COMPLETED"
+
+    with pytest.raises(AnswerValidationError, match="FPS") as exc:
+        _submit_native(
+            msg, ctx, records,
+            explanation="Tai nghe này giúp bạn đạt 240 FPS ổn định.",
+            refs=[gprox.evidence_ref], specs=[],
+        )
+    assert exc.value.missing_fields == ["submit_result.explanation"]
+    assert exc.value.reason is not None

@@ -739,9 +739,12 @@ def _verify_catalog_explanation_grounding(
     products: Sequence[ProductEvidence],
     *,
     catalog_only: bool = False,
+    user_message: str = "",
 ) -> None:
     """Reject catalog explanations that contradict verified prices/specs or state
-    unsupported numeric technical/FPS claims on catalog-only data."""
+    unsupported numeric technical/FPS claims on catalog-only data.
+
+    An FPS figure the user wrote is a target to restate, not a benchmark claim."""
     from ai_service.capabilities.assistant.requirements.units import (
         MEASUREMENT,
         UNIT_ALIASES,
@@ -750,12 +753,21 @@ def _verify_catalog_explanation_grounding(
     if not explanation_text or not products:
         return
     if catalog_only:
+        user_fps = {
+            m.group(1).replace(",", ".")
+            for m in MEASUREMENT.finditer(user_message.casefold())
+            if UNIT_ALIASES.get(m.group(2).casefold(), (None, 0))[0] == "FPS"
+        }
         for match in MEASUREMENT.finditer(explanation_text.casefold()):
-            if UNIT_ALIASES.get(match.group(2).casefold(), (None, 0))[0] == "FPS":
+            if (
+                UNIT_ALIASES.get(match.group(2).casefold(), (None, 0))[0] == "FPS"
+                and match.group(1).replace(",", ".") not in user_fps
+            ):
                 raise AnswerValidationError(
                     "Catalog-only explanation cannot assert unsupported FPS measurements",
                     repair_code="MISSING_EVIDENCE",
                     missing_fields=["submit_result.explanation"],
+                    reason=SubmissionReason.SPEC,
                 )
     normalized_names = [_normalize_hardware_text(p.name) for p in products]
     token_sets = [set(_MODEL_DIGIT_TOKEN_RE.findall(name)) for name in normalized_names]
@@ -1521,7 +1533,8 @@ def validate_answer(
         )
     if explanation_text and fallback_catalog_products:
         _verify_catalog_explanation_grounding(
-            explanation_text, fallback_catalog_products, catalog_only=catalog_only
+            explanation_text, fallback_catalog_products, catalog_only=catalog_only,
+            user_message=task_message,
         )
     sections: list[str] = []
     if explanation_text:
