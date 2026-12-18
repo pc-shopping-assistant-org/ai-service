@@ -10,7 +10,12 @@ from uuid import UUID
 import pytest
 from langchain_core.messages import AIMessage
 from test_native_tool_batches import Budget, Catalog, context
-from test_orchestration_p0_fixes import _publication, _ScriptedProvider
+from test_orchestration_p0_fixes import (
+    _llm_routing,
+    _publication,
+    _routed,
+    _ScriptedProvider,
+)
 
 from ai_service.application.ports.stateful_conversation import (
     AcceptedConversationSnapshot,
@@ -571,7 +576,8 @@ async def test_clarification_missing_budget_or_workload_enters_waiting_input_wit
         conversation_revision=0,
         publication=_publication(msg_no_budget),
         task_catalog=store,
-        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+        router=_routed(("BUILD", msg_no_budget)),
+        action_policy=_llm_routing(),
     )
     r1 = await g1.ainvoke({"message": msg_no_budget})
     assert r1["phase"] == "WAITING_INPUT"
@@ -591,7 +597,8 @@ async def test_clarification_missing_budget_or_workload_enters_waiting_input_wit
         conversation_revision=0,
         publication=_publication(msg_both_missing),
         task_catalog=store,
-        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+        router=_routed(("BUILD", msg_both_missing)),
+        action_policy=_llm_routing(),
     )
     r2 = await g2.ainvoke({"message": msg_both_missing})
     assert r2["phase"] == "WAITING_INPUT"
@@ -939,7 +946,12 @@ async def test_multitask_field_selection_exposes_spec_keys_and_validates_scoped_
         conversation_revision=0,
         publication=_publication(msg),
         task_catalog=store,
-        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+        router=_routed(
+            ("BUILD", "Build PC chơi game Full HD 20 triệu"),
+            ("SEARCH", "báo giá, tần số quét màn hình AOC 24G4E ở shop."),
+            sources=("STORE",),
+        ),
+        action_policy=_llm_routing(),
     )
     result = await graph.ainvoke({"message": msg})
     assert result["phase"] == "READY_TO_PUBLISH"
@@ -1258,7 +1270,12 @@ async def test_multitask_build_completed_with_empty_lookup_publishes_build_and_r
         conversation_revision=0,
         publication=_publication(msg),
         task_catalog=store,
-        action_policy=ActionPolicyConfig(routing_mode=RoutingMode.OFF),
+        router=_routed(
+            ("BUILD", "Build PC chơi game Full HD 20 triệu"),
+            ("SEARCH", "báo giá, tần số quét màn hình AOC 24G4E ở shop."),
+            sources=("STORE",),
+        ),
+        action_policy=_llm_routing(),
     )
     res = await graph.ainvoke({"message": msg})
     assert res["phase"] == "READY_TO_PUBLISH"
