@@ -269,9 +269,16 @@ def _pending_relation(route: Mapping[str, Any] | None) -> tuple[TurnRoute, str] 
 
 
 def continues_pending(route: Mapping[str, Any] | None) -> bool:
-    """The route says this message answers the open question. Never authority by itself."""
+    """The route says this message answers the open question. Never authority by itself.
+
+    An answer to a pending build question carries no lookup of its own. A route that also names
+    a lookup, a comparison or a driver contradicts CONTINUE, so it is not trusted as a
+    continuation (the turn is staged and confirmed instead of admitted directly).
+    """
     found = _pending_relation(route)
-    return bool(found and found[1] == "CONTINUE")
+    if not found or found[1] != "CONTINUE":
+        return False
+    return set(found[0].intents) <= {RequestIntent.BUILD, RequestIntent.GENERAL}
 
 
 def independent_of_pending(route: Mapping[str, Any] | None) -> bool:
@@ -288,18 +295,55 @@ def independent_of_pending(route: Mapping[str, Any] | None) -> bool:
 
 
 
-def route_projection(route: Mapping[str, Any] | None) -> RouteProjection | None:
-    """The validated route as evidence-validation input; None when absent or invalid."""
+
+def route_projection(
+    route: Mapping[str, Any] | None,
+    message: str,
+    registered: Mapping[str, Any] | None = None,
+) -> RouteProjection | None:
+    """The validated route as evidence-validation input, from the same resolution as the tasks.
+
+    Only clauses that anchored in ``message`` and survived merging appear, with the anchored
+    span, the task index they became and their own sources. A route the offer does not trust
+    (unclear, clarification, mutation mismatch) yields None so the wording floor applies.
+    """
     if not route:
         return None
     try:
         parsed = TurnRoute.model_validate(route)
     except ValueError:
         return None
-    covered = {clause.kind for clause in parsed.clauses}
-    return RouteProjection(
-        clauses=[RoutedClause(kind=c.kind.value, quote=c.quote) for c in parsed.clauses],
-        intents=[i.value for i in parsed.intents if i not in covered],
-        products=[s.quote for s in parsed.slots if s.kind == "PRODUCT"][:16],
-        sources=list(parsed.sources),
-    )
+    if not parsed.relevant():
+        return None
+    products = [s.quote for s in parsed.slots if s.kind == "PRODUCT"][:16]
+    if not parsed.clauses:
+        # Older routes only name intents; they describe the whole message.
+        return RouteProjection(
+            intents=[i.value for i in parsed.intents],
+            products=products,
+            sources=list(parsed.sources),
+        )
+    tasks = (registered or {}).get("tasks") or []
+    spans = {(t["start"], t["end"]): i for i, t in enumerate(tasks)}
+    kinds = {t["kind"] for t in tasks}
+    # Resolve exactly as registration did: a BUILD clause without authority is not a task.
+    graph = resolve_route(parsed, message, allow_build=not registered or "BUILD" in kinds)
+    clauses = []
+    for resolved in graph.clauses:
+        if resolved.task_index is None or resolved.merged_into is not None:
+            continue
+        task = graph.draft.tasks[resolved.task_index]
+        source = parsed.clauses[resolved.index]
+        if len(task.quote) > 200:
+            continue  # not projectable; its text stays with the wording floor
+        clauses.append(
+            RoutedClause(
+                kind=resolved.kind.value,
+                quote=task.quote,
+                start=task.start,
+                end=task.end,
+                task=spans.get((task.start, task.end)) if registered else resolved.task_index,
+                sources=list(source.sources),
+            )
+        )
+    return RouteProjection(clauses=clauses, products=products, sources=list(parsed.sources))

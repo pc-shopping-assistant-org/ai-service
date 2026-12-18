@@ -787,8 +787,14 @@ class PendingConversationContext(Contract):
 
 
 class RoutedClause(Contract):
+    """A clause the route anchored to a registered task (never an unanchored or merged one)."""
+
     kind: Text = Field(max_length=32)
     quote: Text = Field(max_length=200)
+    start: int = Field(default=0, ge=0)
+    end: int = Field(default=0, ge=0)
+    task: int | None = Field(default=None, ge=0, exclude_if=lambda value: value is None)
+    sources: list[Text] = Field(default_factory=list, max_length=3, exclude_if=lambda v: not v)
 
 
 class RouteProjection(Contract):

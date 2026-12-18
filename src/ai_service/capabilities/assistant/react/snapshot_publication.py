@@ -853,7 +853,11 @@ class FlexiblePublicationInput(Contract):
                 context.model_copy(
                     update={
                         "task_message": self.task_message,
-                        "route": route_projection(values.get("turn_route")),
+                        "route": route_projection(
+                            values.get("turn_route"),
+                            self.request_message,
+                            values.get("task_draft"),
+                        ),
                     }
                 ),
                 tasks,

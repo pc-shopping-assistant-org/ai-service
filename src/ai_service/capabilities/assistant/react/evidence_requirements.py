@@ -34,6 +34,7 @@ from .contracts import (
     ComparisonResult,
     DetailsResult,
     ProductEvidence,
+    RouteProjection,
     ResearchResult,
     SearchWebResult,
     ToolContext,
@@ -254,6 +255,10 @@ class EvidenceNeed:
     clause: str
     subject: str
     official: bool | None = None
+    # Registered task this lookup belongs to; None when the route did not anchor one.
+    task: int | None = None
+    # False when the clause named its sources and the store is not among them.
+    catalog_ok: bool = True
 
     @property
     def tool(self) -> ToolName:
@@ -292,7 +297,37 @@ def _in_build_task(clause: str, context: ToolContext) -> bool:
 
 
 def evidence_needs(message: str, context: ToolContext) -> list[EvidenceNeed]:
-    return _routed_needs(message, context) or _worded_needs(message, context)
+    """Route clauses own the text they anchored; the wording floor owns the rest.
+
+    A route that understood only part of the request must not hide the remainder, so the
+    text outside every anchored clause still goes through the floor. An older intents-only
+    route describes the whole message, so the floor only runs when it yields nothing.
+    """
+    route = context.route
+    if route is None or not (route.clauses or route.intents):
+        return _worded_needs(message, context)
+    routed = _routed_needs(message, context)
+    if not route.clauses:
+        return routed or _worded_needs(message, context)
+    rest = _uncovered_text(message, route)
+    return routed + (_worded_needs(rest, context) if rest else [])
+
+
+def _uncovered_text(message: str, route: RouteProjection) -> str:
+    """The message without the spans its anchored clauses cover (all of it if they do not fit)."""
+    spans = sorted(
+        (c.start, c.end) for c in route.clauses if message[c.start : c.end] == c.quote
+    )
+    pieces, cursor = [], 0
+    for start, end in spans:
+        if start > cursor:
+            pieces.append(message[cursor:start])
+        cursor = max(cursor, end)
+    pieces.append(message[cursor:])
+    return " ".join(piece.strip() for piece in pieces if piece.strip(" .,;:!?\n"))
+
+
+_NO_LOOKUP = frozenset({"GENERAL", "UNCLEAR", "BUILD", "SAVED_BUILD", "COMPARE"})
 
 
 def _routed_needs(message: str, context: ToolContext) -> list[EvidenceNeed]:
@@ -307,23 +342,28 @@ def _routed_needs(message: str, context: ToolContext) -> list[EvidenceNeed]:
     route = context.route
     if route is None:
         return []
-    entries = [(c.kind, _fold(c.quote)) for c in route.clauses]
-    entries += [(kind, _fold(message)) for kind in route.intents]
+    lookups = sum(
+        1 for c in route.clauses if c.kind not in _NO_LOOKUP
+    )
+    entries = [(c.kind, _fold(c.quote), c.task, c.sources) for c in route.clauses]
+    entries += [(kind, _fold(message), None, []) for kind in route.intents]
     needs = []
-    for kind, clause in entries:
+    for kind, clause, task, clause_sources in entries:
         try:
             intent = RequestIntent(kind)
         except ValueError:
             continue
-        if intent in {
-            RequestIntent.GENERAL, RequestIntent.UNCLEAR, RequestIntent.BUILD,
-            RequestIntent.SAVED_BUILD, RequestIntent.COMPARE,
-        }:
+        if kind in _NO_LOOKUP:
             continue
+        # Sources belong to a clause. The turn-level list only speaks for a turn with a single
+        # lookup; with several and no clause sources nothing can be required of one of them.
+        sources = clause_sources or (route.sources if lookups <= 1 else [])
         needs.append(EvidenceNeed(
             frozenset(_LANES[intent]), clause, _subject(clause, context),
             official=intent == RequestIntent.DRIVER
-            or ("MANUFACTURER" in route.sources and intent != RequestIntent.WORKLOAD),
+            or ("MANUFACTURER" in sources and intent != RequestIntent.WORKLOAD),
+            task=task,
+            catalog_ok=not sources or "STORE" in sources or intent == RequestIntent.SEARCH,
         ))
     return needs
 
@@ -451,6 +491,7 @@ def _supports(
         # Store facts never stand in for an official-source request.
         return (
             bool(need.tools & _CATALOG_READS)
+            and need.catalog_ok
             and not (need.official and ToolName.SEARCH_CATALOG not in need.tools)
             and _catalog(need, item, refs, context, answer, allow_missing_specs)
         )
@@ -637,6 +678,21 @@ def _unresolved_covers(
     return same_tool_need_count == 1
 
 
+def _answers_for(
+    need: EvidenceNeed,
+    answers: list[AnswerCandidate],
+    answer_tasks: Sequence[int | None] | None,
+) -> list[AnswerCandidate]:
+    if (
+        need.task is None
+        or answer_tasks is None
+        or len(answer_tasks) != len(answers)
+        or any(task is None for task in answer_tasks)
+    ):
+        return answers
+    return [a for a, task in zip(answers, answer_tasks, strict=True) if task == need.task]
+
+
 def require_evidence(
     message: str,
     context: ToolContext,
@@ -645,6 +701,7 @@ def require_evidence(
     *,
     allow_missing_specs: bool = False,
     unresolved: Sequence[ToolRecord | ToolResult] | None = None,
+    answer_tasks: Sequence[int | None] | None = None,
 ) -> None:
     from .outcomes import AnswerValidationError
 
@@ -657,10 +714,13 @@ def require_evidence(
                 for entry in unresolved
             ):
                 continue
+        # A lookup is satisfied by the answer of its own task. Without a task mapping the
+        # answers are pooled, as before.
+        scoped = _answers_for(need, answers, answer_tasks)
         if not any(
             _supports(need, item, answer, context, allow_missing_specs)
             for item in ledger
-            for answer in answers
+            for answer in scoped
         ):
             hint = f"{need.tool.value}: cite matching current evidence for {need.clause[:120]} or report insufficient evidence."
             if need.tool == ToolName.SEARCH_CATALOG:

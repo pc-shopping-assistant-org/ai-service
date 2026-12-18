@@ -39,6 +39,8 @@ class ActionPolicyConfig(Contract):
     # Deprecated no-op field retained for legacy checkpoint deserialization compatibility.
     soft_routing: bool = Field(default=False, exclude_if=lambda v: not v)
     routing_recovery: bool = False
+    # Compatibility only: the wording-based repair it enabled is gone. Kept so stored policies,
+    # checkpoints and benchmark artifacts that carry it still validate. It changes nothing.
     semantic_repair: bool = False
     routing_mode: RoutingMode | None = Field(default=None, exclude_if=lambda v: v is None)
     router_version: Literal["joint-v1"] = "joint-v1"
@@ -85,6 +87,11 @@ class RouteClause(Contract):
     quote: str = Field(min_length=1, max_length=200)
     uses: list[int] = Field(
         default_factory=list, max_length=8, exclude_if=lambda value: not value
+    )
+    # Where this clause's evidence should come from. Only this clause: the turn-level `sources`
+    # cannot say which of several lookups wants the manufacturer and which a review.
+    sources: list[Literal["STORE", "MANUFACTURER", "WEB"]] = Field(
+        default_factory=list, max_length=3, exclude_if=lambda value: not value
     )
 
 

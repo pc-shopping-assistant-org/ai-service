@@ -225,7 +225,9 @@ class FlexibleRuntime:
         # A side read is decided from the stored route (independent_of_pending), never from
         # the wording of the message.
         value.read_only_turn |= bool(state.get("side_read", False))
-        value.route = route_projection(state.get("turn_route"))
+        value.route = route_projection(
+            state.get("turn_route"), state.get("message", ""), state.get("task_draft")
+        )
         value.requirements = CanonicalRequirementState.model_validate(
             state.get("working_requirements", self.trusted.requirements.model_dump())
         )

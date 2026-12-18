@@ -81,7 +81,10 @@ from ai_service.capabilities.assistant.react.phases import ReActPhase
 from ai_service.capabilities.assistant.react.proposal_resolution import (
     resolve_requirement_proposal,
 )
-from ai_service.capabilities.assistant.react.route_tasks import items_outside_build
+from ai_service.capabilities.assistant.react.route_tasks import (
+    continues_pending,
+    items_outside_build,
+)
 from ai_service.capabilities.assistant.react.submission_normalization import (
     grounded_submission_candidate,
 )
@@ -582,6 +585,10 @@ def build_loop_nodes(
         intents: frozenset[RequestIntent] = frozenset()
         if policy.mode == RoutingMode.LLM and state.get("turn_route"):
             intents = TurnRoute.model_validate(state["turn_route"]).relevant()
+            if continues_pending(state["turn_route"]):
+                # The reply answers the open question; what the router called its topic must
+                # not hide the control that continues it (authority is decided elsewhere).
+                intents = frozenset()
             if feedback and feedback.code == "MISSING_EVIDENCE" and policy.routing_recovery:
                 # Independent validation can contradict even a well-formed route.
                 # Only widen within this step's hard offer.

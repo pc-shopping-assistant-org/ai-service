@@ -649,8 +649,9 @@ def validate_final_answer(
     if user_message:
         context = context.model_copy(update={"task_message": user_message})
     result = _validate_outcome(action, ledger, context, required, service)
-    candidates = [part.answer for part in action.task_answers
-                  if part.outcome in {"ANSWERED", "BUILT"}] if action.task_answers else [action.answer]
+    answered = [part for part in action.task_answers if part.outcome in {"ANSWERED", "BUILT"}]
+    candidates = [part.answer for part in answered] if action.task_answers else [action.answer]
+    candidate_tasks = [part.task_index for part in answered] if action.task_answers else None
     unresolved: list[ToolRecord | ToolResult] = []
     seen_unresolved_ids: set[str] = set()
     by_id = {item.tool_call_id: item for item in ledger}
@@ -734,6 +735,7 @@ def validate_final_answer(
             context.task_message or "", context, ledger, candidates,
             allow_missing_specs=result.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING",
             unresolved=unresolved or None,
+            answer_tasks=candidate_tasks,
         )
     return result
 
