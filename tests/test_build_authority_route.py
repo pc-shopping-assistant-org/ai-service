@@ -157,23 +157,7 @@ def test_single_build_clause_scopes_to_its_own_quote():
 
 
 def ram_proposal() -> ProposeRequirementsAction:
-    message = "RAM 32GB"
-    return ProposeRequirementsAction(
-        draft=RequirementDraft(
-            items=[
-                DraftItem(
-                    target="REQUIREMENT",
-                    subject="RAM",
-                    predicate="capacity",
-                    operator="GTE",
-                    value={"amount": 32, "unit": "GB"},
-                    start=0,
-                    end=len(message),
-                    quote=message,
-                )
-            ]
-        )
-    )
+    return ProposeRequirementsAction(draft=draft())
 
 
 @pytest.mark.asyncio
