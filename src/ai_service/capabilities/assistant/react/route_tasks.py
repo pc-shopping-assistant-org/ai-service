@@ -255,3 +255,32 @@ def items_outside_build(
         for index, item in enumerate(items)
         if not any(start <= item.start and item.end <= end for start, end in spans)
     ]
+
+
+def _pending_relation(route: Mapping[str, Any] | None) -> tuple[TurnRoute, str] | None:
+    if not route:
+        return None
+    try:
+        parsed = TurnRoute.model_validate(route)
+    except ValueError:
+        return None
+    return (parsed, parsed.pending_relation) if parsed.pending_relation else None
+
+
+def continues_pending(route: Mapping[str, Any] | None) -> bool:
+    """The route says this message answers the open question. Never authority by itself."""
+    found = _pending_relation(route)
+    return bool(found and found[1] == "CONTINUE")
+
+
+def independent_of_pending(route: Mapping[str, Any] | None) -> bool:
+    """A separate request that does not build: it is answered as a read and the pending stays.
+
+    A route that is unclear, broad or contains BUILD never qualifies, so the pending is
+    neither answered nor discarded by mistake.
+    """
+    found = _pending_relation(route)
+    if not found or found[1] != "INDEPENDENT":
+        return False
+    relevant = found[0].relevant()
+    return bool(relevant) and RequestIntent.BUILD not in relevant

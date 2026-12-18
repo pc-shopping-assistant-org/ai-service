@@ -122,22 +122,6 @@ async def test_grounded_product_lookup_leaves_pending_build_resolution_intact():
 
 
 @pytest.mark.parametrize("message", [
-    "Tư vấn giúp mình dàn PC chơi game, tầm 25 triệu",
-    "Gợi ý cho em một bộ PC làm đồ họa",
-    "Mình cần một bộ PC chơi game dưới 20 triệu",
-    "Tư vấn PC để học lập trình",
-    "Đề xuất cấu hình PC văn phòng",
-    "Recommend a full gaming PC",
-])
-def test_whole_system_advice_is_never_a_read_only_request(message):
-    # Whether it is a BUILD is the router's call (see test_build_authority_route.py);
-    # the read-only guard must still never classify it as a product read.
-    from ai_service.capabilities.assistant.react.action_policy import is_read_request
-
-    assert not is_read_request(message)
-
-
-@pytest.mark.parametrize("message", [
     "Tư vấn nguồn cho dàn PC 25 triệu",
     "Tư vấn giúp mình dàn PC đã lưu có chạy được game này không?",
     "Gợi ý bộ PC này cần cập nhật BIOS không?",
@@ -202,13 +186,6 @@ def test_empty_search_projection_is_scoped_and_not_a_false_absence_claim():
     call.arguments["semantic_query"] = "a" * 800
     small = json.loads(observation_json(result, 512, call=call))["result"]
     assert small["products"] == [] and "submitted_arguments" not in small
-
-
-def test_saved_build_and_history_provide_references_without_locking_the_turn():
-    from ai_service.capabilities.assistant.react.action_policy import is_read_request
-
-    assert is_read_request("Cấu hình đã lưu chạy game này bao nhiêu FPS?")
-    assert not is_read_request("Thay GPU trong cấu hình sang RTX 4070")
 
 
 @pytest.mark.asyncio

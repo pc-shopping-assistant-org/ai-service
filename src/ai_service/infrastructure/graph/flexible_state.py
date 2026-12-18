@@ -19,7 +19,6 @@ from ai_service.capabilities.assistant.react.action_policy import (
     TurnRoute,
     derive_build_mutation_authority,
     has_pending_build_continuation_authority,
-    is_read_request,
 )
 from ai_service.capabilities.assistant.react.actions import (
     ActionKind,
@@ -172,12 +171,6 @@ class FlexibleRuntime:
         self.clarifier = clarifier
         self.unit_clarifier = unit_clarifier
         self.action_policy = action_policy
-        # Bind the guard to the original request, never to model output, tool
-        # history or a mutable working requirement. Recovery rebuilds it from
-        # the same application-owned publication input.
-        self._read_only_request: bool | None
-        self._read_only_request = is_read_request(publication.request_message) if publication else None
-
         self._cached_catalog: list[CatalogRowV1] | None = (
             list(trusted.catalog) if trusted.catalog_ready else None
         )
@@ -226,11 +219,9 @@ class FlexibleRuntime:
 
     def _working_context(self, state: FlexibleState) -> ToolContext:
         value = self.base_context(state)
-        value.read_only_turn |= state.get("side_read", False) or (
-            self._read_only_request
-            if self._read_only_request is not None
-            else is_read_request(state.get("message", ""))
-        )
+        # A side read is decided from the stored route (independent_of_pending), never from
+        # the wording of the message.
+        value.read_only_turn |= bool(state.get("side_read", False))
         value.requirements = CanonicalRequirementState.model_validate(
             state.get("working_requirements", self.trusted.requirements.model_dump())
         )
@@ -414,7 +405,7 @@ class FlexibleRuntime:
         if context.read_only_turn or state.get("side_read") or self.publication is None:
             return None
         return self.publication.pending_build_continuation_task_id(
-            side_read=bool(state.get("side_read"))
+            side_read=bool(state.get("side_read")), route=state.get("turn_route")
         )
 
     def has_admitted_build_continuation(
@@ -681,11 +672,8 @@ class FlexibleRuntime:
             "action_policy": self.action_policy.model_dump(mode="json"),
             "turn_route": None,
             "routing_recovery_tool": None,
-            "side_read": bool(
-                self.publication
-                and self.publication.dialogue_continuation
-                and self._read_only_request
-            ),
+            # Decided after the route (register_from_route / route_pending), not from wording.
+            "side_read": False,
             "answer": {},
             "response": None,
             "control_history": [],
@@ -723,8 +711,6 @@ class FlexibleRuntime:
                     "phase": ReActPhase.READY_TO_PUBLISH.code,
                 }
             )
-            return self.bounded(state, update)
-        if update["side_read"]:
             return self.bounded(state, update)
         if (
             state.get("pending_draft")

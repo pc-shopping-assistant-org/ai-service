@@ -99,6 +99,11 @@ class TurnRoute(Contract):
     sources: list[Literal["STORE", "MANUFACTURER", "WEB"]] = Field(max_length=3)
     mutation_intent: StrictBool
     requires_clarification: StrictBool
+    # Only meaningful when a question is pending: does the message answer it, or is it
+    # an independent request? Never grants authority; absent or UNCLEAR keeps the pending.
+    pending_relation: Literal["CONTINUE", "INDEPENDENT", "UNCLEAR"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def intents_cover_clauses(self) -> "TurnRoute":
@@ -192,16 +197,6 @@ _CLAUSES = re.compile(
     r"doi|thay|nang cap|cho minh|cho toi|tai|lay|gui|tu van|goi y|xem|bao gia|hoi|"
     r"find|compare|research|check|replace|upgrade|download|send|get|show)\b)"
 )
-_READ = re.compile(
-    r"^(?:tim|liet ke|xem|search|find|show|so sanh|compare|tra cuu|kiem tra|"
-    r"explain|research|check|look up|giai thich|nho giai thich)\b"
-    r"\s+.+|\b(?:tuong thich voi|co lap duoc|co vua|co chay duoc|bao nhieu fps|"
-    r"version nao|phien ban nao|co can cap nhat|does .+ fit|compatible with)\b"
-)
-_WRITE_CLAUSE = re.compile(
-    r"(?:^|,\s*)(?:a thoi\s+|thoi\s+)?"
-    r"(?:build|rap|lap|dung|tao|len|doi|thay|nang cap|chuyen|replace|upgrade|change)\b"
-)
 _PART = re.compile(
     r"\b(?:gpu|cpu|mainboard|bo mach|main|ssd|ram|psu|nguon|tan(?: nhiet)?|"
     r"vga|rtx|gtx|ryzen|radeon|geforce|linh kien|san pham|case|cooler|card|"
@@ -271,22 +266,6 @@ def request_clauses(message: str) -> tuple[str, ...]:
         _COURTESY.sub("", part.strip()).strip(" .,:")
         for part in _CLAUSES.split(folded)
         if part.strip(" .,:")
-    )
-
-
-def is_read_request(message: str) -> bool:
-    """Every clause is a product read; fail closed when any clause may write.
-
-    Only ever restricts (read-only turns cannot mutate); BUILD authority is the route's, and
-    wording never decides what is a build.
-    """
-    clauses = request_clauses(message)
-    return bool(clauses) and all(
-        (_READ.search(clause) or _store_scope(clause)
-         or official_request(clause) or _independent_software_request(clause)
-         or _FIT.search(clause))
-        and not _WRITE_CLAUSE.search(clause)
-        for clause in clauses
     )
 
 

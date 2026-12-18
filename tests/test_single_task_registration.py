@@ -31,7 +31,6 @@ async def test_one_routed_lookup_is_registered_and_a_plain_response_cannot_repla
     assert len(state["task_draft"]["tasks"]) == 1
     # The scripted model only ever answers in plain text, which cannot satisfy the task.
     assert state["repairs"] >= 1
-    assert state["response"] is None or "chưa đủ dữ liệu" not in state["response"].get("text", "").casefold() or state["repairs"] >= 1
 
 
 @pytest.mark.asyncio

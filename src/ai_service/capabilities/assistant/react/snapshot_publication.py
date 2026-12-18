@@ -38,7 +38,6 @@ from ai_service.capabilities.pc_builder.application.service import (
 
 from .action_policy import (
     derive_build_mutation_authority,
-    is_read_request,
 )
 from .actions import (
     AskClarificationAction,
@@ -65,6 +64,7 @@ from .publication import (
     snapshot_for_requirements,
 )
 from .published_state import FlexiblePublishedState, build_authority_digest
+from .route_tasks import continues_pending, independent_of_pending
 from .resolution_reply import (
     FreeAmendmentV2,
     FreeResolutionReplyV2,
@@ -283,7 +283,7 @@ class FlexiblePublicationInput(Contract):
         )
 
     def pending_build_continuation_task_id(
-        self, *, side_read: bool = False
+        self, *, side_read: bool = False, route: Mapping[str, Any] | None = None
     ) -> UUID | None:
         pending = self.accepted.flexible
         if (
@@ -291,7 +291,7 @@ class FlexiblePublicationInput(Contract):
             and not side_read
             and not self.read_only_turn
             and not self.discard_pending
-            and not is_read_request(self.request_message)
+            and continues_pending(route)
             and pending is not None
             and pending.clarification is not None
             and pending.pending_proposal is None
@@ -302,8 +302,13 @@ class FlexiblePublicationInput(Contract):
             return pending.task_message_id
         return None
 
-    def pending_build_continuation_available(self, *, side_read: bool = False) -> bool:
-        return self.pending_build_continuation_task_id(side_read=side_read) is not None
+    def pending_build_continuation_available(
+        self, *, side_read: bool = False, route: Mapping[str, Any] | None = None
+    ) -> bool:
+        return (
+            self.pending_build_continuation_task_id(side_read=side_read, route=route)
+            is not None
+        )
 
     def build_mutation_allowed(
         self, *, side_read: bool = False, route: Mapping[str, Any] | None = None
@@ -331,7 +336,7 @@ class FlexiblePublicationInput(Contract):
             return False
         if self.confirmation is not None or self.build_mutation_allowed(route=route):
             return True
-        if admitted_continuation and self.pending_build_continuation_available():
+        if admitted_continuation and self.pending_build_continuation_available(route=route):
             return True
         return bool(
             (self.reference_reply or self.unit_reply or self.task_reply or resolution_reply)
@@ -416,9 +421,9 @@ class FlexiblePublicationInput(Contract):
         pending = self.accepted.flexible
         side_read = values.get("side_read", False)
         if side_read and not (
-            self.dialogue_continuation and is_read_request(self.request_message)
+            self.dialogue_continuation and independent_of_pending(values.get("turn_route"))
         ):
-            raise ValueError("Side read must be bound to the stored read request")
+            raise ValueError("Side read must be bound to the stored independent route")
         if side_read and values.get("response") is not None:
             return self.prepare_response(values, context, [], conversation_revision)
         side_answer = self.is_side_answer(values, context, side_read=side_read)
@@ -775,7 +780,7 @@ class FlexiblePublicationInput(Contract):
             side_read=side_read, route=values.get("turn_route")
         )
         expected_continuation_task_id = self.pending_build_continuation_task_id(
-            side_read=side_read
+            side_read=side_read, route=values.get("turn_route")
         )
         if values.get("task_draft") and (values["task_draft"].get("tasks") or []):
             registered_draft = TaskDraftBatch.model_validate(values["task_draft"])
@@ -896,7 +901,8 @@ class FlexiblePublicationInput(Contract):
             route=values.get("turn_route"),
         )
         expected_continuation_task_id = self.pending_build_continuation_task_id(
-            side_read=bool(values.get("side_read", False))
+            side_read=bool(values.get("side_read", False)),
+            route=values.get("turn_route"),
         )
         context, tasks = bind_publication_context(
             self.accepted,

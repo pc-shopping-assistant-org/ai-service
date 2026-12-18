@@ -25,7 +25,10 @@ from ai_service.capabilities.assistant.react.resolution_reply import (
     derive_resolution_reply,
     derive_task_reply,
 )
-from ai_service.capabilities.assistant.react.route_tasks import resolve_route
+from ai_service.capabilities.assistant.react.route_tasks import (
+    independent_of_pending,
+    resolve_route,
+)
 from ai_service.capabilities.assistant.react.snapshot_publication import (
     FlexibleExecutionContext,
 )
@@ -252,12 +255,19 @@ def build_clarification_nodes(
         """Register the user's tasks from the stored route; never a second model call.
 
         Fixed tasks, pending lifecycles and every command reply keep their own paths:
-        this only acts on a fresh turn. An unusable route, or fewer than two anchored
-        tasks, registers nothing and the tool-driven path runs exactly as before.
+        this only acts on a fresh turn. An unusable route, or no anchored task, registers nothing and the tool-driven path runs exactly as before.
         """
         assert runtime.publication is not None
         publication = runtime.publication
         pending = publication.accepted.flexible
+        if (
+            publication.dialogue_continuation
+            and not state.get("side_read")
+            and independent_of_pending(state.get("turn_route"))
+        ):
+            # A separate read request while a question is pending: answer it as a read and
+            # leave the pending exactly as it is.
+            return {"side_read": True}
         if (
             state.get("side_read")
             or not state.get("turn_route")

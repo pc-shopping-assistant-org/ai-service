@@ -35,6 +35,7 @@ from ai_service.capabilities.assistant.react.phases import ReActPhase
 from ai_service.capabilities.assistant.react.snapshot_publication import (
     FlexiblePublicationInput,
 )
+from ai_service.capabilities.assistant.react.route_tasks import independent_of_pending
 from ai_service.capabilities.assistant.react.task_amendment import TaskAmender
 from ai_service.capabilities.assistant.react.task_resolution import (
     TaskCatalog,
@@ -291,6 +292,7 @@ def build_flexible_graph(
     )
     builder.add_edge(START, "begin_turn")
     start_agent = "prepare_agent"
+    interpret_entry = "interpret_reply"
     if registering:
         registration_node = "register_request"
         builder.add_node(
@@ -368,9 +370,34 @@ def build_flexible_graph(
             # from the run's own stored policy, so a run resumed after a configuration
             # change still finds every node it was checkpointed in.
             async def route_first(state: FlexibleState) -> FlexibleState:
-                if runtime.policy(state).mode != RoutingMode.LLM:
+                # One route per turn: a pending reply may already have been routed before
+                # interpretation, and a second attempt would only hit the reservation.
+                if (
+                    runtime.policy(state).mode != RoutingMode.LLM
+                    or state.get("turn_route") is not None
+                ):
                     return {}
                 return await route_turn(state)
+
+            async def route_pending(state: FlexibleState) -> FlexibleState:
+                # Route first so a free-text reply is read against the stored route, not wording.
+                update = await route_first(state)
+                route = update.get("turn_route", state.get("turn_route"))
+                if (
+                    runtime.publication is not None
+                    and runtime.publication.dialogue_continuation
+                    and independent_of_pending(route)
+                ):
+                    update = update | {"side_read": True}
+                return update
+
+            builder.add_node("route_pending", observed_async("route_turn", route_pending))
+            builder.add_conditional_edges(
+                "route_pending",
+                lambda s: "side_read" if s.get("side_read") else "interpret_reply",
+                {"side_read": "prepare_agent", "interpret_reply": "interpret_reply"},
+            )
+            interpret_entry = "route_pending"
 
             builder.add_node("route_first", observed_async("route_turn", route_first))
             builder.add_node(
@@ -396,7 +423,7 @@ def build_flexible_graph(
             "side_read": "prepare_agent",
             ReActPhase.STARTED.code: start_agent,
             ReActPhase.WAITING_INPUT.code: terminal,
-            ReActPhase.INTERPRET_REPLY.code: "interpret_reply",
+            ReActPhase.INTERPRET_REPLY.code: interpret_entry,
             ReActPhase.READY_TO_PUBLISH.code: terminal,
         },
     )

@@ -121,7 +121,10 @@ class NativeTaskExtractor:
             "{kind, quote, uses}: quote is an exact span of user_message covering only that "
             "task, and uses lists the zero-based positions of EARLIER clauses whose results "
             "this clause consumes (for example a pronoun that refers to them); use [] "
-            "when it is independent. Never reference a later clause."
+            "when it is independent. Never reference a later clause. "
+            "When pending_question is present, set pending_relation: CONTINUE if user_message "
+            "answers or edits that question, INDEPENDENT if it is a separate request, UNCLEAR "
+            "if you cannot tell; otherwise omit it."
         )
         output = await self._generate(
             TurnRoute, prompt, payload, operation=LLMOperation.ACTION_ROUTE, max_retries=0
