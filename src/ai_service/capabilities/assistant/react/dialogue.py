@@ -58,6 +58,7 @@ def pending_context(
 
 LOOKUP_QUESTIONS: dict[LookupField, str] = {
     LookupField.OPERATING_SYSTEM: "Bạn đang dùng hệ điều hành nào và phiên bản nào?",
+    LookupField.PRODUCT_MODEL: "Bạn cho mình tên hoặc mã model đầy đủ của thiết bị nhé?",
 }
 
 

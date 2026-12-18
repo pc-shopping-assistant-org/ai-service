@@ -101,7 +101,8 @@ CONTROL_DESCRIPTIONS = {
         "Call first to edit saved_build; copy existing `target_id` when updating/clearing."
     ),
     ControlName.ASK_CLARIFICATION: (
-        "Ask for missing OS and version if needed for driver lookup. Never guess the OS."
+        "Ask for a missing OS and version (driver lookup) or the full device model (a lookup about "
+        "one component) before searching. The application renders the question. Never guess either."
     ),
     ControlName.SUBMIT_RESULT: (
         "For an unresolved lookup, select its call ID in calls without citing unrelated products. "

@@ -99,6 +99,7 @@ class RespondAction(AnswerCandidate):
 
 class LookupField(StrEnum):
     OPERATING_SYSTEM = "operating_system"
+    PRODUCT_MODEL = "product_model"
 
 
 type FinalOutcome = Literal[
