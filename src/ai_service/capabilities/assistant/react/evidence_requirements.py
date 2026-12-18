@@ -212,7 +212,7 @@ def catalog_fields(
     `asked` says the task's own attribute slots (see `attributes_for`) requested specs. A product
     with no specifications is only reported missing then when no product of its task has any, so a
     sibling the user did not ask about is never flagged. Whether a requested attribute was bound at
-    all is a task-level question (`attributes_unaccounted`), not a per-product one.
+    all is a task-level question (`attributes_unanswered`), not a per-product one.
     """
     from .outcomes import AnswerValidationError
 
@@ -243,18 +243,17 @@ def catalog_fields(
     return fields, missing
 
 
-def attributes_unaccounted(slots: Sequence[str], candidate: AnswerCandidate) -> bool:
-    """The user asked for attributes, yet the answer neither binds enough keys nor reports a gap.
+def attributes_unanswered(slots: Sequence[str], candidate: AnswerCandidate) -> bool:
+    """The user asked for attributes, yet the answer binds nothing and reports no gap.
 
-    Every bound key is one the model chose from the real catalog menu and the value shown is the
-    snapshot's; this only keeps a requested attribute from vanishing because nothing was bound.
-    Fewer distinct keys than slots, with no explicit missing report, is a necessary-condition
-    failure. Enough keys is not proof that each is the right one: that stays the model's binding.
+    This is acknowledgement, not verification. The contract has no field linking a binding to the
+    slot it answers or to the product it is about, so neither "this key answers that slot" nor "this
+    product was asked about" can be checked, and the number of keys proves nothing (two slots may
+    name one key; one key may answer two). What is verified elsewhere: the key exists on the cited
+    product and the value shown is the snapshot's. An explicit missing report (key None) is never
+    completion: `catalog_fields` turns it into the spec-missing outcome.
     """
-    if not slots or any(b.key is None for b in candidate.catalog_bindings):
-        return False
-    keys = {b.key for b in candidate.catalog_bindings} | set(candidate.specs)
-    return len(keys) < len(slots)
+    return bool(slots) and not candidate.catalog_bindings and not candidate.specs
 
 
 def _os(text: str) -> set[str]:
@@ -528,7 +527,7 @@ def _catalog(
                 need.clause, answer, product, catalog_only=True, asked=bool(slots),
                 scope=products,
             )
-            if missing or attributes_unaccounted(slots, answer):
+            if missing or attributes_unanswered(slots, answer):
                 continue
         return True
     return False

@@ -1229,7 +1229,7 @@ def validate_answer(
             continue
 
     from .evidence_requirements import (
-        attributes_unaccounted,
+        attributes_unanswered,
         catalog_fields,
         requests_general_catalog_specs,
     )
@@ -1272,7 +1272,7 @@ def validate_answer(
     task_message = context.task_message or ""
     general_spec_request = requests_general_catalog_specs(task_message)
     slots = context.route.attributes_for(None) if context.route is not None else []
-    if catalog_only and fallback_catalog_products and attributes_unaccounted(slots, candidate):
+    if catalog_only and fallback_catalog_products and attributes_unanswered(slots, candidate):
         # The user asked for attributes; bind each to a catalog key or report it missing.
         raise AnswerValidationError(
             "Bind each requested attribute to a catalog key, or report it missing",

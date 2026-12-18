@@ -831,7 +831,7 @@ class RouteProjection(Contract):
             return []
         else:
             pool = [a for c in self.clauses if c.task == task for a in c.attributes]
-        return list({a.casefold(): a for a in pool}.values())
+        return pool
 
     def for_task(self, task: int) -> "RouteProjection":
         """This projection as one registered task sees it (its own clauses and attributes)."""
