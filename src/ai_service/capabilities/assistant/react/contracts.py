@@ -189,7 +189,7 @@ class CompareProductsArgs(Contract):
     product_ids: list[UUID] = Field(
         default_factory=list,
         max_length=MAX_SELECTED_PRODUCTS,
-        description="Known store product UUIDs when attached or already in context.",
+        description="Known store product UUIDs when attached, in context, or returned by search_catalog earlier in this turn.",
     )
     queries: list[Text] = Field(
         default_factory=list,

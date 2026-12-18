@@ -925,6 +925,21 @@ def validate_answer(
                 else ["submit_result.build_ref"]
             ),
         )
+    if candidate.build_ref is not None and any(
+        isinstance(p, ResearchResult)
+        and p.tool == ToolName.RESEARCH_PC_BUILD
+        and p.build_source_ref != f"build:{candidate.build_ref}"
+        for p in selected_results
+    ):
+        # research_pc_build defaults to the saved build when build_ref is omitted.
+        # A part that presents build X must not cite a review of a different build;
+        # reviewing the saved build belongs to a part without this build_ref.
+        raise AnswerValidationError(
+            "Build research does not belong to the submitted build",
+            reason=SubmissionReason.BUILD_REF,
+            repair_code="MISSING_EVIDENCE",
+            missing_fields=["research_pc_build.build_ref"],
+        )
     for task in required:
         task = CompletionRequirement.model_validate(task.model_dump())
         if task.kind == "BUILD":

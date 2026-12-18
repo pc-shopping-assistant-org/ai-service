@@ -1802,3 +1802,72 @@ def test_waiting_unit_message_includes_budget_prompt_when_budget_is_missing():
     )
     assert "ngân sách" not in rendered_with_budget
 
+
+
+@pytest.mark.asyncio
+async def test_build_research_must_belong_to_the_submitted_build_ref(realistic_catalog):
+    from test_react_tools import state
+    from test_requirement_pipeline import rows
+
+    trusted = context(state(), rows(realistic_catalog))
+    dispatcher = ToolDispatcher(
+        Catalog(),
+        PCBuildApplicationService(),
+        MockSearchClient(),
+        MockWebPageReader(),
+    )
+    build_res = await dispatcher.execute(
+        ToolCall(call_id="build-1", name="build_pc", arguments={}), trusted
+    )
+    build_ref = build_res.result.build_ref
+    records = [
+        ToolRecord(
+            call=ToolCall(call_id="build-1", name="build_pc", arguments={}),
+            result=build_res,
+            origin_run_id=trusted.run_id,
+            model_step=1,
+        )
+    ]
+    research_res = await dispatcher.execute(
+        ToolCall(
+            call_id="res-1",
+            name="research_pc_build",
+            arguments={"build_ref": str(build_ref), "slots": ["GPU"]},
+        ),
+        trusted,
+        records=records,
+    )
+    assert research_res.status == "COMPLETED"
+    assert research_res.evidence_refs, "fixture must produce citable research pages"
+    required = [
+        CompletionRequirement(
+            kind="BUILD", constraints_revision=trusted.requirements.revision
+        )
+    ]
+
+    def candidate(research: object, *, build: bool = True) -> AnswerCandidate:
+        refs = [*build_res.evidence_refs, *research.evidence_refs]
+        return AnswerCandidate(
+            text="unused", evidence_refs=refs, build_ref=build_ref if build else None
+        )
+
+    # Review of the submitted build is accepted.
+    assert (
+        validate_answer(
+            candidate(research_res), [build_res, research_res], trusted, required
+        ).status
+        == "COMPLETED"
+    )
+
+    # A review that resolved to a different (saved) build is rejected for this build_ref.
+    stale = research_res.model_copy(
+        update={
+            "result": research_res.result.model_copy(
+                update={"build_source_ref": "saved-build:thread:checkpoint:hash"}
+            )
+        }
+    )
+    with pytest.raises(AnswerValidationError) as exc_info:
+        validate_answer(candidate(stale), [build_res, stale], trusted, required)
+    assert exc_info.value.reason is not None
+    assert exc_info.value.missing_fields == ["research_pc_build.build_ref"]
