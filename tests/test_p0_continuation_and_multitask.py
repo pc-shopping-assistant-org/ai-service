@@ -56,6 +56,7 @@ from ai_service.capabilities.assistant.react.publication import (
 )
 from ai_service.capabilities.assistant.react.published_state import (
     FlexiblePublishedState,
+    build_authority_digest,
 )
 from ai_service.capabilities.assistant.react.snapshot_publication import (
     FlexiblePublicationInput,
@@ -122,7 +123,9 @@ class MultiProductCatalog(KeyboardCatalog):
         return [self.product]
 
 
-def _pending_build_clarification_snapshot(ctx, *, task_message: str = "Build PC chơi game."):
+def _pending_build_clarification_snapshot(
+    ctx, *, task_message: str = "Build PC chơi game.", provenance: bool = True
+):
     accepted = base_snapshot(ctx)
     task_msg_id = uuid4()
     accepted.flexible = FlexiblePublishedState(
@@ -143,6 +146,12 @@ def _pending_build_clarification_snapshot(ctx, *, task_message: str = "Build PC 
             question="Bạn dự kiến ngân sách khoảng bao nhiêu cho bộ PC này?",
             missing_fields=["BUDGET_REQUIRED"],
         ),
+        # Runtime-written provenance; a legacy or polluted pending has none.
+        build_authority=build_authority_digest(
+            ctx.conversation_id, task_msg_id, task_message, accepted.requirement_state.revision
+        )
+        if provenance
+        else None,
     )
     return accepted, task_msg_id
 
@@ -634,7 +643,9 @@ async def test_case_b_five_turn_category_switches_zero_build_leakage():
 async def test_legacy_polluted_waiting_and_unsupported_repair_fail_closed():
     ctx = context()
     accepted, _ = _pending_build_clarification_snapshot(
-        ctx, task_message="1. Văn phòng 2. Layout 87 3. Cơ 4. Bluetooth 5. Dưới 2tr"
+        ctx,
+        task_message="1. Văn phòng 2. Layout 87 3. Cơ 4. Bluetooth 5. Dưới 2tr",
+        provenance=False,  # legacy or polluted: no runtime proof that BUILD authority held
     )
     req = TurnRequestV2(
         conversation_id=ctx.conversation_id,

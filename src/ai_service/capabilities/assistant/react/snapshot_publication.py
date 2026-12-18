@@ -64,7 +64,7 @@ from .publication import (
     prepare_answer_publication,
     snapshot_for_requirements,
 )
-from .published_state import FlexiblePublishedState
+from .published_state import FlexiblePublishedState, build_authority_digest
 from .resolution_reply import (
     FreeAmendmentV2,
     FreeResolutionReplyV2,
@@ -261,17 +261,25 @@ class FlexiblePublicationInput(Contract):
         }
 
     def _pending_build_task_requested(self) -> bool:
-        """A waiting BUILD task in the accepted snapshot.
+        """A waiting BUILD task whose publication recorded that BUILD authority held.
 
-        The snapshot is server-written: a BUILD clarification is published only after
-        authority and prerequisites were revalidated, and continuation still needs the
-        exact stored task id. The task outcome alone never re-grants fresh authority.
+        The digest binds the pending task, conversation and requirement revision and is
+        written only by accepted_snapshot_for after authorization was revalidated. A
+        legacy or altered snapshot lacks a matching digest and is never continued directly.
         """
         pending = self.accepted.flexible
         return bool(
             pending is not None
             and pending.status == "WAITING_INPUT"
             and any(item.task.kind == "BUILD" for item in pending.task_outcomes)
+            and self.accepted.requirement_state is not None
+            and pending.build_authority
+            == build_authority_digest(
+                pending.conversation_id,
+                pending.task_message_id,
+                pending.task_message,
+                self.accepted.requirement_state.revision,
+            )
         )
 
     def pending_build_continuation_task_id(
@@ -610,6 +618,7 @@ class FlexiblePublicationInput(Contract):
                 task_message_id=self.task_message_id,
                 task_message=self.task_message,
                 catalog=context.catalog,
+                build_authorized=self._pending_build_task_requested(),
             )
         if values.get("free_task_reply") is not None:
             if (
@@ -859,6 +868,12 @@ class FlexiblePublicationInput(Contract):
             task_message_id=self.task_message_id,
             task_message=self.task_message,
             catalog=context.catalog,
+            build_authorized=self.authorizes_build(
+                admitted_continuation=bool(user_receipts),
+                resolution_reply=bool(values.get("free_resolution_reply")),
+                side_read=side_read,
+                route=values.get("turn_route"),
+            ),
         )
 
     def prepare_response(
@@ -1225,6 +1240,7 @@ def accepted_snapshot_for(
     task_message_id: UUID,
     task_message: str,
     catalog: list[CatalogRowV1] | None = None,
+    build_authorized: bool = False,
 ) -> AcceptedConversationSnapshot:
     if isinstance(prepared, PreparedAnswerPublication):
         published = FlexiblePublishedState(
@@ -1245,6 +1261,16 @@ def accepted_snapshot_for(
             pending_proposal=prepared.pending_proposal,
             pending_resolution=prepared.pending_resolution,
             clarification=prepared.clarification,
+            build_authority=build_authority_digest(
+                conversation_id,
+                task_message_id,
+                task_message,
+                prepared.snapshot.requirement_state.revision,
+            )
+            if build_authorized
+            and prepared.snapshot.requirement_state is not None
+            and any(item.task.kind == "BUILD" for item in prepared.task_outcomes)
+            else None,
             resolution_options=public_resolution_options(
                 prepared.pending_resolution.draft, catalog or []
             )
