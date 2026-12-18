@@ -63,7 +63,8 @@ def test_model_request_exposes_small_native_controls_without_decision_envelope()
     by_name = {schema["name"]: schema for schema in schemas}
     assert {"search_catalog", "submit_result"} <= by_name.keys()
     assert "propose_requirements" not in by_name
-    assert "ask_clarification" not in by_name
+    # One answer task may need a missing input (typed field); several tasks never do.
+    assert "ask_clarification" in by_name
     _, build_schemas = build_react_request(
         "Build PC", [], (ToolName.SEARCH_CATALOG,), None, trusted
     )

@@ -313,31 +313,6 @@ def evidence_needs(message: str, context: ToolContext) -> list[EvidenceNeed]:
     return needs
 
 
-def non_claim(text: str) -> bool:
-    """Allow bounded clarification and abstention, never arbitrary '?' suffixes."""
-    folded = _fold(text)
-    return bool(
-        re.fullmatch(
-            r"(?:(?:minh|toi|hien|hien tai) )*(?:chua|khong) (?:co )?(?:du )?"
-            r"(?:du lieu|thong tin|bang chung|nguon)(?: de (?:xac nhan|ket luan|tra loi))?",
-            folded,
-        )
-        or re.fullmatch(r"(?:ten|ma|model) [a-z ]+ (?:day du )?nhe", folded)
-        or (
-            text.rstrip().endswith("?")
-            and re.fullmatch(
-                r"(?:(?:minh|toi) )?(?:can|muon|dang dung|dung|su dung|co the cho biet|cho biet|"
-                r"co the noi ro|vui long cung cap|which|what|could you specify) [^.!?;:,\d]+",
-                folded,
-            )
-            and len(request_clauses(text)) == 1
-            and not _STOCK.search(folded)
-            and not re.search(
-                r"\b(?:vi|nen|gia la|ho tro|tuong thich|because|supports?)\b", folded
-            )
-        )
-    )
-
 
 def _catalog(
     need: EvidenceNeed, item: ToolResult, refs: set[str], context: ToolContext,

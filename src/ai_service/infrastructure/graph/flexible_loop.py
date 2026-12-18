@@ -70,7 +70,6 @@ from ai_service.capabilities.assistant.react.dialogue import validate_response
 from ai_service.capabilities.assistant.react.evidence_requirements import (
     evidence_needs,
     ledger_supports_evidence_needs,
-    non_claim,
 )
 from ai_service.capabilities.assistant.react.outcomes import (
     AnswerValidationError,
@@ -81,7 +80,10 @@ from ai_service.capabilities.assistant.react.phases import ReActPhase
 from ai_service.capabilities.assistant.react.proposal_resolution import (
     resolve_requirement_proposal,
 )
-from ai_service.capabilities.assistant.react.route_tasks import items_outside_build
+from ai_service.capabilities.assistant.react.route_tasks import (
+    items_outside_build,
+    routed_lookup,
+)
 from ai_service.capabilities.assistant.react.submission_normalization import (
     grounded_submission_candidate,
 )
@@ -991,7 +993,7 @@ def build_loop_nodes(
         )
         if (isinstance(action, (RespondAction, FinalAnswerAction)) and not registered_tasks
                 and requires_catalog(state["message"])
-                and not (isinstance(action, RespondAction) and non_claim(action.text))):
+                and not (isinstance(action, RespondAction) and action.clarification_fields)):
             transcript = project_current_tools(entries, ctx)
             refs = (
                 action.evidence_refs if isinstance(action, RespondAction)
@@ -1036,6 +1038,20 @@ def build_loop_nodes(
                 and ctx.requirements == runtime.trusted.requirements
                 and not state.get("user_receipts")
             )
+            if (
+                not registered_tasks
+                and not continuing
+                and not action.clarification_fields
+                and routed_lookup(state.get("turn_route"))
+            ):
+                # The route asked for business work that no task registered (for example clauses
+                # were missing). A plain response may not stand in for it.
+                return repair_or_fallback(
+                    state,
+                    "TASK_INCOMPLETE",
+                    ["Use the research tools and submit_result for the requested lookup."],
+                    next_actions=[a for a in ActionKind if a != ActionKind.RESPOND],
+                )
             unresolved = runtime.unresolved_tasks(state)
             if unresolved and not continuing:
                 if (

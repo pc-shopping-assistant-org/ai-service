@@ -32,6 +32,7 @@ from ai_service.capabilities.assistant.react.contracts import (
     ToolCall,
     ToolRecord,
 )
+from ai_service.capabilities.assistant.react.actions import LookupField
 from ai_service.capabilities.assistant.react.dialogue import lookup_clarification
 from ai_service.capabilities.assistant.react.outcomes import (
     AnswerValidationError,
@@ -601,13 +602,9 @@ async def test_clarification_missing_budget_or_workload_enters_waiting_input_wit
     }
 
     # (c) Missing OS on driver lookup asks exact OS question instead of guessing Windows 11
-    clar = lookup_clarification("Cho mình xin driver NVIDIA RTX 4070 mới nhất", context())
-    assert clar is not None
+    clar = lookup_clarification(LookupField.OPERATING_SYSTEM)
     assert clar.clarification_fields == ["operating_system"]
     assert "hệ điều hành" in clar.text.casefold()
-    assert lookup_clarification(
-        "Cho mình xin driver NVIDIA RTX 4070 mới nhất cho Windows 11", context()
-    ) is None
 
 
 # ---------------------------------------------------------------------------

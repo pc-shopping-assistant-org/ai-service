@@ -70,45 +70,17 @@ def source(ctx, quote="i5-12400: 12 threads", domain="intel.com", ref="page"):
     )
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("enabled", [False, True])
-async def test_plain_claim_cannot_publish_even_on_revalidation(enabled):
+def test_plain_text_cannot_carry_a_claim_once_lookup_evidence_exists():
+    # A plain response is conversation. When this turn already holds verified lookup evidence,
+    # the answer must go through submit_result so its citations are validated; a typed
+    # clarification is the only plain response that remains possible.
     ctx = context()
-    policy = ActionPolicyConfig(
-        routing_recovery=enabled, semantic_repair=enabled
-    )
-    binding = FlexiblePublicationInput(
-        accepted=base_snapshot(ctx),
-        task_message_id=uuid4(),
-        task_message=INTEL,
-        request_message=INTEL,
-    )
-    service = PCBuildApplicationService()
-
-    class Model:
-        async def decide(self, message, transcript, allowed, repair, context):
-            if repair:
-                assert repair.code == "MISSING_EVIDENCE"
-                assert "research_hardware" in repair.missing_fields[0]
-            return FlexibleDecision(
-                action=RespondAction(text=ABSTAIN if repair else CLAIM)
-            )
-
-    graph = build_flexible_graph(
-        Model(),
-        ToolDispatcher(Catalog(), service),
-        ctx,
-        [],
-        Budget(),
-        conversation_revision=0,
-        publication=binding,
-        action_policy=policy,
-    )
-    result = await graph.ainvoke({"message": INTEL})
-    assert result["repairs"] == 1 and result["response"]["text"] == ABSTAIN
-    result["decision"]["action"]["text"] = result["response"]["text"] = CLAIM
-    with pytest.raises(AnswerValidationError, match="research_hardware"):
-        binding.prepare(result, ctx, [], service, 0)
+    ctx.task_message = INTEL
+    row, _ = source(ctx)
+    with pytest.raises(ValueError, match="submit_result"):
+        validate_response(RespondAction(text=CLAIM), ctx, [], [row], user_message=INTEL)
+    with pytest.raises(ValueError, match="submit_result"):
+        validate_response(RespondAction(text=ABSTAIN), ctx, [], [row], user_message=INTEL)
 
 
 @pytest.mark.parametrize(
@@ -192,9 +164,9 @@ def test_pending_task_is_not_a_source_for_a_side_question():
         DialogueTurn(user_text="Tìm RX 6600", assistant_text="Bạn cần bản nào?")
     ]
 
-    def side(message, text):
+    def side(message, text, refs=()):
         return validate_response(
-            RespondAction(text=text),
+            RespondAction(text=text, evidence_refs=list(refs)),
             ctx,
             [CompletionRequirement(kind="BUILD", constraints_revision=0)],
             [],
@@ -212,7 +184,7 @@ def test_pending_task_is_not_a_source_for_a_side_question():
         "CPU Ryzen 7600 tương thích với mainboard B650 không?",
     ):
         with pytest.raises(AnswerValidationError):
-            side(question, CLAIM)
+            side(question, CLAIM, ["page"])
 
 
 def test_multi_intent_needs_both_sources():
@@ -291,6 +263,8 @@ async def test_driver_clarification_revalidated_as_server_question():
     from ai_service.capabilities.assistant.react.control_actions import (
         normalize_control,
     )
+    from ai_service.capabilities.assistant.react.actions import LookupField
+    from ai_service.capabilities.assistant.react.dialogue import lookup_clarification
 
     ctx = context()
     message = "Tìm driver mới nhất cho RX 6600"
@@ -313,12 +287,12 @@ async def test_driver_clarification_revalidated_as_server_question():
     assert result["repairs"] == 0
     assert not result["ledger"]
     assert "hệ điều hành" in result["response"]["text"]
-    question = RespondAction(text="Bạn đang dùng Windows 10 hay Windows 11?")
-    assert validate_response(question, ctx, [], [], user_message=message).text == result["response"]["text"]
-    untrusted = RespondAction(text="Windows 11 hỗ trợ driver 999, bạn đã cài chưa?")
-    assert validate_response(untrusted, ctx, [], [], user_message=message).text == result["response"]["text"]
+    # Only the server-rendered question for the typed field can be published.
+    typed = lookup_clarification(LookupField.OPERATING_SYSTEM)
+    assert validate_response(typed, ctx, [], [], user_message=message).text == result["response"]["text"]
+    forged = typed.model_copy(update={"text": "Windows 11 hỗ trợ driver 999, bạn đã cài chưa?"})
     with pytest.raises(ValueError):
-        normalize_control(call, [], message + " trên Windows 11", ctx)
+        validate_response(forged, ctx, [], [], user_message=message)
     result["decision"]["action"]["text"] = result["response"]["text"] = "Driver 999 đã phát hành."
     with pytest.raises(ValueError):
         binding.prepare(result, ctx, [], service, 0)
