@@ -16,19 +16,19 @@ from ai_service.infrastructure.persistence.schema import conversations
 from ai_service.main import create_app
 
 
-def route_response(payload: dict, *, build: bool, relation: str | None = None) -> dict:
-    """The router answer a real turn stores: a BUILD request is the only direct requirement
-    authority; a reply to the open question says so through pending_relation."""
-    kind = "BUILD" if build else "GENERAL"
+def route_response(payload: dict, *, independent: bool = False) -> dict:
+    """Only the initial BUILD request supplies a fresh mutation intent."""
+    message = payload["user_message"]
+    build = message == "Build PC"
     route: dict = {
-        "clauses": [{"kind": kind, "quote": payload["user_message"]}],
+        "clauses": [{"kind": "BUILD" if build else "GENERAL", "quote": message}],
         "slots": [],
         "sources": [],
         "mutation_intent": build,
         "requires_clarification": False,
     }
-    if relation is not None and payload.get("pending_question"):
-        route["pending_relation"] = relation
+    if payload.get("pending_question"):
+        route["pending_relation"] = "INDEPENDENT" if independent else "CONTINUE"
     return route
 
 
@@ -63,13 +63,8 @@ async def test_build_clarification_and_unit_consent_publish_without_hardware_io(
         async def ainvoke(self, messages):
             if isinstance(messages[0], tuple):  # the one advisory route call per turn
                 payload = json.loads(messages[1][1])
-                message = payload["user_message"]
                 return route_response(
-                    payload,
-                    build=message != "Chào bạn" and message != "32GB có cần thiết không?",
-                    relation="INDEPENDENT"
-                    if message == "32GB có cần thiết không?"
-                    else "CONTINUE",
+                    payload, independent=payload["user_message"] == "32GB có cần thiết không?"
                 )
             message = messages[1].content
             calls.append(message)
@@ -322,7 +317,7 @@ async def test_pending_build_continuation_rejects_missing_invalid_or_stale_conti
         async def ainvoke(self, messages):
             if isinstance(messages[0], tuple):  # the one advisory route call per turn
                 payload = json.loads(messages[1][1])
-                return route_response(payload, build=True, relation="CONTINUE")
+                return route_response(payload)
             message = messages[1].content
             if message == "Build PC":
                 return AIMessage(

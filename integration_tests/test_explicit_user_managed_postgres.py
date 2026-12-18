@@ -8,7 +8,9 @@ from agent_task_proposals import WithTaskProposals
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import create_async_engine
+from test_build_authority_graph import ROUTING, build_route
 from test_flexible_managed_build_postgres import CountingService, Products, hardware
+from test_turn_routing import Router
 
 from ai_service.application.call_attempts import AttemptBoundary, AttemptKind
 from ai_service.capabilities.assistant.provenance import canonical_hash
@@ -320,6 +322,8 @@ async def test_user_requirements_publish_without_confirmation_and_survive_recove
                     conversation_revision=head.revision,
                     publication=FlexiblePublicationInput.for_request(accepted, request),
                     task_catalog=products,
+                    router=Router(build_route(request.message)),
+                    action_policy=ROUTING,
                     checkpointer=saver,
                 )
                 return DurableConversationGraph(

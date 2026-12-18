@@ -9,12 +9,15 @@ from agent_task_proposals import WithTaskProposals
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import create_async_engine
+from test_build_authority_graph import ROUTING, build_route
 from test_flexible_graph_postgres import Budget, Catalog
+from test_turn_routing import Router, route
 
 from ai_service.application.call_attempts import AttemptBoundary
 from ai_service.application.ports.hardware import ComponentSpec
 from ai_service.application.ports.web_search import WebPageReadResult
 from ai_service.capabilities.assistant.provenance import CatalogRowV1
+from ai_service.capabilities.assistant.react.action_policy import RouteClause
 from ai_service.capabilities.assistant.react.actions import FlexibleDecision
 from ai_service.capabilities.assistant.react.contracts import (
     CompletionRequirement,
@@ -308,9 +311,11 @@ class Model:
                     "kind": "CALL_TOOL",
                     "call": {
                         "call_id": "page",
-                        "name": "research_driver",
+                        "name": "research_hardware",
                         "arguments": {
-                            "component_name": "ASUS GPU",
+                            "model": "ASUS GPU",
+                            "query": "dimensions",
+                            "source_preference": "OFFICIAL",
                             "max_sources": 1,
                         },
                     },
@@ -404,6 +409,8 @@ async def test_managed_confirmation_build_and_saved_explanation_preserve_snapsho
         None,
     )
     service, extractor, catalog = CountingService(), Extractor(multi), hardware()
+    continuation = route("UNCLEAR").model_copy(update={"pending_relation": "CONTINUE"})
+    router = Router(continuation)
     if selection == "UNRANKED":
         for row in catalog:
             row.component.performance_score = None
@@ -662,6 +669,8 @@ async def test_managed_confirmation_build_and_saved_explanation_preserve_snapsho
                     clarifier=choices if free_choice else None,
                     unit_clarifier=choices if free_choice else None,
                     amender=Amender() if amend_choice else None,
+                    router=router,
+                    action_policy=ROUTING,
                 )
                 return DurableConversationGraph(
                     graph, accepted_versions={FLEXIBLE_GRAPH_VERSION}
@@ -701,7 +710,14 @@ async def test_managed_confirmation_build_and_saved_explanation_preserve_snapsho
                 if multi
                 else "Build PC 30 triệu gaming 1080p",
             )
+            router.result = build_route(first.message)
+            if multi:
+                build, lookup = first.message.split("; ")
+                router.result = build_route(build)
+                router.result.clauses.append(RouteClause(kind="HARDWARE", quote=lookup))
             waiting = await run(first, "WAITING_INPUT")
+            assert router.inputs[0]["user_message"] == first.message
+            router.result = continuation
             assert not waiting.requirement_state.requirements
             assert service.calls == 0
             if needs_selection:
@@ -760,6 +776,9 @@ async def test_managed_confirmation_build_and_saved_explanation_preserve_snapsho
             side_turns = 0
             if selection == "UNRANKED":
                 previous = waiting
+                router.result = route("SEARCH", sources=["STORE"]).model_copy(
+                    update={"pending_relation": "INDEPENDENT"}
+                )
                 waiting = await run(TurnRequestV2(
                     conversation_id=conversation.id, request_id=uuid4(), expected_revision=1,
                     message="Giải thích sản phẩm này trước khi tiếp tục build",
@@ -771,6 +790,7 @@ async def test_managed_confirmation_build_and_saved_explanation_preserve_snapsho
                 assert products.product.name in waiting.flexible.assistant_message
                 assert service.calls == 0 and extractor.calls == 1
                 side_turns = 1
+                router.result = continuation
             second = TurnRequestV2(
                 conversation_id=conversation.id,
                 request_id=uuid4(),
@@ -835,7 +855,10 @@ async def test_managed_confirmation_build_and_saved_explanation_preserve_snapsho
                 part.spending_vnd for part in built.public_build.parts
             )
             assert 0 < built.public_build.total_spending_vnd <= 30_000_000
-            assert service.calls == 1 and extractor.calls == 1
+            # Two routed clauses are registered from the stored route itself; a lone BUILD is
+            # still registered by the model's own proposal.
+            registrations = 0 if multi else 1
+            assert service.calls == 1 and extractor.calls == registrations
             if selection == "UNIT_AMEND":
                 assert any(
                     part.variant_id == ram64_id for part in built.public_build.parts
@@ -867,6 +890,9 @@ async def test_managed_confirmation_build_and_saved_explanation_preserve_snapsho
                 catalog[
                     -1
                 ].component.price = 999_999  # history must not use current catalog
+            router.result = route("SAVED_BUILD").model_copy(
+                update={"clauses": [RouteClause(kind="SAVED_BUILD", quote="Explain saved build")]}
+            )
             explained = await run(
                 TurnRequestV2(
                     conversation_id=conversation.id,
@@ -882,7 +908,9 @@ async def test_managed_confirmation_build_and_saved_explanation_preserve_snapsho
                 explained.flexible.task_outcomes[0].task.kind == "EXPLAIN_SAVED_BUILD"
             )
             assert "Unverified price" not in explained.flexible.assistant_message
-            assert service.calls == 1 and extractor.calls == 2
+            # The saved-build task is registered from the stored route, without a model call.
+            assert service.calls == 1 and extractor.calls == registrations
+            assert router.inputs[-1]["user_message"] == "Explain saved build"
             record = await store.get(owner, conversation.id)
             assert (
                 record.revision == (4 if needs_selection else 3) + side_turns
