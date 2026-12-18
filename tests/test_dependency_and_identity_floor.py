@@ -70,12 +70,17 @@ def test_a_review_of_an_unsuccessful_source_is_never_left_completed():
 
 
 def test_a_driver_lookup_without_a_device_is_not_a_verified_subject():
-    message = "Cho mình driver mới nhất"
+    # The vendor is named and its official page is cited, so the domain and content checks would
+    # pass; only the missing device keeps the page from verifying the lookup.
+    message = "Cho mình driver NVIDIA mới nhất"
     ctx = with_route(message, ("DRIVER", message, ["MANUFACTURER"]))  # no PRODUCT slot
-    page, excerpt = source(ctx, "i5-12400: 12 threads", "www.intel.com")
+    page, excerpt = source(ctx, "NVIDIA RTX 4070 driver download", "www.nvidia.com")
     answer_ = AnswerCandidate(text="Kết quả", evidence_refs=["page"], web_excerpts=[excerpt])
     with pytest.raises(AnswerValidationError):
         require_evidence(message, ctx, [page.result], [answer_])
+    named = "Cho mình driver NVIDIA mới nhất cho RTX 4070"
+    named_ctx = with_route(named, ("DRIVER", named, ["MANUFACTURER"]))
+    require_evidence(named, named_ctx, [page.result], [answer_])  # same page, device named
 
 
 def test_a_workload_lookup_does_not_need_a_hardware_model():
