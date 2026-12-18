@@ -336,7 +336,10 @@ def test_confirmed_proposal_grants_build_request_without_regex_dependency() -> N
     assert runtime.has_build_request(graph_state, ctx) is True
     assert runtime.may_start_build(graph_state, ctx) is True
     current = runtime.current(graph_state)
-    assert ControlName.PROPOSE_REQUIREMENTS not in allowed_controls([], current, None, "OK")
+    # Confirming grants the build request, never direct mutation authority: with no route a
+    # further proposal is only offered for staging and has to be confirmed in turn.
+    assert current.build_mutation_allowed is False
+    assert ControlName.PROPOSE_REQUIREMENTS in allowed_controls([], current, None, "OK")
 
     # Valid confirmation merges through bind_publication_context
     bound_ctx, _ = bind_publication_context(
@@ -538,6 +541,8 @@ async def test_graph_omits_propose_requirements_when_discard_pending_denies_auth
             "repairs": 0,
         }
     )
-    assert out["model_offer"]["controls"] == []
-    assert seen_controls == [()]
+    # No BUILD control survives a discard turn. ask_clarification is the typed lookup
+    # control (65e57b6): it carries no requirement authority, so it is the only one allowed.
+    assert set(out["model_offer"]["controls"]) <= {ControlName.ASK_CLARIFICATION.value}
+    assert [set(row or ()) <= {ControlName.ASK_CLARIFICATION.value} for row in seen_controls] == [True]
     assert ControlName.PROPOSE_REQUIREMENTS.value not in out["model_offer"]["controls"]

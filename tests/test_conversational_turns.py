@@ -257,11 +257,20 @@ def test_conversation_response_cannot_complete_build_or_select_forged_evidence()
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("agent_proposal", [False, True])
+@pytest.mark.parametrize("ruled_out", [False, True], ids=["no_route", "non_build_route"])
 async def test_non_build_turn_rejects_requirement_mutation_and_does_not_fabricate_build(
-    agent_proposal,
+    agent_proposal, ruled_out
 ):
-    from test_explicit_user_admission import draft
+    """An action that proposes requirements never mutates or completes a BUILD on its own.
 
+    With no stored route the proposal is only staged for confirmation (the route granted no
+    authority); with a route that rules BUILD out the action is rejected outright.
+    """
+    from test_explicit_user_admission import draft
+    from test_turn_routing import Router
+    from test_turn_routing import route as intents
+
+    from ai_service.capabilities.assistant.react.action_policy import ActionPolicyConfig
     from ai_service.capabilities.assistant.react.snapshot_publication import (
         revalidate_flexible_publication,
     )
@@ -306,6 +315,14 @@ async def test_non_build_turn_rejects_requirement_mutation_and_does_not_fabricat
         conversation_revision=0,
         publication=FlexiblePublicationInput.for_request(base, request),
         task_catalog=products,
+        **(
+            {
+                "router": Router(intents("GENERAL")),
+                "action_policy": ActionPolicyConfig(routing_mode="llm"),
+            }
+            if ruled_out
+            else {}
+        ),
     )
     terminal = await flow.ainvoke({"message": message})
     published = AcceptedConversationSnapshot.model_validate(
@@ -325,11 +342,18 @@ async def test_non_build_turn_rejects_requirement_mutation_and_does_not_fabricat
         )
         == published
     )
-    assert model.calls == 2
-    assert model.repairs[1] is not None and model.repairs[1].code == "INVALID_ACTION"
     assert published.flexible.task_outcomes == []
-    assert published.flexible.pending_proposal is None
-    assert published.flexible.response is not None
+    if ruled_out:
+        assert model.calls == 2
+        assert model.repairs[1] is not None and model.repairs[1].code == "INVALID_ACTION"
+        assert published.flexible.pending_proposal is None
+        assert published.flexible.response is not None
+    else:
+        # No route, no authority: the proposal waits for ProposalConfirmation, nothing applied.
+        assert model.calls == 1
+        assert published.flexible.status == "WAITING_INPUT"
+        assert published.flexible.pending_proposal is not None
+        assert published.flexible.response is None
     assert published.requirement_state == base.requirement_state
     assert terminal["user_receipts"] == []
     assert products.calls == 0
