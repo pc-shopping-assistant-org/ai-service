@@ -209,11 +209,11 @@ def catalog_fields(
 ) -> tuple[dict[str, str], bool]:
     """Resolve one product's canonical fields and whether required evidence is missing.
 
-    With a validated route the user's attribute slots are the requirement: each product must be
-    accounted for by a bound field or an explicit missing report, so a requested attribute cannot
-    vanish because the model submitted no binding. Which key answers which slot is the model's
-    late binding to the real catalog keys; only its existence is checked here, and the value is
-    always the snapshot's. Without a route the wording floor decides what was asked.
+    With a validated route the user's attribute slots add a requirement beyond what the wording
+    floor recognises: each product must be accounted for by a bound field or an explicit missing
+    report, so a requested attribute cannot vanish because no binding was submitted. Which key
+    answers which slot is the model's late binding to the real catalog keys; only its existence is
+    checked, and the value is always the snapshot's.
     """
     from .outcomes import AnswerValidationError
 
@@ -221,10 +221,12 @@ def catalog_fields(
     scoped = [key for key in bound if key is not None]
     selected = [*candidate.specs, *scoped]
     typed = route is not None
-    asked = bool(route.attributes) if route is not None else general_spec_request
+    asked = general_spec_request or bool(route and route.attributes)
+    # The wording floor still renders the fields it recognises (it knows the key); the slots add
+    # the accounting for every attribute it does not.
     required = (
         _required_catalog_fields(message, candidate, product, set(selected))
-        if catalog_only and not typed else []
+        if catalog_only else []
     )
     # Legacy unscoped keys are optional across products. A scoped key must exist
     # on its exact ref, even in an answer that also cites web evidence.
@@ -616,9 +618,8 @@ def requests_catalog_specs(
 ) -> bool:
     """Return True only when the user explicitly asks for technical specs/attributes,
     not general product listing, price/availability, or open-ended comparisons."""
-    if context is not None and context.route is not None:
-        # The router already read the request; its ATTRIBUTE slots say whether specs were asked.
-        return bool(context.route.attributes)
+    if context is not None and context.route is not None and context.route.attributes:
+        return True  # the router read an ATTRIBUTE the wording floor may not know
     folded = _fold(message)
     if _attributes(folded, _REQUESTED_ATTRIBUTES) - {"nvme"}:
         return True

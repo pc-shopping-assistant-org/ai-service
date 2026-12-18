@@ -71,9 +71,9 @@ def test_a_bound_key_satisfies_the_attribute_slot_with_the_snapshot_value():
     assert present == {"threads": "12"} and missing is False
 
 
-def test_an_attribute_slot_cannot_vanish_because_nothing_was_bound():
+def test_an_attribute_the_floor_does_not_know_cannot_vanish_because_nothing_was_bound():
     product = cpu()
-    _, missing = fields(product, answer(product), projection(attributes=["luồng"]))
+    _, missing = fields(product, answer(product), projection(attributes=["xung nhịp"]))
     assert missing is True
 
 
@@ -83,7 +83,7 @@ def test_an_explicit_missing_report_is_kept_honest_not_treated_as_complete():
     assert missing is True
 
 
-def test_a_routed_turn_without_attribute_slots_asks_for_no_specific_field():
+def test_a_routed_turn_without_attribute_slots_adds_no_requirement():
     product = cpu()
     _, missing = fields(product, answer(product), projection())
     assert missing is False
@@ -94,8 +94,9 @@ def test_a_routed_turn_without_attribute_slots_asks_for_no_specific_field():
 def test_an_unrouted_turn_keeps_the_wording_floor():
     product = cpu()
     message = "How many threads does it have?"
-    _, missing = catalog_fields(message, answer(product), product, catalog_only=True)
-    assert missing is True
+    present, missing = catalog_fields(message, answer(product), product, catalog_only=True)
+    # The floor knows the key, so it renders the snapshot value even with no binding.
+    assert present == {"threads": "12"} and missing is False
     assert requests_catalog_specs(message, None) is True
 
 
