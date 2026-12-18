@@ -87,6 +87,8 @@ def test_control_targets_export_native_calls_matching_serving_schema(tmp_path):
     trusted.completion_requirements = [
         CompletionRequirement(kind="BUILD", constraints_revision=0)
     ]
+    # Snapshots record what the graph offered: the route did not rule a BUILD out (bcf45e7).
+    trusted.build_proposal_allowed = True
     kind = "PROPOSE_REQUIREMENTS"
     action = {
         "kind": kind,
@@ -220,8 +222,9 @@ def test_all_pilot_react_labels_roundtrip_without_rewriting_reviewed_data():
         assert snapshot.model_dump(mode="json") == original_snapshot
         checked += 1
     assert checked > 0
-    # Old typed-clarification, build_pc, raw web-read, and DRAFT implicit/follow-up
-    # build labels without build_mutation_allowed need review.
+    # Old typed-clarification (no LookupField), build_pc, raw web-read, and DRAFT implicit/
+    # follow-up build labels whose snapshot lacks the route-derived build_proposal_allowed
+    # (react-25 joins them since eligibility is no longer read from the wording) need review.
     assert needs_review == {
         "react-13",
         "react-14",
@@ -230,4 +233,5 @@ def test_all_pilot_react_labels_roundtrip_without_rewriting_reviewed_data():
         "react-17",
         "react-21",
         "react-24",
+        "react-25",
     }
