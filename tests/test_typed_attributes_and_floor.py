@@ -46,7 +46,8 @@ def routed(message, clauses, *slots):
             clauses=[RouteClause(kind=RequestIntent(k), quote=q) for k, q in clauses],
             slots=[RouteSlot(kind=k, quote=q) for k, q in slots],
             sources=["STORE"],
-            mutation_intent=False,
+            # A route is only trusted when mutation_intent agrees with a BUILD clause.
+            mutation_intent=any(kind == "BUILD" for kind, _ in clauses),
             requires_clarification=False,
         ).model_dump(mode="json"),
         message,
@@ -155,10 +156,34 @@ def test_case_b_a_gap_report_is_never_completion_and_one_key_is_only_acknowledge
     reported = submit(MESSAGE_B, ctx, records, [product], "1:tdp", "1:")
     assert reported.status == "UNRESOLVED"  # a report of missing data never completes the task
     assert reported.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING"
-    # LIMIT (CONFIRMED BY SOURCE): the contract cannot say which slot a key answers, so one key
-    # for two slots is accepted and VRAM is silently absent. Closing it needs the binding to name
-    # its slot; this pins today's behaviour so the gap is not mistaken for coverage.
-    assert "12GB" not in submit(MESSAGE_B, ctx, records, [product], "1:tdp").text
+    # TDP and VRAM are keys the wording floor recognises, so it still renders the one the model
+    # did not bind. The slot adds the requirement; it never removes the floor's own.
+    one_key = submit(MESSAGE_B, ctx, records, [product], "1:tdp")
+    assert "12GB" in one_key.text and "200W" in one_key.text
+
+
+MESSAGE_B_UNKNOWN = "Cho tôi biết TDP và xung nhịp của RTX 4070."
+
+
+def test_case_b_one_key_for_two_slots_is_acknowledgement_when_the_floor_does_not_know_one():
+    """LIMIT (CONFIRMED BY SOURCE): the contract cannot say which slot a key answers.
+
+    "xung nhịp" is not a key the wording floor recognises, so only the slot asks for it. One key
+    for two slots is accepted and the boost clock is silently absent. Closing it needs the binding
+    to name its slot; this pins today's behaviour so the gap is not mistaken for coverage.
+    """
+    product = gpu("RTX 4070", tdp="200W", boost_clock="2475MHz")
+    route = routed(
+        MESSAGE_B_UNKNOWN, [("HARDWARE", MESSAGE_B_UNKNOWN)],
+        ("ATTRIBUTE", "TDP"), ("ATTRIBUTE", "xung nhịp"),
+    )
+    ctx, records = turn(MESSAGE_B_UNKNOWN, [product], route)
+    both = submit(MESSAGE_B_UNKNOWN, ctx, records, [product], "1:tdp", "1:boost_clock")
+    assert both.status == "COMPLETED" and "2475MHz" in both.text
+    one = submit(MESSAGE_B_UNKNOWN, ctx, records, [product], "1:tdp")
+    assert one.status == "COMPLETED" and "2475MHz" not in one.text
+    with pytest.raises(AnswerValidationError):  # nothing bound and nothing reported is a repair
+        submit(MESSAGE_B_UNKNOWN, ctx, records, [product])
 
 
 def test_case_b_omitting_every_binding_cannot_hide_a_requested_attribute():
@@ -185,18 +210,22 @@ def test_case_a_a_sibling_the_user_did_not_ask_about_is_not_forced_or_flagged():
 
 
 def test_case_g_a_sibling_without_specifications_is_flagged_only_when_nothing_can_answer():
+    """Uses an attribute the wording floor does not know, so only the slot asks for it.
+
+    A floor-known key (TDP, VRAM) is required of every selected product by wording alone, which is
+    the floor's behaviour and not what the slot scoping decides.
+    """
+    message = "So sánh RTX 4060 với RTX 4070, riêng RTX 4070 cho tôi biết thêm xung nhịp."
     bare = gpu("RTX 4060")
-    rich = gpu("RTX 4070", tdp="200W", vram="12GB")
-    route = routed(
-        MESSAGE_A, [("COMPARE", MESSAGE_A)], ("ATTRIBUTE", "TDP"), ("ATTRIBUTE", "VRAM")
-    )
-    ctx, records = turn(MESSAGE_A, [bare, rich], route, compare=True)
-    answer = submit(MESSAGE_A, ctx, records, [bare, rich], "2:tdp", "2:vram")
+    rich = gpu("RTX 4070", boost_clock="2475MHz")
+    route = routed(message, [("COMPARE", message)], ("ATTRIBUTE", "xung nhịp"))
+    ctx, records = turn(message, [bare, rich], route, compare=True)
+    answer = submit(message, ctx, records, [bare, rich], "2:boost_clock")
     assert answer.status == "COMPLETED" and "Catalog chưa đủ dữ liệu" not in answer.text
     both_bare = [bare, gpu("RTX 4070")]
-    ctx, records = turn(MESSAGE_A, both_bare, route, compare=True)
+    ctx, records = turn(message, both_bare, route, compare=True)
     with pytest.raises(AnswerValidationError):
-        submit(MESSAGE_A, ctx, records, both_bare)  # nothing bound, nothing in the catalog
+        submit(message, ctx, records, both_bare)  # nothing bound, nothing in the catalog
 
 
 def test_case_c_a_bound_key_is_checked_to_exist_not_to_mean_the_attribute():
@@ -210,7 +239,8 @@ def test_case_c_a_bound_key_is_checked_to_exist_not_to_mean_the_attribute():
     assert right.status == wrong.status == "COMPLETED"
     # The value shown is always the snapshot's own, never the model's.
     assert "120 giờ" in right.text and "120 giờ" not in wrong.text
-    with pytest.raises(AnswerValidationError):  # a key the product does not have is rejected
+    # A key the product does not have never reaches validation: submission rejects it as a repair.
+    with pytest.raises(ValueError, match="Unknown specification key 'gear_nonexistent'"):
         submit(message, ctx, records, [headset], "1:gear_nonexistent")
 
 
@@ -290,28 +320,72 @@ def test_the_floor_only_searches_inside_a_clause_that_spans_several_sentences(me
 
 
 def test_the_attribute_slot_reaches_every_submission_mode_the_same_way():
-    """A requested attribute makes specs/missing_specs_for part of the submission in each mode."""
-    from ai_service.capabilities.assistant.react.contracts import ControlName
+    """A requested attribute is enforced in each mode, by the mechanism that mode has.
+
+    NATIVE and COMPACT keep `specs` optional in the schema and the validator rejects an answer that
+    binds nothing. CONSTRAINED makes `specs` required once the evidence menu is offered, so the
+    answer cannot be assembled without one. Without a slot, `specs=[]` completes in every mode.
+    """
+    from test_catalog_recommendation_rendering import (
+        ActionKind,
+        ReactLimits,
+        RepairFeedback,
+        _field_menu,
+        _submit_constrained,
+        catalog_choices,
+    )
+
+    from ai_service.capabilities.assistant.react.control_actions import ControlName
     from ai_service.config.qwen import SubmissionMode
     from ai_service.infrastructure.providers.react_model import (
         _build_react_request_internal,
     )
 
-    ctx, records = _make_turn(HEADSET_MSG, _five_headsets())
+    headsets = _five_headsets()
+    ctx, records = _make_turn(HEADSET_MSG, headsets)
+    asked = routed(HEADSET_MSG, [("SEARCH", HEADSET_MSG)], ("ATTRIBUTE", "thời lượng pin"))
 
-    def item(mode):
+    def item(mode, **kwargs):
         _, schemas, _ = _build_react_request_internal(
-            HEADSET_MSG, records, (ToolName.SEARCH_CATALOG,), None, ctx, submission_mode=mode
+            HEADSET_MSG, records, (ToolName.SEARCH_CATALOG,), kwargs.pop("repair", None), ctx,
+            submission_mode=mode, **kwargs,
         )
         submit_ = next(s for s in schemas if s["name"] == ControlName.SUBMIT_RESULT.value)
         return submit_["parameters"]["properties"]["results"]["items"]
 
+    def constrained_item():
+        choices = catalog_choices(records, ctx, HEADSET_MSG)
+        repair = RepairFeedback(
+            code="TASK_INCOMPLETE", missing_fields=["submit_result.results"],
+            allowed_next_actions=[ActionKind.FINAL_ANSWER],
+        )
+        return item(
+            SubmissionMode.CONSTRAINED, repair=repair, choices=choices,
+            field_menu=_field_menu(choices, ReactLimits()),
+        )
+
+    def outcome(mode):
+        try:
+            if mode == "constrained":
+                return _submit_constrained(
+                    HEADSET_MSG, ctx, records, explanation="Kết quả theo catalog.",
+                    evidence=[1], specs=[],
+                ).status
+            return submit(HEADSET_MSG, ctx, records, headsets[:1]).status
+        except (AnswerValidationError, ValueError):
+            return "REPAIR"
+
     modes = (SubmissionMode.NATIVE, SubmissionMode.COMPACT, SubmissionMode.CONSTRAINED)
-    for mode in modes:
-        assert "specs" not in item(mode).get("required", [])  # no attribute asked
-    ctx.route = routed(HEADSET_MSG, [("SEARCH", HEADSET_MSG)], ("ATTRIBUTE", "ổn nhất"))
-    for mode in modes:
-        assert "specs" in item(mode).get("required", []), mode  # the slot makes it required
+    for route in (None, asked):
+        ctx.route = route
+        for mode in modes:
+            assert "specs" not in item(mode).get("required", []), mode  # optional in every first pass
+    ctx.route = None
+    assert "specs" not in constrained_item()["required"]
+    assert outcome("native") == outcome("constrained") == "COMPLETED"  # nothing asked, nothing owed
+    ctx.route = asked
+    assert "specs" in constrained_item()["required"]
+    assert outcome("native") == outcome("constrained") == "REPAIR"  # asked: both modes refuse
 
 
 # --- isolation between registered tasks, through the production multi-task validator ----------
