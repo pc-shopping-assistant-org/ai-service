@@ -121,3 +121,27 @@ def test_the_floor_only_searches_inside_a_clause_that_spans_several_sentences(me
     tools = [need.tool for need in evidence_needs(message, ctx)]
     assert tools.count(ToolName.SEARCH_CATALOG) == 1
     assert [t for t in tools if t != ToolName.SEARCH_CATALOG] == extra
+
+
+def test_the_attribute_slot_reaches_every_submission_mode_the_same_way():
+    """A requested attribute makes specs/missing_specs_for part of the submission in each mode."""
+    from test_catalog_recommendation_rendering import HEADSET_MSG, _five_headsets, _make_turn
+
+    from ai_service.capabilities.assistant.react.contracts import ControlName
+    from ai_service.config.qwen import SubmissionMode
+    from ai_service.infrastructure.providers.react_model import _build_react_request_internal
+
+    ctx, records = _make_turn(HEADSET_MSG, _five_headsets())
+
+    def item(mode):
+        _, schemas, _ = _build_react_request_internal(
+            HEADSET_MSG, records, (ToolName.SEARCH_CATALOG,), None, ctx, submission_mode=mode
+        )
+        submit = next(s for s in schemas if s["name"] == ControlName.SUBMIT_RESULT.value)
+        return submit["parameters"]["properties"]["results"]["items"]
+
+    for mode in (SubmissionMode.NATIVE, SubmissionMode.COMPACT, SubmissionMode.CONSTRAINED):
+        assert "specs" not in item(mode).get("required", [])  # no attribute asked
+    ctx.route = projection(attributes=["thời lượng pin"])
+    for mode in (SubmissionMode.NATIVE, SubmissionMode.COMPACT, SubmissionMode.CONSTRAINED):
+        assert "specs" in item(mode).get("required", []), mode  # the slot makes it required
