@@ -19,7 +19,6 @@ from .contracts import (
     ResearchResult,
     SearchWebResult,
     ToolContext,
-    ToolName,
     ToolRecord,
 )
 from .evidence_requirements import (
