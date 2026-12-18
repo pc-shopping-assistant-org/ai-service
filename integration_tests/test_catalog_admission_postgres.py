@@ -16,6 +16,22 @@ from ai_service.infrastructure.persistence.schema import conversations
 from ai_service.main import create_app
 
 
+def route_response(payload: dict, *, build: bool, relation: str | None = None) -> dict:
+    """The router answer a real turn stores: a BUILD request is the only direct requirement
+    authority; a reply to the open question says so through pending_relation."""
+    kind = "BUILD" if build else "GENERAL"
+    route: dict = {
+        "clauses": [{"kind": kind, "quote": payload["user_message"]}],
+        "slots": [],
+        "sources": [],
+        "mutation_intent": build,
+        "requires_clarification": False,
+    }
+    if relation is not None and payload.get("pending_question"):
+        route["pending_relation"] = relation
+    return route
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("greeting", [False, True])
 async def test_build_clarification_and_unit_consent_publish_without_hardware_io(
@@ -45,12 +61,29 @@ async def test_build_clarification_and_unit_consent_publish_without_hardware_io(
             return self
 
         async def ainvoke(self, messages):
+            if isinstance(messages[0], tuple):  # the one advisory route call per turn
+                payload = json.loads(messages[1][1])
+                message = payload["user_message"]
+                return route_response(
+                    payload,
+                    build=message != "Chào bạn" and message != "32GB có cần thiết không?",
+                    relation="INDEPENDENT"
+                    if message == "32GB có cần thiết không?"
+                    else "CONTINUE",
+                )
             message = messages[1].content
             calls.append(message)
             if message == "Chào bạn":
                 return AIMessage(content="Chào bạn! Tôi có thể giúp chọn linh kiện PC.")
             if message == "Build PC":
-                assert "ask_clarification" not in self.tools
+                # The typed missing-input request (65e57b6) is offered beside the proposal, but
+                # a missing budget is no lookup field: the question stays the model's own text.
+                assert self.tools == {
+                    "search_catalog",
+                    "get_product_details",
+                    "ask_clarification",
+                    "propose_requirements",
+                }
                 return AIMessage(
                     content="Ngân sách tối đa của bạn cho bộ PC là bao nhiêu?"
                 )
@@ -287,6 +320,9 @@ async def test_pending_build_continuation_rejects_missing_invalid_or_stale_conti
             return self
 
         async def ainvoke(self, messages):
+            if isinstance(messages[0], tuple):  # the one advisory route call per turn
+                payload = json.loads(messages[1][1])
+                return route_response(payload, build=True, relation="CONTINUE")
             message = messages[1].content
             if message == "Build PC":
                 return AIMessage(
