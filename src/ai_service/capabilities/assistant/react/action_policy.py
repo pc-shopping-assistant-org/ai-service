@@ -302,6 +302,11 @@ def request_clauses(message: str) -> tuple[str, ...]:
 
 
 def _build_clause(clause: str) -> bool:
+    """Wording check kept only for read-only and evidence-need classification.
+
+    It grants no BUILD authority (that comes from the turn route). Removing it needs the
+    route-derived clause kinds in those heuristics first (S3C: evidence_needs).
+    """
     if _BUILD.search(clause):
         return True
     if _SAVED_TARGET.search(clause) or _FIT.search(clause):
