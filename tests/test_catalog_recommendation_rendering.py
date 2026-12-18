@@ -1568,3 +1568,32 @@ def test_catalog_explanation_grounding_errors_report_actionable_explanation_feed
 
 
 
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Tai nghe RKX 7.1 Gaming có hộp chất lượng thế nào?",
+        "Cho mình biết nhận xét về Tai nghe RKX 7.1 Gaming có hộp",
+        "Số lượng pin của Tai nghe RKX 7.1 Gaming có hộp là gì?",
+    ],
+)
+def test_ambiguous_vietnamese_words_do_not_create_core_or_thread_obligations(
+    message: str,
+) -> None:
+    """'luong'/'nhan' appear in chat luong, so luong and nhan xet. They are not a
+    request for cores/threads, so a catalog product without those fields stays answerable."""
+    assert requests_catalog_specs(message, None) is False
+    rkx = _five_headsets()[1]  # specifications={}
+    ctx, records = _make_turn(message, [rkx])
+    explanation = "Catalog chưa có đánh giá chi tiết cho Tai nghe RKX 7.1 Gaming có hộp (290.000 VND)."
+    ans = _submit_native(
+        message, ctx, records, explanation=explanation, refs=[rkx.evidence_ref], specs=[]
+    )
+    assert ans.reason != "PRODUCT_FOUND_BUT_SPEC_MISSING"
+    assert "Catalog chưa đủ dữ liệu để xác nhận toàn bộ thông số yêu cầu." not in ans.text
+
+
+def test_explicit_english_core_or_thread_request_still_requires_catalog_field() -> None:
+    assert requests_catalog_specs("How many cores does it have?", None) is True
+    assert requests_catalog_specs("How many threads does it have?", None) is True

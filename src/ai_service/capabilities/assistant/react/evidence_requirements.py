@@ -89,8 +89,19 @@ def _models(text: str) -> set[str]:
     }
 
 
-def _attributes(text: str) -> set[str]:
-    return {key for key, pattern in _ATTRIBUTES.items() if re.search(pattern, text)}
+# "nhan" and "luong" also occur in "chat luong", "so luong", "nhan xet". They stay
+# in _ATTRIBUTES to verify an explicit "N nhan / N luong" claim against evidence, but
+# must not turn a question into a mandatory cores/threads catalog field. A model that
+# really needs these values selects the catalog field itself.
+_REQUESTED_ATTRIBUTES = {
+    **_ATTRIBUTES,
+    "threads": r"\bthreads?\b",
+    "cores": r"\bcores?(?!\s+(?:i[3579]|ultra))\b",
+}
+
+
+def _attributes(text: str, patterns: dict[str, str] = _ATTRIBUTES) -> set[str]:
+    return {key for key, pattern in patterns.items() if re.search(pattern, text)}
 
 
 def _measurements(text: str, unit: str, field: str) -> set[Decimal]:
@@ -155,7 +166,8 @@ def _required_catalog_fields(
     # requested field or a checkpoint predates spec selection. Do not select a
     # field by substring of a different key.
     obligations = {
-        key: _ATTRIBUTES[key] for key in sorted(_attributes(request) - {"nvme"})
+        key: _ATTRIBUTES[key]
+        for key in sorted(_attributes(request, _REQUESTED_ATTRIBUTES) - {"nvme"})
     }
     obligations.update({
         key: field for key, (ask, field) in _LEGACY_CATALOG_FIELDS.items()
@@ -624,7 +636,7 @@ def requests_catalog_specs(
     not general product listing, price/availability, or open-ended comparisons."""
     del context
     folded = _fold(message)
-    if _attributes(folded) - {"nvme"}:
+    if _attributes(folded, _REQUESTED_ATTRIBUTES) - {"nvme"}:
         return True
     if any(re.search(ask, folded) for ask, _ in _LEGACY_CATALOG_FIELDS.values()):
         return True
