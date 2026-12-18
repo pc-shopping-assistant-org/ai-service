@@ -583,6 +583,8 @@ def build_loop_nodes(
         )
         policy = runtime.policy(state)
         intents: frozenset[RequestIntent] = frozenset()
+        # Why a routed offer became broad, for the trace only (None: not widened here).
+        widened: str | None = None
         if policy.mode == RoutingMode.LLM and state.get("turn_route"):
             intents = TurnRoute.model_validate(state["turn_route"]).relevant()
             if continues_pending(state["turn_route"]):
@@ -592,6 +594,7 @@ def build_loop_nodes(
             if feedback and feedback.code == "MISSING_EVIDENCE" and policy.routing_recovery:
                 # Independent validation can contradict even a well-formed route.
                 # Only widen within this step's hard offer.
+                widened = "missing_evidence_recovery" if intents else None
                 intents = frozenset()
         # Proactively stop exposing tools once the tool call budget is exhausted, or
         # lock post-build synthesis to build inspection ONLY when explicit turn tasks
@@ -641,6 +644,7 @@ def build_loop_nodes(
         if (policy.mode == RoutingMode.LLM and eligible.tools and not relevant.tools
                 and intents != {RequestIntent.GENERAL}):
             relevant = eligible
+            widened = "empty_lane" if intents else widened
             intents = frozenset()
         offered_tools = tuple(
             name
@@ -666,6 +670,7 @@ def build_loop_nodes(
             intents=sorted(intents),
             routing_mode=policy.mode.value,
             broad_fallback=policy.mode != RoutingMode.OFF and not intents,
+            widened=widened,
         )
         ctx.offered_controls = tuple(name.value for name in offer.controls)
         payload: dict[str, JsonValue] = {

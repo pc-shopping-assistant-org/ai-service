@@ -88,6 +88,9 @@ from ai_service.capabilities.assistant.stateful_contracts import (
 from ai_service.infrastructure.action_observability import observe_action
 
 FLEXIBLE_GRAPH_VERSION = "native-flexible-react-v2-managed"
+# Repair guidance is static contract text; bound it so a trace stays compact.
+REPAIR_TRACE_MAX_FIELDS = 6
+REPAIR_TRACE_FIELD_CHARS = 160
 
 
 class FlexibleModel(Protocol):
@@ -568,6 +571,11 @@ class FlexibleRuntime:
             code=str(code),
             phase=state.get("phase"),
             exhausted=count > self.limits.max_repairs,
+            missing_fields=[
+                str(item)[:REPAIR_TRACE_FIELD_CHARS]
+                for item in (missing or [])[:REPAIR_TRACE_MAX_FIELDS]
+            ],
+            reason=reason.name if reason is not None else None,
         )
         if count > self.limits.max_repairs:
             raise ValueError("REACT_VALIDATION_EXHAUSTED")

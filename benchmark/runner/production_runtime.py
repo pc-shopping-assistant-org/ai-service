@@ -1436,6 +1436,36 @@ def _observation(
     return normalized
 
 
+def _tool_trace_events(state: dict[str, Any]) -> list[dict[str, Any]]:
+    """Tool and control records of a graph state, for a finished or a failed turn."""
+    events: list[dict[str, Any]] = []
+    for record in state.get("ledger") or []:
+        events.append(
+            {
+                "event": "tool_result",
+                "step": record.get("model_step"),
+                "call_id": (record.get("call") or {}).get("call_id"),
+                "tool": (record.get("call") or {}).get("name"),
+                "result": record.get("result"),
+                "working_requirements": state.get("working_requirements"),
+                "state_revision": (state.get("working_requirements") or {}).get(
+                    "revision"
+                ),
+            }
+        )
+    for control in state.get("control_history") or []:
+        events.append(
+            {
+                "event": "control_result",
+                "step": control.get("model_step"),
+                "call_id": (control.get("call") or {}).get("call_id"),
+                "tool": (control.get("call") or {}).get("name"),
+                "code": control.get("code"),
+            }
+        )
+    return events
+
+
 def _final_text(
     terminal: dict[str, Any], accepted: AcceptedConversationSnapshot
 ) -> str | None:
@@ -1748,6 +1778,8 @@ class ProductionAgentRuntime:
         )
         started = time.perf_counter()
         action_events: list[dict[str, Any]] = []
+        # Last full graph state; survives an exception so a failed turn keeps its tool trace.
+        last_state: dict[str, Any] = {}
         stage = "graph_build"
         try:
             request = TurnRequestV2(
@@ -1793,7 +1825,12 @@ class ProductionAgentRuntime:
             )
             stage = "graph_invoke"
             with capture_actions(action_events.append):
-                terminal = await graph.ainvoke({"message": user_input})
+                # Same run as ainvoke (its result is the last "values" chunk).
+                async for last_state in graph.astream(
+                    {"message": user_input}, stream_mode="values"
+                ):
+                    pass
+            terminal = last_state
             elapsed_ms = (time.perf_counter() - started) * 1000
             stage = "accepted_snapshot"
             accepted = AcceptedConversationSnapshot.model_validate(
@@ -1849,30 +1886,7 @@ class ProductionAgentRuntime:
                 *action_events,
                 action_turn_measurement(turn.get("expected", {}), action_events, events, elapsed_ms),
             ]
-            for record in ledger:
-                trace.append(
-                    {
-                        "event": "tool_result",
-                        "step": record.get("model_step"),
-                        "call_id": (record.get("call") or {}).get("call_id"),
-                        "tool": (record.get("call") or {}).get("name"),
-                        "result": record.get("result"),
-                        "working_requirements": terminal.get("working_requirements"),
-                        "state_revision": (
-                            terminal.get("working_requirements") or {}
-                        ).get("revision"),
-                    }
-                )
-            for control in terminal.get("control_history") or []:
-                trace.append(
-                    {
-                        "event": "control_result",
-                        "step": control.get("model_step"),
-                        "call_id": (control.get("call") or {}).get("call_id"),
-                        "tool": (control.get("call") or {}).get("name"),
-                        "code": control.get("code"),
-                    }
-                )
+            trace.extend(_tool_trace_events(terminal))
             stage = "final_text"
             text = _final_text(terminal, accepted)
             current_build_refs = _current_turn_build_refs(ledger, run_id=run_id)
@@ -2022,6 +2036,7 @@ class ProductionAgentRuntime:
                     *events,
                     *action_events,
                     action_turn_measurement(turn.get("expected", {}), action_events, events, elapsed),
+                    *_tool_trace_events(last_state),
                     {
                         "event": "production_graph_error",
                         "graph_version": FLEXIBLE_GRAPH_VERSION,
