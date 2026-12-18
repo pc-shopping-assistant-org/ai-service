@@ -1867,17 +1867,50 @@ async def test_build_research_must_belong_to_the_submitted_build_ref(realistic_c
     from test_react_tools import state
     from test_requirement_pipeline import rows
 
+    from ai_service.application.ports.hardware import ComponentCategory
+    from ai_service.application.ports.web_search import (
+        WebSearchItem,
+        WebSearchResult,
+    )
+
+    class SearchSelectedGpu(MockSearchClient):
+        """Returns a review of whichever GPU the build selected (set once the build exists)."""
+
+        gpu = ""
+
+        async def search(self, query):
+            # Each research stage only accepts pages from its own source domains.
+            domain = query.target_domains[0] if query.target_domains else "example.com"
+            return WebSearchResult(
+                query=query.query,
+                category=query.category,
+                items=[
+                    WebSearchItem(
+                        title=f"{self.gpu} benchmark review",
+                        url=f"https://{domain}/reviews/selected-gpu",
+                        snippet=f"Detailed FPS benchmark for the {self.gpu} at 1440p.",
+                    )
+                ],
+                total_results=1,
+            )
+
     trusted = context(state(), rows(realistic_catalog))
+    search = SearchSelectedGpu()
     dispatcher = ToolDispatcher(
         Catalog(),
         PCBuildApplicationService(),
-        MockSearchClient(),
+        search,
         MockWebPageReader(),
     )
     build_res = await dispatcher.execute(
         ToolCall(call_id="build-1", name="build_pc", arguments={}), trusted
     )
     build_ref = build_res.result.build_ref
+    # The mock page must be about the part the build selected, or the research is rightly empty.
+    search.gpu = build_res.result.receipt.build.parts[ComponentCategory.GPU].name
+    dispatcher.reader.content = (
+        f"# {search.gpu} Review\n\n{search.gpu} averages 72 FPS at 1440p very high.\n"
+    )
     records = [
         ToolRecord(
             call=ToolCall(call_id="build-1", name="build_pc", arguments={}),
@@ -1905,8 +1938,14 @@ async def test_build_research_must_belong_to_the_submitted_build_ref(realistic_c
 
     def candidate(research: object, *, build: bool = True) -> AnswerCandidate:
         refs = [*build_res.evidence_refs, *research.evidence_refs]
+        page_ref = next(ref for ref in research.evidence_refs if "#" not in ref)
         return AnswerCandidate(
-            text="unused", evidence_refs=refs, build_ref=build_ref if build else None
+            text="unused",
+            evidence_refs=refs,
+            build_ref=build_ref if build else None,
+            web_excerpts=[
+                WebExcerpt(evidence_ref=page_ref, quote="averages 72 FPS at 1440p very high")
+            ],
         )
 
     # Review of the submitted build is accepted.
