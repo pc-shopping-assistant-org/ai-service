@@ -180,3 +180,83 @@ async def test_an_exhausted_turn_with_a_typed_empty_lookup_publishes_it_honestly
         model, intents("HARDWARE"), message=message, products=Shop(other)
     )
     assert result["answer"]["outcome"] == "INSUFFICIENT_EVIDENCE"
+
+
+# --- wording alone is not progress, unless the refusal is about the wording -------------------
+
+
+def worded(text, *call_ids):
+    def decide(transcript):
+        selection = ResultSelection(text=text, supporting_tool_call_ids=list(call_ids))
+        return FlexibleDecision(
+            action=derive_final_action(SubmitResults(results=[selection]), transcript)
+        )
+
+    return decide
+
+
+@pytest.mark.asyncio
+async def test_rewording_the_same_refused_submission_is_not_progress():
+    lookup = call("res", "research_compatibility", COMPAT)
+    model = ScriptedModel(
+        lookup,
+        worded("Chưa tìm thấy nguồn xác nhận.", "res"),
+        worded("Hiện chưa có nguồn nào xác nhận điều này.", "res"),
+        worded("Tôi chưa xác nhận được từ nguồn.", "res"),
+        worded("Không có nguồn xác nhận.", "res"),
+    )
+    result, events = await run_partial(model, intents("COMPATIBILITY"))
+    # Same as an identical resubmission: the refusal is about missing evidence, not wording.
+    assert result is None
+    assert calls_seen(model) == 4
+    assert len(repairs(events)) == 3
+
+
+@pytest.mark.asyncio
+async def test_the_repair_event_traces_the_cause_and_both_fingerprints():
+    lookup = call("res", "research_compatibility", COMPAT)
+    model = ScriptedModel(
+        lookup,
+        worded("Chưa tìm thấy nguồn xác nhận.", "res"),
+        worded("Hiện chưa có nguồn nào xác nhận điều này.", "res"),
+        worded("Tôi chưa xác nhận được từ nguồn.", "res"),
+    )
+    _, events = await run_partial(model, intents("COMPATIBILITY"))
+    traced = [e for e in events if e["event"] == "react_repair"]
+    assert traced and all(e.get("cause") for e in traced)
+    first, second = traced[1], traced[2]  # the first refusal widens the offer: not a repeat
+    assert first["fingerprint"] != second["fingerprint"]  # the words differ
+    assert first["structural_fingerprint"] == second["structural_fingerprint"]  # nothing else does
+
+
+def _fingerprints(text, *, reason=None, missing=None):
+    from types import SimpleNamespace
+
+    from ai_service.infrastructure.graph.flexible_state import FlexibleRuntime
+
+    stub = SimpleNamespace(
+        current=lambda _state: SimpleNamespace(requirements=SimpleNamespace(revision=1)),
+        projection=lambda _state: [],
+    )
+    state = {"decision": {"action": {"answer": {"text": text, "evidence_refs": ["r"]}}}}
+    return FlexibleRuntime.repair_fingerprints(stub, state, "MISSING_EVIDENCE", missing, None, reason, None)
+
+
+def test_a_refusal_about_the_wording_still_sees_a_rewrite_as_progress():
+    from ai_service.capabilities.assistant.react.actions import SubmissionReason
+
+    for reason, missing in (
+        (SubmissionReason.PRICE, None),
+        (SubmissionReason.SPEC, None),
+        (None, ["submit_result.explanation"]),
+        (None, ["remove_urls"]),
+    ):
+        old = _fingerprints("Giá 1.000.000 VND", reason=reason, missing=missing)
+        new = _fingerprints("Giá 2.000.000 VND", reason=reason, missing=missing)
+        assert old[1] != new[1], (reason, missing)
+
+
+def test_a_refusal_about_evidence_ignores_the_wording():
+    old = _fingerprints("Chưa có nguồn.", missing=["submit_result.specs"])
+    new = _fingerprints("Không tìm thấy nguồn.", missing=["submit_result.specs"])
+    assert old[0] != new[0] and old[1] == new[1]

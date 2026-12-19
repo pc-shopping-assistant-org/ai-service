@@ -396,13 +396,17 @@ def build_loop_nodes(
         task_indices: list[int] | None = None,
         reason: SubmissionReason | None = None,
         next_actions: list[ActionKind] | None = None,
+        cause: str | None = None,
     ) -> FlexibleState:
         stalled = runtime.stalled(
             state, code, missing,
             task_indices=task_indices, reason=reason, next_actions=next_actions,
         )
         if stalled or state.get("repairs", 0) >= runtime.limits.max_repairs:
-            fallback = _canonical_build_fallback(state) or _unresolved_lookup_fallback(state)
+            fallback = (
+                _canonical_build_fallback(state)
+                or _unresolved_lookup_fallback(state)
+            )
             if fallback is not None:
                 return fallback
         return runtime.repair(
@@ -412,6 +416,7 @@ def build_loop_nodes(
             task_indices=task_indices,
             reason=reason,
             next_actions=next_actions,
+            cause=cause,
         )
 
     def ask_unsupported(state: FlexibleState) -> FlexibleState:
@@ -1557,6 +1562,7 @@ def build_loop_nodes(
                 reason=detail.reason if detail else None,
                 task_indices=exc.task_indices,
                 next_actions=[a for a in ActionKind if a != ActionKind.RESPOND],
+                cause=str(detail) if detail else "Invalid registered task answer",
             )
         except AnswerValidationError as exc:
             logger.warning(
@@ -1577,6 +1583,7 @@ def build_loop_nodes(
                 exc.missing_fields or None,
                 reason=exc.reason,
                 next_actions=non_respond,
+                cause=str(exc),
             )
         except ValueError as exc:
             logger.warning(
@@ -1594,6 +1601,7 @@ def build_loop_nodes(
                     "SEARCH_PROOF_REQUIRED",
                     ["supporting_tool_call_ids", "search_evidence"],
                     next_actions=non_respond,
+                    cause=str(exc),
                 )
             if action.outcome in {"INSUFFICIENT_EVIDENCE", "DEPENDENCY_UNAVAILABLE"}:
                 return repair_or_fallback(
@@ -1608,9 +1616,10 @@ def build_loop_nodes(
                         )
                     ],
                     next_actions=non_respond,
+                    cause=str(exc),
                 )
             return repair_or_fallback(
-                state, "TASK_INCOMPLETE", None, next_actions=non_respond
+                state, "TASK_INCOMPLETE", None, next_actions=non_respond, cause=str(exc)
             )
         return runtime.bounded(
             state,

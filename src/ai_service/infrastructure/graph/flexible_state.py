@@ -91,6 +91,9 @@ FLEXIBLE_GRAPH_VERSION = "native-flexible-react-v2-managed"
 # Repair guidance is static contract text; bound it so a trace stays compact.
 REPAIR_TRACE_MAX_FIELDS = 6
 REPAIR_TRACE_FIELD_CHARS = 160
+# A refusal that names one of these asks the model to rewrite its wording; for every other refusal
+# wording changes nothing the validator looks at, so only the structured submission is compared.
+PROSE_REPAIR_FIELDS = ("submit_result.explanation", "submit_result.text", "remove_urls")
 
 
 class FlexibleModel(Protocol):
@@ -544,6 +547,68 @@ class FlexibleRuntime:
             ]
         return update
 
+    def repair_fingerprints(
+        self,
+        state: FlexibleState,
+        code: Any,
+        missing: list[str] | None,
+        task_indices: list[int] | None,
+        reason: SubmissionReason | None,
+        next_actions: list[ActionKind] | None,
+    ) -> tuple[str, str]:
+        """(full, structural) hashes of what a refused submission and its way forward amount to.
+
+        Call ids are ignored. The full hash covers the whole normalized decision; the structural
+        one leaves out the free text (answer and explanation prose), which only matters when the
+        refusal asks for a rewrite (see `PROSE_REPAIR_FIELDS`, or a price/spec/quote reason).
+        The structural hash is what stall detection compares, so rewording the same refs, calls
+        and bindings is not progress while fixing a factual claim still is. Both are traced.
+        """
+
+        def plain(value: Any, prose: bool) -> Any:
+            if isinstance(value, dict):
+                return {
+                    key: plain(item, prose)
+                    for key, item in value.items()
+                    if key not in {"call_id", "provider_signature"}
+                    and (prose or key != "text")
+                }
+            if isinstance(value, list):
+                return [plain(item, prose) for item in value]
+            return value
+
+        offer = state.get("model_offer") or {}
+
+        def digest(prose: bool) -> str:
+            return canonical_hash(
+                cast(Any, {
+                    "decision": plain(state.get("decision") or {}, prose),
+                    "code": str(code),
+                    "missing": missing or [],
+                    "tasks": task_indices or [],
+                    "reason": reason.name if reason is not None else None,
+                    "next": [a.value for a in next_actions] if next_actions is not None else None,
+                    "offer": [offer.get("tools") or [], offer.get("controls") or []],
+                    "revision": self.current(state).requirements.revision,
+                    "results": [
+                        [entry.call.call_id, entry.result.status, entry.result.evidence_refs]
+                        for entry in self.projection(state)
+                        if entry.result is not None
+                    ],
+                })
+            )
+
+        full = digest(True)
+        prose_matters = reason in {
+            SubmissionReason.PRICE,
+            SubmissionReason.SPEC,
+            SubmissionReason.QUOTE,
+            SubmissionReason.REVIEW,
+        } or any(
+            str(field).startswith(PROSE_REPAIR_FIELDS) for field in (missing or [])
+        )
+        return full, full if prose_matters else digest(False)
+
     def repair_signature(
         self,
         state: FlexibleState,
@@ -553,42 +618,9 @@ class FlexibleRuntime:
         reason: SubmissionReason | None,
         next_actions: list[ActionKind] | None,
     ) -> str:
-        """What a refused submission and its way forward amount to, call ids aside.
-
-        Two refusals with the same signature changed nothing the model could use: the same
-        normalized decision, the same error and open obligation, the same tool results, the same
-        requirements revision and the same offered actions.
-        """
-
-        def plain(value: Any) -> Any:
-            if isinstance(value, dict):
-                return {
-                    key: plain(item)
-                    for key, item in value.items()
-                    if key not in {"call_id", "provider_signature"}
-                }
-            if isinstance(value, list):
-                return [plain(item) for item in value]
-            return value
-
-        offer = state.get("model_offer") or {}
-        return canonical_hash(
-            cast(Any, {
-                "decision": plain(state.get("decision") or {}),
-                "code": str(code),
-                "missing": missing or [],
-                "tasks": task_indices or [],
-                "reason": reason.name if reason is not None else None,
-                "next": [a.value for a in next_actions] if next_actions is not None else None,
-                "offer": [offer.get("tools") or [], offer.get("controls") or []],
-                "revision": self.current(state).requirements.revision,
-                "results": [
-                    [entry.call.call_id, entry.result.status, entry.result.evidence_refs]
-                    for entry in self.projection(state)
-                    if entry.result is not None
-                ],
-            })
-        )
+        return self.repair_fingerprints(
+            state, code, missing, task_indices, reason, next_actions
+        )[1]
 
     def stalled(
         self,
@@ -615,9 +647,10 @@ class FlexibleRuntime:
         task_indices: list[int] | None = None,
         reason: SubmissionReason | None = None,
         next_actions: list[ActionKind] | None = None,
+        cause: str | None = None,
     ) -> FlexibleState:
         count = state.get("repairs", 0) + 1
-        signature = self.repair_signature(
+        full, signature = self.repair_fingerprints(
             state, code, missing, task_indices, reason, next_actions
         )
         stalled = bool(state.get("decision")) and state.get("repair_signature") == signature
@@ -644,6 +677,10 @@ class FlexibleRuntime:
                 for item in (missing or [])[:REPAIR_TRACE_MAX_FIELDS]
             ],
             reason=reason.name if reason is not None else None,
+            # The validator's own static message: why the submission was refused.
+            cause=(cause or "")[:REPAIR_TRACE_FIELD_CHARS] or None,
+            fingerprint=full[:12],
+            structural_fingerprint=signature[:12],
         )
         # The same refusal for the same reason with nothing new is not a retry that can succeed.
         if count > self.limits.max_repairs or stalled:
