@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ai_service.application.activity import RunActivityBroker
 from ai_service.application.call_attempts import AttemptBoundary, ExecutionClaim
+from ai_service.application.ports.web_search import WebSearchClient
 from ai_service.application.use_cases.stateful_conversations import StatefulRunService
 from ai_service.capabilities.assistant.react.action_policy import ActionPolicyConfig
 from ai_service.capabilities.assistant.react.contracts import (
@@ -66,6 +67,7 @@ from ai_service.infrastructure.search.budgeted import (
 )
 from ai_service.infrastructure.search.duckduckgo_adapter import DuckDuckGoSearchAdapter
 from ai_service.infrastructure.search.http_safety import create_external_web_client
+from ai_service.infrastructure.search.tavily_adapter import TavilySearchAdapter
 from ai_service.infrastructure.search.trafilatura_reader import TrafilaturaReader
 
 from .conversation import ConversationExecution
@@ -86,6 +88,11 @@ async def open_build_runtime(
         raise ValueError(
             "Stateful execution requires AI_MODELS_CONFIG_PATH pointing to a YAML model config"
         )
+    tavily_key = settings.tavily_api_key if settings.web_search_provider == "tavily" else None
+    if settings.web_search_provider == "tavily" and (
+        tavily_key is None or not tavily_key.get_secret_value().strip()
+    ):
+        raise ValueError("AI_WEB_SEARCH_PROVIDER=tavily requires AI_TAVILY_API_KEY")
     model_catalog = load_model_catalog(settings.models_config_path.strip())
     provider_registry = ModelProviderRegistry(model_catalog)
     activity_broker = RunActivityBroker()
@@ -100,7 +107,11 @@ async def open_build_runtime(
     )
     # Dedicated external-web HTTP client completely isolated from backend API credentials.
     web_client = create_external_web_client(settings.request_timeout_seconds)
-    web_search = DuckDuckGoSearchAdapter(settings, client=web_client)
+    web_search: WebSearchClient = (
+        TavilySearchAdapter(tavily_key, client=web_client)
+        if tavily_key is not None
+        else DuckDuckGoSearchAdapter(settings, client=web_client)
+    )
     web_reader = TrafilaturaReader(settings, client=web_client)
     source_policy = ResearchSourcePolicy.model_validate(
         {"allow_general_fallback": True} | (settings.web_research_sources or {})
