@@ -41,6 +41,7 @@ from .submissions import (
     is_missing_comparison_result,
     is_negative_lookup_result,
     is_unavailable_tool_result,
+    is_unresolved_lookup_result,
     only_other_models,
 )
 from .task_dependencies import check_task_dependencies
@@ -62,6 +63,11 @@ def _is_failed_web_result(item: ToolResult) -> bool:
     if item.tool not in _WEB_RESEARCH_TOOLS:
         return False
     return is_negative_lookup_result(item) or is_unavailable_tool_result(item)
+
+
+def _is_unresolved_web_result(item: ToolResult) -> bool:
+    """Failed, or a partial research that left subjects uncovered (an answered part may cite it)."""
+    return item.tool in _WEB_RESEARCH_TOOLS and is_unresolved_lookup_result(item)
 
 
 def _is_partial_evidence_negative(
@@ -748,14 +754,17 @@ def validate_final_answer(
             elif part.outcome in {"ANSWERED", "BUILT"}:
                 for call_id in part.supporting_tool_call_ids:
                     item = by_id.get(call_id)
-                    if item is not None and _is_failed_web_result(item):
+                    if item is not None and _is_unresolved_web_result(item):
                         _add_unresolved(item)
     elif (
         action.outcome in {"ANSWERED", "BUILT"} or partial_negative
     ) and action.supporting_tool_call_ids:
         for call_id in action.supporting_tool_call_ids:
             item = by_id.get(call_id)
-            if item is not None and _is_failed_web_result(item):
+            if item is not None and (
+                _is_failed_web_result(item)
+                or (action.outcome in {"ANSWERED", "BUILT"} and _is_unresolved_web_result(item))
+            ):
                 _add_unresolved(item)
     if candidates and (
         result.status == "COMPLETED"

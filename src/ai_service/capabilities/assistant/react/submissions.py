@@ -283,13 +283,23 @@ def is_unresolved_lookup_result(result: ToolResult) -> bool:
     not cover (`missing_subjects`). A partial result is not a tool failure and keeps the
     evidence it did gather; this only says the lane has not settled every subject.
     """
-    if is_negative_lookup_result(result) or is_unavailable_tool_result(result):
-        return True
-    payload = result.result
+    return (
+        is_negative_lookup_result(result)
+        or is_unavailable_tool_result(result)
+        or is_partial_research_result(result)
+    )
+
+
+def is_partial_research_result(result: ToolResult) -> bool:
+    """A completed research that read some subjects and names others it could not cover.
+
+    One where nothing was readable is a negative lookup instead (see `is_negative_lookup_result`).
+    """
     return (
         result.status == "COMPLETED"
-        and isinstance(payload, ResearchResult)
-        and any(section.missing_subjects for section in payload.sections)
+        and isinstance(result.result, ResearchResult)
+        and any(section.missing_subjects for section in result.result.sections)
+        and not is_negative_lookup_result(result)
     )
 
 
@@ -791,8 +801,18 @@ def resolve_result_selection(
             )
         )
     ]
-    # Selecting a canonical result by call ID/build ref also selects its evidence.
-    # Do not require the model to copy the same reference into a second field.
+    # Selecting a canonical result by call ID/build ref also selects its evidence, and citing
+    # evidence of a research that left subjects uncovered also selects that research: the
+    # runtime already knows what it could not cover, so the model need not declare it.
+    if refs:
+        partial = [
+            record.call.call_id
+            for record in selected
+            if record.call.call_id not in ids
+            and record.result
+            and is_partial_research_result(record.result)
+        ]
+        ids = [*ids, *partial][:MAX_SUPPORTING_CALL_IDS]
     updates: dict[str, object] = {}
     if ids != selection.supporting_tool_call_ids:
         updates["supporting_tool_call_ids"] = ids

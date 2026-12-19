@@ -2,7 +2,7 @@
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from uuid import UUID
 
@@ -310,6 +310,13 @@ class EvidenceNeed:
     catalog_ok: bool = True
     # True when the lookup's own tools came back empty and the store's reads were opened for it.
     disclosed: bool = False
+    # Models of the subject that a cited, partial research already reported as uncovered. They
+    # are settled by that honest report; the evidence must stand on the rest.
+    settled: frozenset[str] = frozenset()
+
+    @property
+    def models(self) -> frozenset[str]:
+        return frozenset(_models(self.subject) - self.settled)
 
     @property
     def tool(self) -> ToolName:
@@ -345,7 +352,6 @@ def disclosed_needs(
     identity checks of `_supports` still apply (a disclosed need must also be covered whole,
     see `_covers_subject`, and must name a model the store can be checked against).
     """
-    from dataclasses import replace
 
     current = [i for i in ledger if i.constraints_revision == context.requirements.revision]
     return [
@@ -371,7 +377,7 @@ def _covers_subject(
     need: EvidenceNeed, ledger: Sequence[ToolResult], answers: list[AnswerCandidate]
 ) -> bool:
     """A disclosed need names parts the answer must all stand on (never one of two)."""
-    wanted = _models(need.subject)
+    wanted = need.models
     refs = {ref for answer in answers for ref in answer.evidence_refs}
     named: set[str] = set()
     for item in ledger:
@@ -462,7 +468,6 @@ def _beyond_the_route(route: RouteProjection, context: ToolContext) -> list[Evid
     need from another family than the clause already has; it never repeats or contradicts the
     route's own need.
     """
-    from dataclasses import replace
 
     from .action_policy import _LANES, RequestIntent
 
@@ -672,7 +677,7 @@ def _supports(
         )
     if not need.tools - _CATALOG_READS:
         return False
-    models = _models(need.subject)
+    models = need.models
     # An empty set is not a verified subject: a driver lookup must name the device it is for.
     if not models and need.tools & _COMPONENT_BOUND:
         return False
@@ -933,6 +938,35 @@ def _unresolved_covers(
     return same_tool_need_count == 1
 
 
+def _settled_models(
+    need: EvidenceNeed,
+    unresolved: Sequence[ToolRecord | ToolResult],
+    context: ToolContext,
+    cited_refs: set[str],
+) -> frozenset[str]:
+    """Models of the need that cited partial research names as uncovered (never invented).
+
+    Only research the answer actually stands on counts: its pages are cited, so the answer is
+    rendered as partial (see `validate_answer`) rather than as a complete result.
+    """
+    asked = _models(need.subject)
+    settled: set[str] = set()
+    for entry in unresolved:
+        item = entry.result if isinstance(entry, ToolRecord) else entry
+        if (
+            item is None
+            or item.tool not in need.tools
+            or item.constraints_revision != context.requirements.revision
+            or not isinstance(item.result, ResearchResult)
+            or cited_refs.isdisjoint(item.evidence_refs)
+        ):
+            continue
+        for section in item.result.sections:
+            for subject in section.missing_subjects or ():
+                settled |= _models(_fold(subject))
+    return frozenset(settled & asked)
+
+
 def _answers_for(
     need: EvidenceNeed,
     answers: list[AnswerCandidate],
@@ -1102,6 +1136,11 @@ def require_evidence(
                 for entry in unresolved
             ):
                 continue
+            settled = _settled_models(
+                need, unresolved, context, {r for a in answers for r in a.evidence_refs}
+            )
+            if settled:
+                need = replace(need, settled=settled)
         # A lookup is satisfied by the answer of its own task. Without a task mapping the
         # answers are pooled, as before.
         scoped = _answers_for(need, answers, answer_tasks)

@@ -78,7 +78,7 @@ from ai_service.capabilities.assistant.react.submissions import (
     ResultSelection,
     SubmissionContractError,
     catalog_choices,
-    is_negative_lookup_result,
+    is_unresolved_lookup_result,
 )
 from ai_service.capabilities.assistant.source_quotes import (
     project_requirement_draft,
@@ -578,11 +578,11 @@ def _compact_submission(
         row.result and isinstance(row.result.result, BuildResult) for row in records
     ):
         fields.pop("build_ref")
-    if any(row.result and (not row.result.evidence_refs or is_negative_lookup_result(row.result)) for row in records) or any(
+    if any(row.result and (not row.result.evidence_refs or is_unresolved_lookup_result(row.result)) for row in records) or any(
         choice.ref is None for choice in catalog_choices(records, context, context.task_message or "")
     ):
         fields["calls"]["description"] = (
-            "Cite empty or unavailable lookups by call ID. Keep verified product refs when research fails."
+            "Cite empty, unavailable or partial lookups by call ID. Keep verified refs when research is incomplete."
         )
     else:
         fields.pop("calls")
