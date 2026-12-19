@@ -562,14 +562,6 @@ def _compact_submission(
     item = results["items"]
     fields = item["properties"]
     fields["explanation"]["description"] = "Answer in the user's language. No URLs."
-    if "specs" in fields and context.route is not None and context.route.attributes_for(None):
-        # The router read attributes the user asked about, so the generic "optional" wording
-        # would contradict the validator that requires each one bound (or reported missing).
-        fields["specs"]["description"] = (
-            "Required: the user asked about attributes. One N:key per requested attribute and "
-            "cited product (N = 1-based position in refs), or N: when that product lacks it. "
-            "List no other keys."
-        )
     if context.saved_build or any(row.result and row.result.evidence_refs for row in records):
         fields["refs"]["description"] = "Select evidence_ref values from the observations."
     else:

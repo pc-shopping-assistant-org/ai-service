@@ -11,10 +11,8 @@ from ai_service.capabilities.assistant.react.contracts import (
     MAX_CATALOG_FIELDS_PER_PRODUCT,
     AnswerCandidate,
     CatalogBinding,
-    RouteProjection,
 )
 from ai_service.capabilities.assistant.react.model_contracts import (
-    ResultInput,
     ResultSubmissionInput,
 )
 from ai_service.capabilities.assistant.react.submissions import (
@@ -24,7 +22,6 @@ from ai_service.capabilities.assistant.react.submissions import (
     derive_final_action,
 )
 from ai_service.infrastructure.providers.react_model import (
-    _compact_submission,
     _submission_error_hint,
 )
 
@@ -109,25 +106,6 @@ def test_scoped_keys_stay_bound_to_the_product_at_their_position() -> None:
     )
     with pytest.raises(SubmissionContractError, match=only_first):
         derive_final_action(submission, [record], context=ctx)
-
-
-def test_the_specs_description_is_required_when_the_route_read_attributes() -> None:
-    schema = ResultSubmissionInput.model_json_schema()
-    schema = {"properties": {"results": schema["properties"]["results"]}, }
-    item = ResultInput.model_json_schema()
-    wire = {"properties": {"results": {"items": item}}}
-    ctx = make_context("Vỏ case hỗ trợ ATX không?").model_copy(
-        update={"route": RouteProjection(attributes=["ATX"])}
-    )
-    _compact_submission(wire, [], ctx)
-    assert wire["properties"]["results"]["items"]["properties"]["specs"]["description"].startswith(
-        "Required"
-    )
-    plain = {"properties": {"results": {"items": ResultInput.model_json_schema()}}}
-    _compact_submission(plain, [], make_context("Tư vấn tai nghe."))
-    assert plain["properties"]["results"]["items"]["properties"]["specs"]["description"].startswith(
-        "Optional"
-    )
 
 
 def test_catalog_bindings_share_the_derived_cap() -> None:

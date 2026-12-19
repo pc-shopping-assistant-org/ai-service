@@ -237,8 +237,9 @@ def catalog_fields(
 
     `asked` says the task's own attribute slots (see `attributes_for`) requested specs. A product
     with no specifications is only reported missing then when no product of its task has any, so a
-    sibling the user did not ask about is never flagged. Whether a requested attribute was bound at
-    all is a task-level question (`attributes_unanswered`), not a per-product one.
+    sibling the user did not ask about is never flagged. The router's attribute slots are advice:
+    they never require a binding (nothing could verify one), only an explicit report of missing
+    data does.
     """
     from .outcomes import AnswerValidationError
 
@@ -267,19 +268,6 @@ def catalog_fields(
         (general_spec_request or asked) and None in bound
     ) or no_data
     return fields, missing
-
-
-def attributes_unanswered(slots: Sequence[str], candidate: AnswerCandidate) -> bool:
-    """The user asked for attributes, yet the answer binds nothing and reports no gap.
-
-    This is acknowledgement, not verification. The contract has no field linking a binding to the
-    slot it answers or to the product it is about, so neither "this key answers that slot" nor "this
-    product was asked about" can be checked, and the number of keys proves nothing (two slots may
-    name one key; one key may answer two). What is verified elsewhere: the key exists on the cited
-    product and the value shown is the snapshot's. An explicit missing report (key None) is never
-    completion: `catalog_fields` turns it into the spec-missing outcome.
-    """
-    return bool(slots) and not candidate.catalog_bindings and not candidate.specs
 
 
 def _os(text: str) -> set[str]:
@@ -649,7 +637,7 @@ def _catalog(
                 need.clause, answer, product, catalog_only=True, asked=bool(slots),
                 scope=products,
             )
-            if missing or attributes_unanswered(slots, answer):
+            if missing:
                 continue
         return True
     return False
@@ -752,8 +740,6 @@ def requests_catalog_specs(
 ) -> bool:
     """Return True only when the user explicitly asks for technical specs/attributes,
     not general product listing, price/availability, or open-ended comparisons."""
-    if context is not None and context.route is not None and context.route.attributes_for(None):
-        return True  # the router read an ATTRIBUTE the wording floor may not know
     folded = _fold(message)
     if _attributes(folded, _REQUESTED_ATTRIBUTES) - {"nvme"}:
         return True

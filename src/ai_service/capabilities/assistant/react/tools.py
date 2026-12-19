@@ -814,13 +814,16 @@ def _verify_catalog_explanation_grounding(
                 )
     normalized_names = [_normalize_hardware_text(p.name) for p in products]
     token_sets = [set(_MODEL_DIGIT_TOKEN_RE.findall(name)) for name in normalized_names]
+    # A model token names a product, or the colour variants of one model; a token every cited
+    # product carries (a shared series) names none of them.
     unique_tokens = [
         {
             tok
             for tok in tokens
             if len(tok) >= 3
             and not _SPEC_UNIT_TOKEN_RE.fullmatch(tok)
-            and sum(1 for other in token_sets if tok in other) == 1
+            and (carriers := sum(1 for other in token_sets if tok in other)) >= 1
+            and (carriers < len(token_sets) or len(token_sets) == 1)
         }
         for tokens in token_sets
     ]
@@ -833,10 +836,16 @@ def _verify_catalog_explanation_grounding(
         if not line:
             continue
         clauses = [c.strip() for c in re.split(r"(?<=[.;!?])\s+(?!\d)", line) if c.strip()]
+        names_subject = False
         for clause in clauses:
             matched = _match_segment_products(clause, products, normalized_names, unique_tokens)
             if matched:
-                active_targets = matched
+                # The first product a line names is its subject and the heading of the lines
+                # that follow; a later mention in the same line is a comparison ("similar to
+                # X"), checked against its own product but not a new heading.
+                if not names_subject:
+                    active_targets = matched
+                    names_subject = True
                 segments.append((clause, matched))
             else:
                 segments.append((clause, active_targets))
@@ -1295,7 +1304,6 @@ def validate_answer(
             continue
 
     from .evidence_requirements import (
-        attributes_unanswered,
         catalog_fields,
         requests_general_catalog_specs,
     )
@@ -1338,18 +1346,6 @@ def validate_answer(
     task_message = context.task_message or ""
     general_spec_request = requests_general_catalog_specs(task_message)
     slots = context.route.attributes_for(None) if context.route is not None else []
-    if catalog_only and fallback_catalog_products and attributes_unanswered(slots, candidate):
-        # The user asked for attributes; bind each to a catalog key or report it missing.
-        raise AnswerValidationError(
-            "Bind each requested attribute to a catalog key, or report it missing",
-            repair_code="MISSING_EVIDENCE",
-            missing_fields=[
-                (
-                    "submit_result.specs: bind each requested attribute as N:key "
-                    "(N = 1-based position in refs), or N: when that product lacks it"
-                )
-            ],
-        )
     if fallback_catalog_products and (catalog_only or bindings or candidate.specs):
         targets = {pid for task in required for pid in task.product_ids}
         for product in fallback_catalog_products:

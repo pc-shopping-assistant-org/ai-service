@@ -30,7 +30,6 @@ from ai_service.capabilities.assistant.react.contracts import (
     ToolName,
 )
 from ai_service.capabilities.assistant.react.evidence_requirements import (
-    attributes_unanswered,
     catalog_fields,
     evidence_needs,
     requests_catalog_specs,
@@ -138,13 +137,16 @@ def test_a_slot_outside_every_clause_is_not_enforced_across_several_tasks():
 
 
 def test_the_number_of_slots_never_changes_what_is_required():
-    """Case H: acknowledgement is all the contract can verify, so naming a slot twice adds nothing."""
+    """Case H: a slot is advice, so naming it twice adds nothing (nor does naming it once)."""
     message = "Cho tôi biết TDP của RTX 4070, tức TDP đó là bao nhiêu?"
     once = routed(message, [("HARDWARE", message)], ("ATTRIBUTE", "TDP"))
     twice = routed(message, [("HARDWARE", message)], ("ATTRIBUTE", "TDP"), ("ATTRIBUTE", "TDP"))
-    candidate = AnswerCandidate(text="x", evidence_refs=["catalog:1"])
+    ctx = context()
+    answers = []
     for projection in (once, twice):
-        assert attributes_unanswered(projection.attributes_for(None), candidate) is True
+        ctx.route = projection
+        answers.append(requests_catalog_specs(message, ctx))
+    assert answers[0] == answers[1] == requests_catalog_specs(message, None)
 
 
 # --- coverage: what the validator requires ---------------------------------------------------
@@ -188,16 +190,18 @@ def test_case_b_one_key_for_two_slots_is_acknowledgement_when_the_floor_does_not
     assert both.status == "COMPLETED" and "2475MHz" in both.text
     one = submit(MESSAGE_B_UNKNOWN, ctx, records, [product], "1:tdp")
     assert one.status == "COMPLETED" and "2475MHz" not in one.text
-    with pytest.raises(AnswerValidationError):  # nothing bound and nothing reported is a repair
-        submit(MESSAGE_B_UNKNOWN, ctx, records, [product])
+    # Nothing bound and nothing reported: the slot is advice, so this is no repair (only a
+    # wording-floor key or an explicit gap report can make an answer incomplete).
+    assert submit(MESSAGE_B_UNKNOWN, ctx, records, [product]).status == "COMPLETED"
 
 
-def test_case_b_omitting_every_binding_cannot_hide_a_requested_attribute():
+def test_case_b_omitting_every_binding_is_no_repair_and_the_floor_still_shows_its_keys():
     product = gpu("RTX 4070", tdp="200W", vram="12GB")
     route = routed(MESSAGE_B, [("HARDWARE", MESSAGE_B)], ("ATTRIBUTE", "TDP"), ("ATTRIBUTE", "VRAM"))
     ctx, records = turn(MESSAGE_B, [product], route)
-    with pytest.raises(AnswerValidationError):
-        submit(MESSAGE_B, ctx, records, [product])
+    answer = submit(MESSAGE_B, ctx, records, [product])
+    assert answer.status == "COMPLETED"
+    assert "200W" in answer.text and "12GB" in answer.text  # the wording floor requires both keys
 
 
 MESSAGE_A = "So sánh RTX 4060 với RTX 4070, riêng RTX 4070 cho tôi biết thêm TDP và VRAM."
@@ -230,8 +234,10 @@ def test_case_g_a_sibling_without_specifications_is_flagged_only_when_nothing_ca
     assert answer.status == "COMPLETED" and "Catalog chưa đủ dữ liệu" not in answer.text
     both_bare = [bare, gpu("RTX 4070")]
     ctx, records = turn(message, both_bare, route, compare=True)
-    with pytest.raises(AnswerValidationError):
-        submit(message, ctx, records, both_bare)  # nothing bound, nothing in the catalog
+    # Nothing in the catalog can answer: a determined gap, so the answer is UNRESOLVED, not failed.
+    unresolved = submit(message, ctx, records, both_bare)
+    assert unresolved.status == "UNRESOLVED"
+    assert unresolved.reason == "PRODUCT_FOUND_BUT_SPEC_MISSING"
 
 
 def test_case_c_a_bound_key_is_checked_to_exist_not_to_mean_the_attribute():
@@ -278,32 +284,36 @@ def test_case_i_without_a_route_the_wording_floor_decides_what_was_asked():
     assert requests_catalog_specs("Cho mình xem CPU", ctx) is False
 
 
-def test_a_slot_adds_the_requirement_the_floor_does_not_recognise():
+def test_a_slot_alone_never_requires_a_binding_but_an_explicit_gap_report_still_counts():
     product = cpu()
     message = "Xung nhịp của nó là bao nhiêu?"
     route = routed(message, [("HARDWARE", message)], ("ATTRIBUTE", "xung nhịp"))
+    ctx = context()
+    ctx.route = route
+    # Advice from the router never forces the spec menu: only what the user's wording asks does.
+    assert requests_catalog_specs(message, ctx) is requests_catalog_specs(message, None)
     candidate = AnswerCandidate(text="x", evidence_refs=[product.evidence_ref])
-    assert attributes_unanswered(route.attributes_for(None), candidate) is True
-    bound = candidate.model_copy(
-        update={"catalog_bindings": [CatalogBinding(ref=product.evidence_ref, key="cores")]}
+    _, unbound_missing = catalog_fields(
+        message, candidate, product, catalog_only=True, asked=True, scope=[product]
     )
-    assert attributes_unanswered(route.attributes_for(None), bound) is False
+    assert unbound_missing is False  # nothing bound and nothing reported: no determined gap
     reported = candidate.model_copy(
         update={"catalog_bindings": [CatalogBinding(ref=product.evidence_ref, key=None)]}
     )
-    assert attributes_unanswered(route.attributes_for(None), reported) is False
+    _, reported_missing = catalog_fields(
+        message, reported, product, catalog_only=True, asked=True, scope=[product]
+    )
+    assert reported_missing is True  # a report of missing data is never completion
 
 
 def test_a_routed_turn_without_slots_adds_no_requirement():
     message = "Cho mình xem CPU"
     route = routed(message, [("SEARCH", message)])
-    candidate = AnswerCandidate(text="x", evidence_refs=["catalog:1"])
-    assert attributes_unanswered(route.attributes_for(None), candidate) is False
     ctx = context()
     ctx.route = route
     assert requests_catalog_specs(message, ctx) is False
     ctx.route = routed(message, [("SEARCH", message)], ("ATTRIBUTE", "luồng"))
-    assert requests_catalog_specs(message, ctx) is True
+    assert requests_catalog_specs(message, ctx) is False  # the slot is advice, not a requirement
 
 
 @pytest.mark.parametrize(
@@ -326,11 +336,10 @@ def test_the_floor_only_searches_inside_a_clause_that_spans_several_sentences(me
 
 
 def test_the_attribute_slot_reaches_every_submission_mode_the_same_way():
-    """A requested attribute is enforced in each mode, by the mechanism that mode has.
+    """The router's attribute slot is advice in every submission mode: it requires no binding.
 
-    NATIVE and COMPACT keep `specs` optional in the schema and the validator rejects an answer that
-    binds nothing. CONSTRAINED makes `specs` required once the evidence menu is offered, so the
-    answer cannot be assembled without one. Without a slot, `specs=[]` completes in every mode.
+    NATIVE, COMPACT and CONSTRAINED all keep `specs` optional, so an answer that binds nothing is
+    judged only by its factual grounding, with or without a slot.
     """
     from test_catalog_recommendation_rendering import (
         ActionKind,
@@ -390,8 +399,8 @@ def test_the_attribute_slot_reaches_every_submission_mode_the_same_way():
     assert "specs" not in constrained_item()["required"]
     assert outcome("native") == outcome("constrained") == "COMPLETED"  # nothing asked, nothing owed
     ctx.route = asked
-    assert "specs" in constrained_item()["required"]
-    assert outcome("native") == outcome("constrained") == "REPAIR"  # asked: both modes refuse
+    assert "specs" not in constrained_item()["required"]
+    assert outcome("native") == outcome("constrained") == "COMPLETED"  # asked: still only advice
 
 
 # --- isolation between registered tasks, through the production multi-task validator ----------
@@ -476,29 +485,24 @@ def results(cpu_, headset, *, first, second):
     ]
 
 
-def test_an_attribute_asked_in_one_task_is_enforced_there_and_only_there():
-    from ai_service.capabilities.assistant.react.outcomes import InvalidTaskAnswer
-
+def test_an_unanswered_slot_fails_no_task_and_a_gap_report_stays_with_its_own_task():
     ctx, records, ledger, cpu_, headset = two_tasks(slot_in=0)
-    unanswered = results(cpu_, headset, first=[], second=[])
-    with pytest.raises(InvalidTaskAnswer) as raised:
-        validate_tasks(ctx, records, ledger, unanswered)
-    assert raised.value.task_indices == [0]  # the headset task is not asked for TDP
+    advice_only = validate_tasks(ctx, records, ledger, results(cpu_, headset, first=[], second=[]))
+    assert [o.status for o in advice_only.task_outcomes] == ["COMPLETED", "COMPLETED"]
     answered = results(cpu_, headset, first=["1:tdp_watts"], second=[])
     done = validate_tasks(ctx, records, ledger, answered)
     assert [o.status for o in done.task_outcomes] == ["COMPLETED", "COMPLETED"]
+    # The model reports a determined gap for the CPU task only: that task alone is unresolved.
+    reported = validate_tasks(ctx, records, ledger, results(cpu_, headset, first=["1:"], second=[]))
+    assert [o.status for o in reported.task_outcomes] == ["UNRESOLVED", "COMPLETED"]
 
 
-def test_a_second_tasks_attribute_does_not_bind_the_first_task():
-    from ai_service.capabilities.assistant.react.outcomes import InvalidTaskAnswer
-
+def test_a_second_tasks_gap_report_does_not_touch_the_first_task():
     ctx, records, ledger, cpu_, headset = two_tasks(slot_in=1)
-    with pytest.raises(InvalidTaskAnswer) as raised:
-        validate_tasks(
-            ctx, records, ledger,
-            results(cpu_, headset, first=["1:tdp_watts"], second=[]),
-        )
-    assert raised.value.task_indices == [1]  # the CPU task is not asked for battery life
+    reported = validate_tasks(
+        ctx, records, ledger, results(cpu_, headset, first=["1:tdp_watts"], second=["1:"])
+    )
+    assert [o.status for o in reported.task_outcomes] == ["COMPLETED", "UNRESOLVED"]
     done = validate_tasks(
         ctx, records, ledger,
         results(cpu_, headset, first=["1:tdp_watts"], second=["1:gear_battery_life"]),
