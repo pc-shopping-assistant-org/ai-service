@@ -526,6 +526,17 @@ def selected_answer(
     )
 
 
+def catalog_item_identity(ref: str) -> str | None:
+    """`catalog:<kind>:<id>` of a digest-qualified catalog ref, else None.
+
+    Refs are typed identifiers with a fixed shape; this reads their fields, not prose.
+    """
+    parts = ref.split(":")
+    if len(parts) != 4 or parts[0] != "catalog" or not all(parts):
+        return None
+    return ":".join(parts[:3])
+
+
 def resolve_result_selection(
     selection: ResultSelection,
     records: list[ToolRecord],
@@ -579,6 +590,15 @@ def resolve_result_selection(
                     build_alias_to_ref.setdefault(
                         f"catalog:variant:{part_id}", canonical_ref
                     )
+
+    # A catalog ref is `catalog:<kind>:<id>:<digest>`. Naming an item without its digest is
+    # unambiguous when the current ledger holds exactly one snapshot of it, so the runtime
+    # supplies the digest it already stored. A digest that is present is never second-guessed.
+    refs_by_identity: dict[str, set[str]] = {}
+    for known in known_refs:
+        identity = catalog_item_identity(known)
+        if identity is not None:
+            refs_by_identity.setdefault(identity, set()).add(known)
 
     # Map each readable page's evidence_ref to (page_content, segmentation_version, passages_by_id, has_passages).
     # NEVER re-chunk legacy pages with the current chunker when original segmentation is unknown:
@@ -670,7 +690,10 @@ def resolve_result_selection(
             return resolved[0]
         if ref in known_refs:
             return ref
-        return build_alias_to_ref.get(ref, ref)
+        if ref in build_alias_to_ref:
+            return build_alias_to_ref[ref]
+        snapshots = refs_by_identity.get(ref, set())
+        return next(iter(snapshots)) if len(snapshots) == 1 else ref
 
     raw_normalized_refs = [_normalize_ref(ref) for ref in selection.evidence_refs]
     normalized_refs = list(dict.fromkeys(raw_normalized_refs))
