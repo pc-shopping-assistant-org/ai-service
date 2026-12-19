@@ -58,6 +58,10 @@ class BenchmarkConfig:
         BENCHMARK_ROOT / "fixtures" / "common_web_evidence.json"
     )
     output_dir: Path = BENCHMARK_ROOT / "results" / "runs"
+    # "frozen" (default) serves the snapshot; "live" reads the production catalog over GET.
+    catalog_mode: str = "frozen"
+    live_gateway_url: str = ""
+    live_cache_path: Path | None = None
 
     def web_evidence_path_for_suite(self, suite: str) -> Path:
         if suite in {"smoke", "common", "unseen_holdout"}:
@@ -76,6 +80,10 @@ class BenchmarkConfig:
             errors.append(f"Core suite manifest not found: {self.core_manifest_path}")
         if not self.catalog_path.is_file():
             errors.append(f"Catalog fixture not found: {self.catalog_path}")
+        if self.catalog_mode not in {"frozen", "live"}:
+            errors.append("BENCHMARK_CATALOG_MODE must be frozen or live")
+        if self.catalog_mode == "live" and not self.live_gateway_url:
+            errors.append("BENCHMARK_LIVE_GATEWAY is required when BENCHMARK_CATALOG_MODE=live")
         if self.repetitions < 1:
             errors.append("BENCHMARK_REPETITIONS must be >= 1")
         if self.max_react_turns < 1:
@@ -182,6 +190,13 @@ def load_config() -> BenchmarkConfig:
         repetitions=int(os.getenv("BENCHMARK_REPETITIONS", "1")),
         output_dir=Path(
             os.getenv("BENCHMARK_OUTPUT_DIR", str(BENCHMARK_ROOT / "results" / "runs"))
+        ),
+        catalog_mode=os.getenv("BENCHMARK_CATALOG_MODE", "frozen").strip().lower(),
+        live_gateway_url=os.getenv("BENCHMARK_LIVE_GATEWAY", "").strip(),
+        live_cache_path=(
+            Path(os.environ["BENCHMARK_LIVE_CACHE"]).expanduser()
+            if os.getenv("BENCHMARK_LIVE_CACHE")
+            else None
         ),
         web_evidence_path=Path(
             os.getenv(
