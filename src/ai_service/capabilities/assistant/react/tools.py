@@ -2,6 +2,7 @@
 
 import logging
 import re
+from collections import Counter
 from collections.abc import Sequence
 from decimal import Decimal, InvalidOperation
 from typing import TypedDict
@@ -931,6 +932,49 @@ def matches_source_content(quote: str, content: str) -> bool:
     return True
 
 
+EVIDENCE_REF_HINT_ITEMS = 3
+EVIDENCE_REF_HINT_VALID_REFS = 6
+
+
+def _evidence_ref_hints(candidate: AnswerCandidate, known: set[str]) -> list[str]:
+    """Which submitted refs were refused, and the refs the ledger actually holds.
+
+    Bounded (a few refs, never the ledger). A refused ref is paired with the valid refs of the
+    same catalog item when there are any, so a wrong digest points at the right ref; refs for
+    items the ledger does not hold are answered with a short sample of what it does hold.
+    """
+    submitted = candidate.evidence_refs
+    duplicated = [ref for ref, count in Counter(submitted).items() if count > 1]
+    unknown = [ref for ref in dict.fromkeys(submitted) if ref not in known]
+    by_item: dict[str, list[str]] = {}
+    for ref in sorted(known):
+        item = ":".join(ref.split(":")[:3])
+        by_item.setdefault(item, []).append(ref)
+    hints = [
+        f"Repeated reference, cite it once: {ref}"
+        for ref in duplicated[:EVIDENCE_REF_HINT_ITEMS]
+    ]
+    unmatched = False
+    for ref in unknown[:EVIDENCE_REF_HINT_ITEMS]:
+        valid = by_item.get(":".join(ref.split(":")[:3]), []) if ref.startswith("catalog:") else []
+        if valid:
+            hints.append(
+                f"Not current evidence: {ref}. Valid ref for this item: {'; '.join(valid[:2])}"
+            )
+        else:
+            unmatched = True
+            hints.append(f"Not current evidence: {ref}")
+    if unmatched:
+        sample = sorted(known)[:EVIDENCE_REF_HINT_VALID_REFS]
+        hints.append(
+            "Cite only refs returned by this turn's tools, copied exactly. "
+            f"Current refs ({len(sample)} of {len(known)}): {'; '.join(sample)}"
+            if sample
+            else "No evidence is current for this request: call a tool before citing refs."
+        )
+    return hints
+
+
 def validate_answer(
     candidate: AnswerCandidate,
     ledger: list[ToolResult],
@@ -967,7 +1011,7 @@ def validate_answer(
         raise AnswerValidationError(
             "Unknown or duplicate evidence reference",
             repair_code="MISSING_EVIDENCE",
-            missing_fields=["submit_result.refs"],
+            missing_fields=["submit_result.refs", *_evidence_ref_hints(candidate, known)],
         )
     selected_entries = [
         item for item in results if selected.intersection(item.evidence_refs)
