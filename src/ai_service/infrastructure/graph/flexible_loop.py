@@ -1454,7 +1454,7 @@ def build_loop_nodes(
                     ActionKind.ASK_CLARIFICATION,
                 ],
             )
-        unresolved = runtime.unresolved_tasks(state)
+        unresolved = runtime.unresolved_task_hints(state)
         if unresolved:
             return repair_or_fallback(
                 state,
@@ -1609,6 +1609,8 @@ def build_loop_nodes(
             "ledger": [item.model_dump(mode="json") for item in entries],
             "phase": ReActPhase.TOOL_COMMITTED.code,
         }
+        # Evidence read by ReAct may close a subject the eager lookup left open.
+        update |= runtime.settled_resolution(state | update) or {}
         if not state.get("repair_feedback"):
             previous: dict[str, set[str]] = {}
             for entry in project_current_tools(entries, ctx):

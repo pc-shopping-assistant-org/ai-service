@@ -95,7 +95,10 @@ async def test_pending_subjects_cannot_be_completed_by_generic_answer():
                     }
                 )
             assert repair.code == "TASK_INCOMPLETE"
-            assert repair.missing_fields == ["NOT_FOUND"]
+            assert repair.missing_fields == [
+                "NOT_FOUND: RTX 4060",
+                "NOT_FOUND: RTX 4070",
+            ]
             return FlexibleDecision(
                 action={
                     "kind": "ASK_CLARIFICATION",

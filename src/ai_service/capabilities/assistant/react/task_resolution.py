@@ -1,5 +1,7 @@
 """Resolve source-bound task proposals before the model can choose tools."""
 
+from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Literal, Protocol
 from uuid import UUID
 
@@ -256,6 +258,92 @@ async def resolve_tasks(
     selected = {
         (item.task_index, item.subject_index): item.product_id for item in bindings
     }
+    outcomes: dict[tuple[int, int], _Subject] = {}
+    for task_index, task in enumerate(tasks):
+        if task.kind != "COMPARE":
+            continue
+        for subject_index, subject in enumerate(task.subjects):
+            matches = [
+                ProductEvidence.model_validate(p.model_dump())
+                for p in await catalog.resolve(
+                    mentions.get((task_index, subject_index), subject.quote)
+                )
+            ]
+            if len(matches) > 100 or len({p.product_id for p in matches}) != len(
+                matches
+            ):
+                raise ValueError("Invalid canonical task candidate set")
+            outcomes[(task_index, subject_index)] = _eager_outcome(
+                task_index,
+                subject_index,
+                subject.quote,
+                matches,
+                selected.get((task_index, subject_index)),
+            )
+    return _assemble(tasks, state, saved_build_ref, outcomes)
+
+
+@dataclass
+class _Subject:
+    """How one compared subject stands: bound to a product, left open, or both."""
+
+    binding: TaskProductSelectionV1 | None = None
+    pending: PendingTask | None = None
+
+
+def _eager_outcome(
+    task_index: int,
+    subject_index: int,
+    mention: str,
+    matches: list[ProductEvidence],
+    chosen: UUID | None,
+) -> _Subject:
+    if chosen is not None:
+        # Preserve the binding even if unavailable, so we cannot silently
+        # select the one remaining match during a later continuation.
+        binding = TaskProductSelectionV1(
+            task_index=task_index, subject_index=subject_index, product_id=chosen
+        )
+        if chosen in {p.product_id for p in matches}:
+            return _Subject(binding)
+        return _Subject(
+            binding,
+            PendingTask(
+                task_index=task_index,
+                subject_index=subject_index,
+                reason="SELECTED_PRODUCT_UNAVAILABLE",
+                candidates=matches,
+            ),
+        )
+    # A substring lookup over-matches a longer model ("7600X" is inside "7600X3D"); the
+    # model number the user named decides which of those matches it can still be.
+    from .evidence_requirements import identity_narrowed
+
+    matches = identity_narrowed(mention, matches)
+    if len(matches) != 1:
+        return _Subject(
+            pending=PendingTask(
+                task_index=task_index,
+                subject_index=subject_index,
+                reason="AMBIGUOUS" if matches else "NOT_FOUND",
+                candidates=matches,
+            )
+        )
+    return _Subject(
+        TaskProductSelectionV1(
+            task_index=task_index,
+            subject_index=subject_index,
+            product_id=matches[0].product_id,
+        )
+    )
+
+
+def _assemble(
+    tasks: list[TaskDraft],
+    state: CanonicalRequirementState,
+    saved_build_ref: str | None,
+    outcomes: dict[tuple[int, int], _Subject],
+) -> TaskResolution:
     result = TaskResolution()
     for task_index, task in enumerate(tasks):
         if task.kind == "BUILD":
@@ -277,58 +365,14 @@ async def resolve_tasks(
                 )
         else:
             identifiers: list[UUID] = []
-            for subject_index, subject in enumerate(task.subjects):
-                matches = [
-                    ProductEvidence.model_validate(p.model_dump())
-                    for p in await catalog.resolve(
-                        mentions.get((task_index, subject_index), subject.quote)
-                    )
-                ]
-                if len(matches) > 100 or len({p.product_id for p in matches}) != len(
-                    matches
-                ):
-                    raise ValueError("Invalid canonical task candidate set")
-                chosen = selected.get((task_index, subject_index))
-                available = {p.product_id for p in matches}
-                if chosen is not None:
-                    # Preserve the binding even if unavailable, so we cannot silently
-                    # select the one remaining match during a later continuation.
-                    result.bindings.append(
-                        TaskProductSelectionV1(
-                            task_index=task_index,
-                            subject_index=subject_index,
-                            product_id=chosen,
-                        )
-                    )
-                    if chosen in available:
-                        identifiers.append(chosen)
-                    else:
-                        result.pending.append(
-                            PendingTask(
-                                task_index=task_index,
-                                subject_index=subject_index,
-                                reason="SELECTED_PRODUCT_UNAVAILABLE",
-                                candidates=matches,
-                            )
-                        )
-                elif len(matches) != 1:
-                    result.pending.append(
-                        PendingTask(
-                            task_index=task_index,
-                            subject_index=subject_index,
-                            reason="AMBIGUOUS" if matches else "NOT_FOUND",
-                            candidates=matches,
-                        )
-                    )
-                else:
-                    identifiers.append(matches[0].product_id)
-                    result.bindings.append(
-                        TaskProductSelectionV1(
-                            task_index=task_index,
-                            subject_index=subject_index,
-                            product_id=matches[0].product_id,
-                        )
-                    )
+            for subject_index in range(len(task.subjects)):
+                outcome = outcomes[(task_index, subject_index)]
+                if outcome.binding is not None:
+                    result.bindings.append(outcome.binding)
+                if outcome.pending is not None:
+                    result.pending.append(outcome.pending)
+                elif outcome.binding is not None:
+                    identifiers.append(outcome.binding.product_id)
             if len(identifiers) == len(task.subjects):
                 if len(set(identifiers)) != len(identifiers):
                     result.pending.append(
@@ -343,3 +387,70 @@ async def resolve_tasks(
     if result.pending:
         result.requirements = []
     return result
+
+
+def named_product(quote: str, products: Sequence[ProductEvidence]) -> UUID | None:
+    """The one distinct product that carries everything the user named, else nothing."""
+    from .evidence_requirements import names_product
+
+    named = {p.product_id for p in products if names_product(quote, p.name)}
+    return next(iter(named)) if len(named) == 1 else None
+
+
+def settle_resolution(
+    tasks: list[TaskDraft],
+    state: CanonicalRequirementState,
+    previous: TaskResolution,
+    products: Sequence[ProductEvidence],
+    *,
+    saved_build_ref: str | None = None,
+    mention_overrides: Sequence[TaskMentionOverride] = (),
+) -> TaskResolution | None:
+    """Close subjects the eager lookup missed with products ReAct already read.
+
+    The eager lookup is a literal substring match, so a real product named a little
+    differently is NOT_FOUND there. The ledger is what the shop actually returned. A subject
+    settles only when exactly one distinct product in it carries every model number and word
+    the user named; none or several leave it open. Nothing is re-read, and a task set that
+    still has any other open item (a real ambiguity, an unavailable selection) is returned
+    unchanged as ``None`` so the user's own choice is never replaced by an inferred one.
+    """
+    if not previous.pending or any(
+        item.reason != "NOT_FOUND" or item.subject_index is None
+        for item in previous.pending
+    ):
+        return None
+    bound = {(item.task_index, item.subject_index) for item in previous.bindings}
+    mentions = {
+        (item.task_index, item.subject_index): item.evidence.quote
+        for item in mention_overrides
+    }
+    outcomes: dict[tuple[int, int], _Subject] = {}
+    for binding in previous.bindings:
+        outcomes[(binding.task_index, binding.subject_index)] = _Subject(binding)
+    for item in previous.pending:
+        subject_index = item.subject_index
+        key = (item.task_index, subject_index)
+        if subject_index is None or key in bound:
+            return None
+        quote = mentions.get(
+            (item.task_index, subject_index),
+            tasks[item.task_index].subjects[subject_index].quote,
+        )
+        identifier = named_product(quote, products)
+        if identifier is None:
+            return None
+        outcomes[(item.task_index, subject_index)] = _Subject(
+            TaskProductSelectionV1(
+                task_index=item.task_index,
+                subject_index=subject_index,
+                product_id=identifier,
+            )
+        )
+    for task_index, task in enumerate(tasks):
+        if task.kind == "COMPARE" and any(
+            (task_index, index) not in outcomes for index in range(len(task.subjects))
+        ):
+            return None
+    settled = _assemble(tasks, state, saved_build_ref, outcomes)
+    return None if settled.pending else settled

@@ -37,6 +37,9 @@ from ai_service.capabilities.assistant.react.contracts import (
     require_tool_results,
 )
 from ai_service.capabilities.assistant.react.dialogue import pending_context
+from ai_service.capabilities.assistant.react.evidence_requirements import (
+    current_catalog_products,
+)
 from ai_service.capabilities.assistant.react.phases import ReActPhase, ReActPhaseCode
 from ai_service.capabilities.assistant.react.resolution_reply import (
     apply_resolution_command,
@@ -53,7 +56,11 @@ from ai_service.capabilities.assistant.react.submissions import (
     evidence_requirements,
     reconcile_registered_tasks,
 )
-from ai_service.capabilities.assistant.react.task_resolution import TaskResolution
+from ai_service.capabilities.assistant.react.task_resolution import (
+    TaskResolution,
+    named_product,
+    settle_resolution,
+)
 from ai_service.capabilities.assistant.react.tools import project_current_tools
 from ai_service.capabilities.assistant.requirements.admission import (
     confirm_agent_patch,
@@ -91,6 +98,8 @@ FLEXIBLE_GRAPH_VERSION = "native-flexible-react-v2-managed"
 # Repair guidance is static contract text; bound it so a trace stays compact.
 REPAIR_TRACE_MAX_FIELDS = 6
 REPAIR_TRACE_FIELD_CHARS = 160
+# Names of the products an open task item could be, enough to ask the user which one.
+UNRESOLVED_HINT_CANDIDATES = 3
 
 
 class FlexibleModel(Protocol):
@@ -304,6 +313,58 @@ class FlexibleRuntime:
                 }
             )
         return []
+
+    def unresolved_task_hints(self, state: FlexibleState) -> list[str]:
+        """Each open item with the subject the user named and the products it could be."""
+        if not self.unresolved_tasks(state):
+            return []
+        tasks = TaskDraftBatch.model_validate(state.get("task_draft") or {}).tasks
+        read = current_catalog_products(
+            [entry.result for entry in self.projection(state) if entry.result],
+            self.current(state),
+        )
+        hints: list[str] = []
+        for item in TaskResolution.model_validate(state["task_resolution"]).pending:
+            hint: str = item.reason
+            if item.subject_index is not None and item.task_index < len(tasks):
+                subjects = tasks[item.task_index].subjects
+                if item.subject_index < len(subjects):
+                    quote = subjects[item.subject_index].quote
+                    # A subject the shop already returned needs nothing more from the user.
+                    if item.reason == "NOT_FOUND" and named_product(quote, read):
+                        continue
+                    hint += f": {quote}"
+            names = [p.name for p in item.candidates[:UNRESOLVED_HINT_CANDIDATES]]
+            hints.append(f"{hint} = {' | '.join(names)}" if names else hint)
+        return hints
+
+    def settled_resolution(self, state: FlexibleState) -> FlexibleState | None:
+        """The registered tasks once ReAct's own reads closed what the eager lookup missed."""
+        if (
+            state.get("side_read")
+            or not self.registering
+            or not state.get("task_resolution")
+            or not (state.get("task_draft") or {}).get("tasks")
+        ):
+            return None
+        previous = TaskResolution.model_validate(state["task_resolution"])
+        if not previous.pending:
+            return None
+        ctx = self.current(state)
+        flexible = self.publication.accepted.flexible if self.publication else None
+        accepted = flexible.pending_task_resolution if flexible else None
+        settled = settle_resolution(
+            TaskDraftBatch.model_validate(state["task_draft"]).tasks,
+            ctx.requirements,
+            previous,
+            current_catalog_products(
+                [entry.result for entry in self.projection(state) if entry.result],
+                ctx,
+            ),
+            saved_build_ref=ctx.saved_build.evidence_ref if ctx.saved_build else None,
+            mention_overrides=accepted.mention_overrides if accepted else (),
+        )
+        return None if settled is None else {"task_resolution": settled.model_dump(mode="json")}
 
     def bounded(self, state: FlexibleState, update: FlexibleState) -> FlexibleState:
         if (

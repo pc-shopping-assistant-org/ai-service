@@ -4,6 +4,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
+from uuid import UUID
 
 from ai_service.application.ports.web_search import WebFactStatus, WebPageReadStatus
 from ai_service.capabilities.assistant.requirements.units import (
@@ -87,6 +88,50 @@ def _models(text: str) -> set[str]:
         family.split()[0] + number + suffix.replace(" ", "")
         for family, number, suffix in _MODEL.findall(text)
     }
+
+
+def _names_model(subject: str, name: str) -> bool:
+    wanted = _models(_fold(subject))
+    return not wanted or wanted <= _models(_fold(name))
+
+
+def identity_narrowed(
+    mention: str, matches: Sequence[ProductEvidence]
+) -> list[ProductEvidence]:
+    """Keep the substring matches that can still be the model number the user named.
+
+    A mention with no model number, or one no match carries, is never narrowed.
+    """
+    if len(matches) < 2:
+        return list(matches)
+    kept = [p for p in matches if _names_model(mention, p.name)]
+    return kept or list(matches)
+
+
+def names_product(subject: str, name: str) -> bool:
+    """The product name stands on every model number and every word the user named."""
+    words = set(re.findall(r"[a-z0-9]+", _fold(subject)))
+    return bool(words) and _names_model(subject, name) and words <= set(
+        re.findall(r"[a-z0-9]+", _fold(name))
+    )
+
+
+def current_catalog_products(
+    ledger: Sequence[ToolResult], context: ToolContext
+) -> list[ProductEvidence]:
+    """Distinct products the shop returned this turn, in the order they were read."""
+    found: dict[UUID, ProductEvidence] = {}
+    for item in _current_completed(ledger, context):
+        payload = item.result
+        if isinstance(payload, DetailsResult):
+            products = [payload.product]
+        elif isinstance(payload, (CatalogResult, ComparisonResult)):
+            products = payload.products
+        else:
+            continue
+        for product in products:
+            found.setdefault(product.product_id, product)
+    return list(found.values())
 
 
 # "nhan" and "luong" also occur in "chat luong", "so luong", "nhan xet". They stay
