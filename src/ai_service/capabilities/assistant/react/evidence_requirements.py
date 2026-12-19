@@ -95,6 +95,20 @@ def _models(text: str) -> set[str]:
     } | catalog_model_ids(text)
 
 
+def product_models(product: ProductEvidence) -> set[str]:
+    """Model identities a product answers to: its name plus the typed chipset it carries.
+
+    A chipset is an attribute shared by many boards ("B650" for B650M and B650E boards), so a
+    request naming it is matched by the product's typed `chipset`, never by a name prefix. A
+    CPU or GPU suffix (7600 vs 7600X) stays part of the identity.
+    """
+    models = _models(_fold(product.name))
+    chipset = product.specifications.get("chipset")
+    if isinstance(chipset, str):
+        models |= _models(_fold(chipset))
+    return models
+
+
 # "nhan" and "luong" also occur in "chat luong", "so luong", "nhan xet". They stay
 # in _ATTRIBUTES to verify an explicit "N nhan / N luong" claim against evidence, but
 # must not turn a question into a mandatory cores/threads catalog field. A model that
@@ -206,7 +220,7 @@ def _required_catalog_fields(
         else:
             required[keys[0] if len(keys) == 1 else name] = None
     models = _models(request)
-    if (required or selected) and models and _models(_fold(product.name)).isdisjoint(models):
+    if (required or selected) and models and product_models(product).isdisjoint(models):
         raise AnswerValidationError(
             "search_catalog: selected product does not match a requested model",
             repair_code="MISSING_EVIDENCE", missing_fields=["submit_result.refs"],
@@ -369,7 +383,7 @@ def _covers_subject(
         products = [payload.product] if isinstance(payload, DetailsResult) else payload.products
         for product in products:
             if product.evidence_ref in refs:
-                named |= _models(_fold(product.name))
+                named |= product_models(product)
     return wanted <= named
 
 
@@ -394,7 +408,7 @@ def comparison_gaps(
         ):
             if product.evidence_ref in selected:
                 chosen.setdefault(product.product_id, product)
-    models = {pid: _models(_fold(p.name)) for pid, p in chosen.items()}
+    models = {pid: product_models(p) for pid, p in chosen.items()}
     wanted = {subject: _models(_fold(subject)) for subject in subjects}
     free = set(chosen)
     gaps: list[str] = []
@@ -619,7 +633,7 @@ def _catalog(
         # Match a candidate to a target. Explicit task coverage (including every
         # product and ref in a comparison) is enforced separately by validate_answer.
         requested = _models(need.subject)
-        if not ids and requested and requested.isdisjoint(_models(_fold(product.name))):
+        if not ids and requested and requested.isdisjoint(product_models(product)):
             continue
         has_web_evidence = bool(answer.web_excerpts) or any(
             ref.startswith(("web:", "fixed-web:")) for ref in answer.evidence_refs
@@ -824,7 +838,7 @@ def _store_looked_up(records: Sequence[ToolRecord], context: ToolContext) -> set
             if item.status == "COMPLETED":
                 found = [payload.product] if isinstance(payload, DetailsResult) else payload.products
                 for product in found:
-                    looked_up |= _models(_fold(product.name))
+                    looked_up |= product_models(product)
             if is_negative_lookup_result(item):
                 args = row.call.arguments
                 looked_up |= _models(
@@ -1057,7 +1071,7 @@ def require_named_subject(
     if ids:
         if any(product.product_id in ids for product in cited):
             return
-    elif not named or any(named & _models(_fold(product.name)) for product in cited):
+    elif not named or any(named & product_models(product) for product in cited):
         return
     floor = EvidenceNeed(_CATALOG_READS, message.strip(), _fold(message), official=False)
     hint = _missing_evidence_hint(floor, ledger, context)

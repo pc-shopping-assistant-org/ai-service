@@ -724,6 +724,30 @@ def _canonical_attr_values(product: ProductEvidence, attr: str) -> set[Decimal]:
     return values
 
 
+def _figures(text: str) -> set[str]:
+    """Number-with-unit tokens in `text` ("1000hz", "16000dpi"), spaces between them ignored."""
+    packed = "".join(text.casefold().replace(",", ".").split())
+    return {
+        token
+        for token in _MODEL_DIGIT_TOKEN_RE.findall(packed)
+        if any(c.isdigit() for c in token) and any(c.isalpha() for c in token)
+    }
+
+
+def _typed_figures(product: ProductEvidence) -> set[str]:
+    """Every number-with-unit figure any typed specification of the product carries.
+
+    "1000Hz" in an explanation is a polling rate when the product's own typed spec says so; it
+    is a refresh-rate claim only when nothing typed explains the figure.
+    """
+    found: set[str] = set()
+    for raw in product.specifications.values():
+        for item in raw if isinstance(raw, (list, tuple)) else [raw]:
+            if isinstance(item, str):
+                found |= _figures(item)
+    return found
+
+
 def _match_segment_products(
     segment: str,
     products: Sequence[ProductEvidence],
@@ -798,7 +822,7 @@ def _verify_catalog_explanation_grounding(
     ]
 
     # Split into lines and sentence clauses while tracking the active product heading.
-    segments: list[tuple[str, list[ProductEvidence]]] = []
+    segments: list[tuple[str, list[ProductEvidence], bool]] = []
     active_targets: list[ProductEvidence] = list(products)
     for raw_line in explanation_text.splitlines():
         line = raw_line.strip()
@@ -809,49 +833,74 @@ def _verify_catalog_explanation_grounding(
             matched = _match_segment_products(clause, products, normalized_names, unique_tokens)
             if matched:
                 active_targets = matched
-                segments.append((clause, matched))
+                # Only a full product name fixes who a figure belongs to; a partial mention may
+                # sit in a sentence that compares several products.
+                named = _normalize_hardware_text(clause)
+                segments.append(
+                    (clause, matched, any(name and name in named for name in normalized_names))
+                )
             else:
-                segments.append((clause, active_targets))
+                segments.append((clause, active_targets, False))
 
-    for clause, targets in segments:
+    for clause, targets, exact in segments:
         # 1. Price check (only explicit VND amounts, excluding budget thresholds)
         allowed_prices = {p.price_vnd for p in targets if p.price_vnd is not None}
+        other_prices = {
+            p.price_vnd for p in products if p not in targets and p.price_vnd is not None
+        }
         for match in _PRICE_VND_RE.finditer(clause):
             prefix = clause[max(0, match.start() - 24) : match.start()]
             if _PRICE_BUDGET_PREFIX_RE.search(prefix):
                 continue
             stated_price = int(match.group(1).replace(".", "").replace(",", ""))
-            if stated_price not in allowed_prices:
+            # A verified price of another cited product may belong to a product the sentence
+            # names only partially (a comparison); a price nobody has is never grounded.
+            if stated_price not in allowed_prices and (
+                exact or stated_price not in other_prices
+            ):
                 raise AnswerValidationError(
                     "Catalog explanation states a price that does not match the cited product",
                     repair_code="MISSING_EVIDENCE",
                     missing_fields=["submit_result.explanation"],
                     reason=SubmissionReason.PRICE,
                 )
-        # 2. Labeled attribute checks (cores, threads, tdp, vram, refresh_hz)
+        # 2. Labeled attribute checks (cores, threads, tdp, vram, refresh_hz). A product's own
+        # name is a label, not a claim (names carry spec words such as "100Hz").
+        claims = clause
+        for product in products:
+            claims = claims.replace(product.name, " ")
         for attr, patterns in _CATALOG_ATTR_PATTERNS.items():
             per_target = [_canonical_attr_values(p, attr) for p in targets]
+            matches = [m for pattern in patterns for m in pattern.finditer(claims)]
             if all(per_target):
                 allowed_vals = set().union(*per_target)
-                for pattern in patterns:
-                    for match in pattern.finditer(clause):
-                        stated = _parse_decimal(match.group(1))
-                        if stated is not None and stated not in allowed_vals:
-                            raise AnswerValidationError(
-                                f"Catalog explanation states {attr}={stated} contradicting verified product specifications",
-                                repair_code="MISSING_EVIDENCE",
-                                missing_fields=["submit_result.explanation"],
-                                reason=SubmissionReason.SPEC,
-                            )
+                stated_vals = {
+                    value for m in matches if (value := _parse_decimal(m.group(1))) is not None
+                }
+                # A clause that also states the product's own value mentions other things too (a
+                # class of products, a rival); who owns the other figure is not determined here.
+                foreign = set().union(
+                    *(_canonical_attr_values(p, attr) for p in products if p not in targets)
+                )
+                claimed = stated_vals if exact else stated_vals - foreign
+                if claimed and claimed.isdisjoint(allowed_vals):
+                    raise AnswerValidationError(
+                        f"Catalog explanation states {attr}={min(claimed)} contradicting verified product specifications",
+                        repair_code="MISSING_EVIDENCE",
+                        missing_fields=["submit_result.explanation"],
+                        reason=SubmissionReason.SPEC,
+                    )
             elif catalog_only and not any(per_target):
-                for pattern in patterns:
-                    if pattern.search(clause):
-                        raise AnswerValidationError(
-                            f"Catalog explanation states unsupported {attr} not present in product specifications",
-                            repair_code="MISSING_EVIDENCE",
-                            missing_fields=["submit_result.explanation"],
-                            reason=SubmissionReason.SPEC,
-                        )
+                typed = set().union(*(_typed_figures(p) for p in targets))
+                if any(
+                    not (_figures(m.group(0)) & typed) for m in matches
+                ):
+                    raise AnswerValidationError(
+                        f"Catalog explanation states unsupported {attr} not present in product specifications",
+                        repair_code="MISSING_EVIDENCE",
+                        missing_fields=["submit_result.explanation"],
+                        reason=SubmissionReason.SPEC,
+                    )
 
 
 def matches_source_content(quote: str, content: str) -> bool:
