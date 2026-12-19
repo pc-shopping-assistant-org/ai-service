@@ -424,6 +424,7 @@ def observation_json(result: ToolResult, byte_limit: int, *, call: ToolCall | No
             "seo_name",
             "image_url",
             "brand_name",
+            "category_id",
             "category_name",
             "hardware_type",
             "sku",

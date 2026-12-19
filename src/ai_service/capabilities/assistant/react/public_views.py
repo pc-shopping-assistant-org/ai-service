@@ -142,6 +142,8 @@ def public_tool_products(
             seo_name=selected_item.seo_name,
             image_url=selected_item.image_url,
             list_price=selected_item.price_vnd,
+            in_stock=selected_item.in_stock,
+            category_id=selected_item.category_id,
             specifications=selected_item.specifications,
             status="ACTIVE",
         )

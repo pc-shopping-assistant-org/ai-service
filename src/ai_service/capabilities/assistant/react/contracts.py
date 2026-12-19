@@ -272,6 +272,7 @@ class ProductEvidence(Contract):
     brand_name: Text | None = Field(
         default=None, max_length=200, exclude_if=lambda value: value is None
     )
+    category_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     category_name: Text | None = Field(
         default=None, max_length=200, exclude_if=lambda value: value is None
     )

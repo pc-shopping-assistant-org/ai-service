@@ -10,14 +10,18 @@ from test_react_tools import context
 
 from ai_service.application.ports.hardware import is_catalog_part
 from ai_service.capabilities.assistant.react.contracts import (
+    CatalogResult,
     CompletionRequirement,
     ProductEvidence,
     ToolCall,
+    ToolRecord,
+    ToolResult,
 )
 from ai_service.capabilities.assistant.react.evidence_requirements import (
     _models,
     comparison_gaps,
 )
+from ai_service.capabilities.assistant.react.public_views import public_tool_products
 from ai_service.capabilities.assistant.react.tools import ToolDispatcher
 from ai_service.capabilities.pc_builder.application.service import (
     PCBuildApplicationService,
@@ -64,6 +68,7 @@ def test_catalog_part_identity_comes_from_the_typed_hardware_type(hardware_type,
 @pytest.mark.asyncio
 async def test_backend_detail_carries_typed_identity_without_extra_reads():
     product_id = uuid4()
+    category_id = uuid4()
     reads = []
 
     def respond(request):
@@ -76,6 +81,7 @@ async def test_backend_detail_carries_typed_identity_without_extra_reads():
                     "name": "CPU AMD Ryzen 9 9950X3D - TRAY NEW",
                     "status": "ACTIVE",
                     "brandName": "AMD",
+                    "categoryId": str(category_id),
                     "categoryName": "CPU",
                     "hardwareType": "CPU",
                     "specifications": {"cores": 16},
@@ -106,6 +112,7 @@ async def test_backend_detail_carries_typed_identity_without_extra_reads():
         product.hardware_type,
         product.sku,
     ) == ("AMD", "CPU", "CPU", "CPU-AMD-1389")
+    assert product.category_id == category_id
     assert len(reads) == 1
 
 
@@ -172,6 +179,13 @@ def test_typed_identity_stays_out_of_the_model_facing_observation():
     text = observation_json(result, 100_000)
     for field in ("brand_name", "category_name", "hardware_type", "sku", "S-1"):
         assert field not in text
+
+    categorised = evidence("CPU AMD Ryzen 7 7700", "CPU", category_id=uuid4())
+    assert "category_id" in categorised.model_dump(mode="json")
+    categorised_result = result.model_copy(
+        update={"result": ComparisonResult(products=[categorised, other])}
+    )
+    assert "category_id" not in observation_json(categorised_result, 100_000)
 
 
 class SearchBy:
@@ -307,3 +321,27 @@ def test_the_requested_model_gate_accepts_an_x3d_part_and_still_rejects_another_
     wrong = evidence("CPU AMD Ryzen 7 7800X3D", "CPU")
     with pytest.raises(AnswerValidationError):
         _required_catalog_fields(message, candidate, wrong, {"cores"})
+
+
+def test_published_card_carries_typed_stock_and_category_for_the_client():
+    """The client renders stock and category-scoped spec labels from typed fields, not prose."""
+    category_id = uuid4()
+    stocked = evidence("CPU AMD Ryzen 7 7700", "CPU", category_id=category_id, in_stock=True)
+    unknown = evidence("CPU AMD Ryzen 7 9700X", "CPU")
+    result = ToolResult(
+        tool_call_id="c",
+        tool="search_catalog",
+        status="COMPLETED",
+        input_hash="0" * 64,
+        constraints_revision=0,
+        result=CatalogResult(products=[stocked, unknown]),
+        evidence_refs=[stocked.evidence_ref, unknown.evidence_ref],
+    )
+    record = ToolRecord(
+        call=ToolCall(call_id="c", name="search_catalog", arguments={"query": "ryzen"}),
+        result=result,
+        origin_run_id=uuid4(),
+    )
+    first, second = public_tool_products([record], [stocked.evidence_ref, unknown.evidence_ref])
+    assert (first.in_stock, first.category_id) == (True, category_id)
+    assert (second.in_stock, second.category_id) == (None, None)
