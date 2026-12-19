@@ -5,26 +5,49 @@ from ai_service.application.ports.web_search import (
     WebPageReader,
     WebPageReadResult,
     WebSearchClient,
+    WebSearchFailure,
     WebSearchQuery,
     WebSearchResult,
 )
 from ai_service.capabilities.assistant.provenance import canonical_hash
 from ai_service.infrastructure.observability import step
 
+WEB_SEARCH_UNAVAILABLE = "WEB_SEARCH_UNAVAILABLE"
+
 
 class BudgetedWebSearch:
+    """One instance serves one run, so the provider's health is remembered per run only.
+
+    A provider that failed (challenge, throttle, timeout, 5xx) after its own bounded retries is
+    not asked again by the other research tiers of the same run: they would only repeat the same
+    wait for the same answer. Nothing is persisted across runs, so a later run tries again.
+    """
+
     def __init__(self, client: WebSearchClient, attempts: AttemptBoundary):
         self.client, self.attempts = client, attempts
+        self._failed: WebSearchResult | None = None
 
     async def search(self, query: WebSearchQuery) -> WebSearchResult:
         digest = canonical_hash(query)
         with step("web.search"):
-            return await self.attempts.invoke(
-                AttemptKind.TOOL_IO,
-                "web:search:" + digest,
-                digest,
-                lambda: self.client.search(query),
-            )
+            if self._failed is not None:
+                result = WebSearchResult(
+                    query=query.query,
+                    category=query.category,
+                    note=WEB_SEARCH_UNAVAILABLE,
+                    failure=WebSearchFailure.CIRCUIT_OPEN,
+                    provider=self._failed.provider,
+                )
+            else:
+                result = await self.attempts.invoke(
+                    AttemptKind.TOOL_IO,
+                    "web:search:" + digest,
+                    digest,
+                    lambda: self.client.search(query),
+                )
+                if result.note == WEB_SEARCH_UNAVAILABLE:
+                    self._failed = result
+            return result
 
 
 class BudgetedWebReader:

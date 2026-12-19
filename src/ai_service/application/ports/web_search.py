@@ -20,6 +20,16 @@ class WebSearchCategory(StrEnum):
     GENERAL = "GENERAL"
 
 
+class WebSearchFailure(StrEnum):
+    """Why a search produced no answer at all (distinct from an answer with no hits)."""
+
+    BLOCKED = "BLOCKED"  # provider challenged or throttled us (anti-bot, rate limit)
+    TIMEOUT = "TIMEOUT"  # connection or read never completed
+    UPSTREAM_ERROR = "UPSTREAM_ERROR"  # provider answered with a server error
+    UNPARSEABLE = "UNPARSEABLE"  # a 200 page with neither results nor an empty-result marker
+    CIRCUIT_OPEN = "CIRCUIT_OPEN"  # skipped: the provider already failed earlier in this run
+
+
 class WebSearchItem(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -45,6 +55,9 @@ class WebSearchResult(BaseModel):
     items: list[WebSearchItem] = Field(default_factory=list)
     total_results: int = 0
     note: str | None = None
+    # Set only with note=WEB_SEARCH_UNAVAILABLE; `provider` names the adapter that answered.
+    failure: WebSearchFailure | None = None
+    provider: str | None = None
 
 
 class WebSearchClient(Protocol):

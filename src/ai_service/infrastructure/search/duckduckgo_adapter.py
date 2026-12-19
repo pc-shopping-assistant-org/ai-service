@@ -14,6 +14,7 @@ import httpx
 from ai_service.application.ports.web_search import (
     WebSearchCategory,
     WebSearchClient,
+    WebSearchFailure,
     WebSearchItem,
     WebSearchQuery,
     WebSearchResult,
@@ -24,6 +25,8 @@ from ai_service.infrastructure.search.http_safety import create_external_web_cli
 LOGGER = logging.getLogger(__name__)
 _TRANSIENT_DDG_STATUSES = frozenset({202, 429, 500, 502, 503, 504})
 _DDG_REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
+_BLOCKED_DDG_STATUSES = frozenset({202, 403, 429})
+PROVIDER_NAME = "duckduckgo"
 _ALLOWED_DDG_HOSTS = frozenset({"html.duckduckgo.com", "duckduckgo.com", "www.duckduckgo.com"})
 
 
@@ -209,8 +212,12 @@ class DuckDuckGoSearchAdapter(WebSearchClient):
             raise
         except Exception as exc:  # noqa: BLE001 - network or parsing error falls back gracefully
             LOGGER.warning("DuckDuckGo search unavailable: %s", exc)
-
-        return self._fallback_result(query)
+            failure = (
+                WebSearchFailure.TIMEOUT
+                if isinstance(exc, httpx.TimeoutException)
+                else WebSearchFailure.UPSTREAM_ERROR
+            )
+            return self._fallback_result(query, failure)
 
     async def _search_with_client(
         self, client: httpx.AsyncClient, query: WebSearchQuery, enriched_query: str
@@ -228,7 +235,7 @@ class DuckDuckGoSearchAdapter(WebSearchClient):
                 res = await self._post_page(client, form_data)
                 if res is None or res.status_code != 200:
                     if page_num == 0:
-                        return self._fallback_result(query)
+                        return self._fallback_result(query, self._failure_of(res))
                     parsed = None
                     break
                 candidate_parsed = _ResultParser(self._clean_url, query.limit - len(items))
@@ -253,13 +260,14 @@ class DuckDuckGoSearchAdapter(WebSearchClient):
                     items.append(item)
             form_data = parsed.next_form_data
         if not items and not no_results:
-            return self._fallback_result(query)
+            return self._fallback_result(query, WebSearchFailure.UNPARSEABLE)
         return WebSearchResult(
             query=query.query,
             category=query.category,
             items=items[: query.limit],
             total_results=len(items[: query.limit]),
             note=None if items else "WEB_SEARCH_NO_RESULTS",
+            provider=PROVIDER_NAME,
         )
 
     def _enrich_query(self, query: WebSearchQuery) -> str:
@@ -296,11 +304,23 @@ class DuckDuckGoSearchAdapter(WebSearchClient):
         parsed.feed(html_text)
         return parsed.items
 
-    def _fallback_result(self, query: WebSearchQuery) -> WebSearchResult:
+    @staticmethod
+    def _failure_of(res: httpx.Response | None) -> WebSearchFailure:
+        if res is None:
+            return WebSearchFailure.TIMEOUT
+        if res.status_code in _BLOCKED_DDG_STATUSES:
+            return WebSearchFailure.BLOCKED
+        return WebSearchFailure.UPSTREAM_ERROR
+
+    def _fallback_result(
+        self, query: WebSearchQuery, failure: WebSearchFailure | None = None
+    ) -> WebSearchResult:
         return WebSearchResult(
             query=query.query,
             category=query.category,
             note="WEB_SEARCH_UNAVAILABLE",
+            failure=failure or WebSearchFailure.UPSTREAM_ERROR,
+            provider=PROVIDER_NAME,
         )
 
 
