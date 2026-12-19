@@ -8,7 +8,11 @@ from pydantic import Field, StrictInt, model_validator
 
 from ai_service.application.ports.web_search import WebFactStatus, WebPageReadStatus
 from ai_service.capabilities.assistant.requirements.search_report import search_report
-from ai_service.capabilities.assistant.stateful_contracts import Contract, Text
+from ai_service.capabilities.assistant.stateful_contracts import (
+    AnswerPresentationV1,
+    Contract,
+    Text,
+)
 from ai_service.capabilities.pc_builder.application.service import (
     PCBuildApplicationService,
 )
@@ -205,6 +209,9 @@ class TaskOutcome(Contract):
 class FlexibleAnswer(Contract):
     schema_version: StrictInt = Field(default=2, ge=2, le=2)
     text: Text
+    presentation: AnswerPresentationV1 | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     status: Literal["COMPLETED", "UNRESOLVED"]
     outcome: Literal[
         "ANSWERED",
@@ -307,6 +314,7 @@ def completed_answer(
         raise ValueError("Clarification is not a completed final answer")
     return FlexibleAnswer(
         text=answer.text,
+        presentation=answer.presentation,
         status="COMPLETED",
         outcome="BUILT"
         if (answer.build_ref and any(task.kind == "BUILD" for task in required))

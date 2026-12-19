@@ -15,6 +15,7 @@ from ai_service.capabilities.assistant.schemas import ProductCard
 from ai_service.capabilities.assistant.stateful_contracts import (
     AccessoryRequestV1,
     AccessoryType,
+    AnswerPresentationV1,
     BudgetScope,
     Contract,
     NonNegativeInt,
@@ -231,6 +232,9 @@ class MessageViewV1(Contract):
         default_factory=list, max_length=MAX_SELECTED_PRODUCTS
     )
     products: list[ProductCard] = Field(default_factory=list)
+    presentation: AnswerPresentationV1 | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class StatefulErrorCode(StrEnum):

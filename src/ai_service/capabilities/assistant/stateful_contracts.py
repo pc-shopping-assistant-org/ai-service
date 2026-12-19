@@ -40,6 +40,19 @@ class Contract(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class AnswerPresentationV1(Contract):
+    """The answer split by who owns each part, derived from validated data and never by cutting text.
+
+    ``narrative`` is the validated, evidence-cited explanation. ``details`` are the canonical
+    blocks that structured fields (cards, build) do not already carry. ``TurnResult.answer``
+    stays the complete canonical text; a client that renders ``narrative`` + ``details`` next to
+    the structured products shows every validated fact exactly once.
+    """
+
+    narrative: Text = Field(max_length=4000)
+    details: list[Text] = Field(default_factory=list, max_length=16)
+
+
 class SetValue[T](Contract):
     op: Literal["SET"]
     value: T

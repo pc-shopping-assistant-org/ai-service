@@ -46,6 +46,7 @@ from ai_service.capabilities.assistant.requirements.diagnostics import Compilati
 from ai_service.capabilities.assistant.requirements.tasks import TaskDraftBatch
 from ai_service.capabilities.assistant.requirements.verifier import SatisfactionReport
 from ai_service.capabilities.assistant.stateful_contracts import (
+    AnswerPresentationV1,
     CheckpointRefV1,
     Contract,
     NonNegativeInt,
@@ -1003,6 +1004,9 @@ class ValidatedAnswer(Contract):
     missing_specs: bool = False
     partial_research: bool = False
     text: Text
+    presentation: AnswerPresentationV1 | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     status: Literal["COMPLETED", "WAITING_INPUT"]
     evidence_refs: list[Text]
     build_ref: UUID | None = None

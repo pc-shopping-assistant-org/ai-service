@@ -171,6 +171,12 @@ class PostgresConversationStore:
                 .get("products", [])
                 if row["role"] == "assistant"
                 else [],
+                presentation=(row["run_result"] or {})
+                .get("data", {})
+                .get("result", {})
+                .get("presentation")
+                if row["role"] == "assistant"
+                else None,
             )
             for row in rows[:limit]
         ]

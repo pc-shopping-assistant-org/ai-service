@@ -27,6 +27,7 @@ from ai_service.application.ports.web_search import (
     WebSearchClient,
     WebSearchQuery,
 )
+from ai_service.capabilities.assistant.limits import MAX_PUBLIC_PRODUCTS
 from ai_service.capabilities.assistant.provenance import canonical_hash
 from ai_service.capabilities.assistant.requirements.build import (
     grounded_summary,
@@ -35,6 +36,7 @@ from ai_service.capabilities.assistant.requirements.build import (
 )
 from ai_service.capabilities.assistant.requirements.compiler import compile_requirements
 from ai_service.capabilities.assistant.requirements.search_report import search_report
+from ai_service.capabilities.assistant.stateful_contracts import AnswerPresentationV1
 from ai_service.capabilities.pc_builder.application.service import (
     PCBuildApplicationService,
 )
@@ -1079,6 +1081,8 @@ def validate_answer(
         explanation_text = candidate.explanation.text.strip()
 
     canonical_blocks: list[str] = []
+    # Blocks the published structured fields (product cards) already carry in full.
+    structured_blocks: list[str] = []
     has_verified_evidence = False
     if saved:
         snapshot = saved.snapshot
@@ -1340,9 +1344,11 @@ def validate_answer(
         if unrendered_products and (
             rendered_specs or is_compare or not explanation_text
         ):
-            canonical_blocks.append(
-                _format_product_fallback_lines(unrendered_products)
-            )
+            listing = _format_product_fallback_lines(unrendered_products)
+            canonical_blocks.append(listing)
+            if len({p.product_id for p in fallback_catalog_products}) <= MAX_PUBLIC_PRODUCTS:
+                # Name, price and stock are exactly what the published card shows.
+                structured_blocks.append(listing)
         if is_compare:
             products_without_specs = [
                 product.name
@@ -1592,7 +1598,20 @@ def validate_answer(
     sections.extend(block for block in canonical_blocks if block.strip())
     if not sections:
         raise ValueError("Answer completion has no renderable evidence")
+    presentation = (
+        AnswerPresentationV1(
+            narrative=explanation_text,
+            details=[
+                block
+                for block in canonical_blocks
+                if block.strip() and block not in structured_blocks
+            ],
+        )
+        if explanation_text
+        else None
+    )
     return ValidatedAnswer(
+        presentation=presentation,
         text="\n\n".join(sections),
         missing_specs=missing_specs,
         partial_research=partial_research,
