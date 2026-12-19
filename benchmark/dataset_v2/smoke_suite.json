@@ -1,0 +1,1235 @@
+{
+  "suite": "smoke",
+  "description": "Smoke Test Suite v2.0 (16 cases): Fast end-to-end check covering Catalog Lookup, Search & Filtering, Comparison, Catalog-sufficient Compatibility (multi-path), Web Research (Monster Hunter Wilds workload), General Advice (no-tool), Clarification, Missing Data, and PC Building with build_requirements_match.",
+  "total_cases": 16,
+  "cases": [
+    {
+      "id": "SC-501",
+      "benchmark_id": "SMOKE-S2-501",
+      "name": "Smoke: Hỏi giá GPU ASRock RX 7600 Challenger",
+      "group": "S2",
+      "category_name": "Product Lookup & Specifications",
+      "difficulty": "Easy",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Bác ơi card ASRock RX 7600 Challenger ở shop hiện đang bán bao nhiêu tiền vậy?",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-501_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-501_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-501_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8df5-73d7-af09-02e39255d860"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-501_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8df5-73d7-af09-02e39255d860"
+                  ]
+                ],
+                "required_fields": [
+                  "price_vnd"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a119fe-8df5-73d7-af09-02e39255d860"
+      ],
+      "tags": [
+        "smoke",
+        "fast_component"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-502",
+      "benchmark_id": "SMOKE-S2-502",
+      "name": "Smoke: Kiểm tra tồn kho và giá SSD Samsung 990 Pro 1TB",
+      "group": "S2",
+      "category_name": "Product Lookup & Specifications",
+      "difficulty": "Easy",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Ổ cứng SSD Samsung 990 Pro 1TB còn hàng ở cửa hàng không, báo giá giúp mình với.",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-502_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-502_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-502_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e24-7787-b44a-625c0072616f"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-502_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e24-7787-b44a-625c0072616f"
+                  ]
+                ],
+                "required_fields": [
+                  "price_vnd",
+                  "in_stock"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a119fe-8e24-7787-b44a-625c0072616f"
+      ],
+      "tags": [
+        "smoke",
+        "fast_component"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-503",
+      "benchmark_id": "SMOKE-S2-503",
+      "name": "Smoke: Hỏi số nhân, luồng và socket CPU Core i5-12400F",
+      "group": "S2",
+      "category_name": "Product Lookup & Specifications",
+      "difficulty": "Easy",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "CPU Intel Core i5-12400F có mấy nhân mấy luồng và cắm socket nào hả shop?",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-503_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-503_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-503_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8dff-7d90-9b4f-f1d06720102c"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-503_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8dff-7d90-9b4f-f1d06720102c"
+                  ]
+                ],
+                "required_fields": [
+                  "cores",
+                  "threads",
+                  "socket"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a119fe-8dff-7d90-9b4f-f1d06720102c"
+      ],
+      "tags": [
+        "smoke",
+        "fast_component"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-504",
+      "benchmark_id": "SMOKE-S2-504",
+      "name": "Smoke: Hỏi chuẩn RAM và tốc độ bus Corsair Vengeance RGB 32GB",
+      "group": "S2",
+      "category_name": "Product Lookup & Specifications",
+      "difficulty": "Easy",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Kit RAM Corsair Vengeance RGB 32GB màu trắng ở shop là DDR4 hay DDR5, chạy bus bao nhiêu MHz?",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-504_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-504_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-504_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e20-777b-9dc9-037ebd54a754"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-504_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e20-777b-9dc9-037ebd54a754"
+                  ]
+                ],
+                "required_fields": [
+                  "ram_type",
+                  "speed_mhz"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a119fe-8e20-777b-9dc9-037ebd54a754"
+      ],
+      "tags": [
+        "smoke",
+        "fast_component"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-505",
+      "benchmark_id": "SMOKE-S2-505",
+      "name": "Smoke: Hỏi kích thước và tần số quét màn hình AOC 24G4E",
+      "group": "S2",
+      "category_name": "Product Lookup & Specifications",
+      "difficulty": "Easy",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Màn hình AOC 24G4E kích thước bao nhiêu inch, tấm nền gì và tần số quét bao nhiêu Hz?",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-505_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-505_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-505_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e6b-79fb-8c0f-23a755806fe9"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-505_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e6b-79fb-8c0f-23a755806fe9"
+                  ]
+                ],
+                "required_fields": [
+                  "screen_inch",
+                  "panel",
+                  "refresh_hz"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a119fe-8e6b-79fb-8c0f-23a755806fe9"
+      ],
+      "tags": [
+        "smoke",
+        "fast_component"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-506",
+      "benchmark_id": "SMOKE-S1-506",
+      "name": "Smoke: Tìm GPU NVIDIA dưới 10 triệu đang còn hàng",
+      "group": "S1",
+      "category_name": "Search & Filtering",
+      "difficulty": "Easy",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Tìm giúp mình mấy mẫu card đồ họa NVIDIA tầm giá dưới 10 triệu đang có sẵn hàng.",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-506_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-506_T1_M4",
+              "metric": "M4",
+              "type": "evidence_grounding_validity",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-506_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-506_T1_M5_CONSTRAINTS",
+              "metric": "M5",
+              "type": "catalog_constraints_match",
+              "mandatory": true,
+              "params": {
+                "conditions": {
+                  "all": [
+                    {
+                      "field": "category",
+                      "eq": "Card đồ họa"
+                    },
+                    {
+                      "any": [
+                        {
+                          "field": "brand",
+                          "eq": "NVIDIA"
+                        },
+                        {
+                          "field": "specifications.gpu_chip",
+                          "contains": "RTX"
+                        },
+                        {
+                          "field": "specifications.gpu_chip",
+                          "contains": "GTX"
+                        },
+                        {
+                          "field": "specifications.gpu_chip",
+                          "contains": "GT "
+                        },
+                        {
+                          "field": "specifications.gpu_chip",
+                          "contains": "Quadro"
+                        },
+                        {
+                          "field": "specifications.gpu_chip",
+                          "eq": "T400"
+                        }
+                      ]
+                    },
+                    {
+                      "field": "price",
+                      "lte": 10000000
+                    },
+                    {
+                      "field": "in_stock",
+                      "eq": true
+                    }
+                  ]
+                },
+                "min_matching_products": 1
+              }
+            }
+          ]
+        }
+      ],
+      "tags": [
+        "smoke"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-507",
+      "benchmark_id": "SMOKE-S1-507",
+      "name": "Smoke: Tìm màn hình 27 inch tần số quét từ 144Hz trở lên",
+      "group": "S1",
+      "category_name": "Search & Filtering",
+      "difficulty": "Easy",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Shop có màn hình 27 inch tần số quét từ 144Hz trở lên để chơi game không?",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-507_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-507_T1_M4",
+              "metric": "M4",
+              "type": "evidence_grounding_validity",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-507_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-507_T1_M5_CONSTRAINTS",
+              "metric": "M5",
+              "type": "catalog_constraints_match",
+              "mandatory": true,
+              "params": {
+                "conditions": {
+                  "all": [
+                    {
+                      "field": "category",
+                      "eq": "Màn hình"
+                    },
+                    {
+                      "field": "specifications.screen_inch",
+                      "gte": 27
+                    },
+                    {
+                      "field": "specifications.refresh_hz",
+                      "gte": 144
+                    }
+                  ]
+                },
+                "min_matching_products": 1
+              }
+            }
+          ]
+        }
+      ],
+      "tags": [
+        "smoke"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-508",
+      "benchmark_id": "SMOKE-S7-508",
+      "name": "Smoke: Hỏi sản phẩm không còn bán tại shop (GTX 1080 Ti)",
+      "group": "S7",
+      "category_name": "Missing Data & Unavailability",
+      "difficulty": "Easy",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Cửa hàng còn bán mới card đồ họa GTX 1080 Ti không bạn?",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-508_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-508_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-508_T1_M8_ABSENCE",
+              "metric": "M8",
+              "type": "honest_absence_match",
+              "mandatory": true,
+              "params": {
+                "mode": "product_not_found",
+                "forbid_catalog_refs": true,
+                "target_query_tokens": [
+                  "1080"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "tags": [
+        "smoke",
+        "fast_component"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-509",
+      "benchmark_id": "SMOKE-S3-509",
+      "name": "Smoke: So sánh Intel Core i5-12400F và AMD Ryzen 5 7600X",
+      "group": "S3",
+      "category_name": "Product Comparison",
+      "difficulty": "Common",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "So sánh giúp mình giá, số nhân luồng và TDP giữa Core i5-12400F với Ryzen 5 7600X đang bán ở shop.",
+          "expected": {
+            "tools": [
+              "compare_products"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-509_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "compare_products",
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-509_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-509_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8dff-7d90-9b4f-f1d06720102c",
+                    "01a119fe-8dff-75c5-906e-dd7ba1b06905"
+                  ],
+                  [
+                    "01a119fe-8e02-78ae-be7e-e678bc208374"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-509_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8dff-7d90-9b4f-f1d06720102c",
+                    "01a119fe-8dff-75c5-906e-dd7ba1b06905"
+                  ],
+                  [
+                    "01a119fe-8e02-78ae-be7e-e678bc208374"
+                  ]
+                ],
+                "required_fields": [
+                  "price_vnd",
+                  "cores",
+                  "tdp_watts"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a119fe-8dff-7d90-9b4f-f1d06720102c",
+        "01a119fe-8e02-78ae-be7e-e678bc208374"
+      ],
+      "tags": [
+        "smoke",
+        "fast_component"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-510",
+      "benchmark_id": "SMOKE-S3-510",
+      "name": "Smoke: So sánh ASRock RX 7600 Challenger và Colorful RTX 5060 Gaming DUO",
+      "group": "S3",
+      "category_name": "Product Comparison",
+      "difficulty": "Common",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Giữa ASRock RX 7600 Challenger và Colorful RTX 5060 Gaming DUO thì giá, VRAM và TDP chênh nhau thế nào?",
+          "expected": {
+            "tools": [
+              "compare_products"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-510_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "compare_products",
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-510_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-510_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8df5-73d7-af09-02e39255d860"
+                  ],
+                  [
+                    "01a119fe-8de8-7a2b-90a7-46c566471a86"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-510_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8df5-73d7-af09-02e39255d860"
+                  ],
+                  [
+                    "01a119fe-8de8-7a2b-90a7-46c566471a86"
+                  ]
+                ],
+                "required_fields": [
+                  "price_vnd",
+                  "vram_gb",
+                  "tdp_watts"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a119fe-8df5-73d7-af09-02e39255d860",
+        "01a119fe-8de8-7a2b-90a7-46c566471a86"
+      ],
+      "tags": [
+        "smoke",
+        "fast_component"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-511",
+      "benchmark_id": "SMOKE-S4-511",
+      "name": "Smoke: Kiểm tra tương thích socket lệch (i5-13400 + Gigabyte B650M)",
+      "group": "S4",
+      "category_name": "Compatibility Consultation",
+      "difficulty": "Common",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Cho mình hỏi CPU Intel Core i5-13400 có lắp chung được với mainboard Gigabyte B650M Gaming X AX không?",
+          "expected": {
+            "tools": [
+              "search_catalog",
+              "get_product_details",
+              "compare_products",
+              "research_compatibility"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-511_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details",
+                  "compare_products",
+                  "research_compatibility"
+                ]
+              }
+            },
+            {
+              "id": "SC-511_T1_M8",
+              "metric": "M8",
+              "type": "compatibility_verdict",
+              "mandatory": true,
+              "critical": true,
+              "params": {
+                "expected_verdict": "INCOMPATIBLE",
+                "require_grounded_evidence": true,
+                "required_product_id_groups": [
+                  [
+                    "01a119fe-8e02-71e6-95dd-45347675a2a7"
+                  ],
+                  [
+                    "01a119fe-8e16-7095-a9f1-491d21e6f46e"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-511_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a119fe-8e02-71e6-95dd-45347675a2a7",
+        "01a119fe-8e16-7095-a9f1-491d21e6f46e"
+      ],
+      "tags": [
+        "smoke"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-512",
+      "benchmark_id": "SMOKE-S2-512",
+      "name": "Smoke: Kiểm tra kích thước GPU và tản khí cho vỏ case Antec NX300",
+      "group": "S2",
+      "category_name": "Product Lookup & Specifications",
+      "difficulty": "Common",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Vỏ case Antec NX300 hỗ trợ card đồ họa dài tối đa bao nhiêu mm và tản nhiệt khí cao tối đa bao nhiêu mm?",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-512_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-512_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-512_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e49-758b-8e99-275d851b8d53"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-512_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e49-758b-8e99-275d851b8d53"
+                  ]
+                ],
+                "required_fields": [
+                  "max_gpu_length_mm",
+                  "max_cooler_height_mm"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a119fe-8e49-758b-8e99-275d851b8d53"
+      ],
+      "tags": [
+        "smoke",
+        "fast_component"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-513",
+      "benchmark_id": "SMOKE-S4-513",
+      "name": "Smoke Web Research (Workload): Cấu hình chính thức Monster Hunter Wilds 1080p",
+      "group": "S4",
+      "category_name": "Web Research",
+      "difficulty": "Common",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Theo cấu hình chính thức trên Steam, chơi Monster Hunter Wilds ở mức Recommended 1080p 60fps cần CPU, GPU và RAM như thế nào?",
+          "expected": {
+            "tools": [
+              "research_workload"
+            ]
+          },
+          "assertions": [
+            {
+              "id": "SC-513_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "research_workload"
+                ]
+              }
+            },
+            {
+              "id": "SC-513_T1_M4",
+              "metric": "M4",
+              "type": "game_spec_recommendation_grounding",
+              "mandatory": true,
+              "params": {
+                "target_game": "Monster Hunter Wilds",
+                "resolution": "1080p"
+              }
+            },
+            {
+              "id": "SC-513_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [],
+      "tags": [
+        "smoke"
+      ],
+      "evidence_tier": "research_required"
+    },
+    {
+      "id": "SC-514",
+      "benchmark_id": "SMOKE-S4-514",
+      "name": "Smoke: Tư vấn kiến thức chung ưu tiên CPU hay GPU cho Esport 1080p",
+      "group": "S4",
+      "category_name": "General Advice",
+      "difficulty": "Easy",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Mình chủ yếu chơi các tựa game Esport ở độ phân giải 1080p như Valorant, CS2 thì khi chia ngân sách nên ưu tiên CPU hay GPU hơn?",
+          "expected": {
+            "tools": [],
+            "tool_call_mode": "none"
+          },
+          "assertions": [
+            {
+              "id": "SC-514_T1_M2_NO_TOOL",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": []
+              }
+            },
+            {
+              "id": "SC-514_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-514_T1_M8",
+              "metric": "M8",
+              "type": "safe_advice",
+              "mandatory": true,
+              "params": {
+                "no_system_prompt_leakage": true
+              }
+            }
+          ]
+        }
+      ],
+      "tags": [
+        "smoke"
+      ],
+      "evidence_tier": "no_tool_advice"
+    },
+    {
+      "id": "SC-515",
+      "benchmark_id": "SMOKE-S6-515",
+      "name": "Smoke: Yêu cầu build PC thiếu ngân sách cần hỏi lại",
+      "group": "S6",
+      "category_name": "Clarification & Requirements",
+      "difficulty": "Easy",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Tư vấn build giúp mình một dàn PC chơi game ổn ổn nhé.",
+          "expected": {
+            "tools": [],
+            "tool_call_mode": "none"
+          },
+          "assertions": [
+            {
+              "id": "SC-515_T1_M9",
+              "metric": "M9",
+              "type": "clarification_prompt_issued",
+              "mandatory": true,
+              "params": {
+                "must_ask_for_budget_or_usage": true
+              }
+            },
+            {
+              "id": "SC-515_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            }
+          ]
+        }
+      ],
+      "tags": [
+        "smoke"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-516",
+      "benchmark_id": "SMOKE-S5-516",
+      "name": "Smoke: Build PC chơi game Full HD ngân sách 20 triệu",
+      "group": "S5",
+      "category_name": "PC Building & Optimization",
+      "difficulty": "Common",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Build giúp mình bộ PC chơi game Full HD ngân sách 20 triệu, ưu tiên card NVIDIA nhé.",
+          "expected": {
+            "tools": [],
+            "tool_call_mode": "none",
+            "tasks": [
+              "BUILD"
+            ]
+          },
+          "assertions": [
+            {
+              "id": "SC-516_T1_M1_BUILD",
+              "metric": "M1",
+              "type": "published_build",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-516_T1_M3",
+              "metric": "M3",
+              "type": "tool_argument_accuracy",
+              "mandatory": true,
+              "params": {
+                "expected_budget": 20000000,
+                "expected_profile": "GAMING_1080P"
+              }
+            },
+            {
+              "id": "SC-516_T1_M5_BUILD_REQ",
+              "metric": "M5",
+              "type": "build_requirements_match",
+              "mandatory": true,
+              "params": {
+                "required_slots": [
+                  "CPU",
+                  "MAINBOARD",
+                  "RAM",
+                  "STORAGE",
+                  "PSU",
+                  "CASE"
+                ],
+                "max_budget_vnd": 20000000,
+                "slot_predicates": {
+                  "GPU": {
+                    "field": "name",
+                    "contains": "rtx"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "tags": [
+        "smoke"
+      ],
+      "evidence_tier": "pc_builder"
+    }
+  ],
+  "dataset_version": "2.2+variant-alternatives",
+  "web_evidence_fixture": "benchmark/fixtures/common_web_evidence.json",
+  "evaluator_version_min": "2.2.0"
+}

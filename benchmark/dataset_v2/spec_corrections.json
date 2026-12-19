@@ -1,0 +1,81 @@
+{
+  "source": "Mirror of backend commit 415467e (scripts/seed/catalog_seed.json), applied to a COPY of the frozen snapshot. Ryzen 5 7600X official (AMD): 6 cores / 12 threads, 4.7-5.3 GHz, 32 MB L3, 105 W; the frozen snapshot carried the seed error (8/16). Other entries contradict the product name (see backend/scripts/README.md). Format: {product_id: {spec_key: [old, new]}}; build refuses to apply if the snapshot's current value differs from 'old'.",
+  "corrections": {
+    "01a119fe-8e02-78ae-be7e-e678bc208374": {
+      "cores": [
+        8,
+        6
+      ],
+      "threads": [
+        16,
+        12
+      ]
+    },
+    "01a119fe-8e00-7b02-9eeb-ac1c82a1dbf1": {
+      "cores": [
+        8,
+        20
+      ]
+    },
+    "01a119fe-8e03-76f9-894c-c2db46659f5d": {
+      "cores": [
+        8,
+        20
+      ]
+    },
+    "01a119fe-8e04-75ed-8163-155fa9b3e518": {
+      "tdp_watts": [
+        125,
+        150
+      ]
+    },
+    "01a119fe-8e03-7f92-85ed-639eb1b3955b": {
+      "boost_clock_ghz": [
+        5.4,
+        6.0
+      ]
+    },
+    "01a119fe-8e01-7334-b478-44285e655aae": {
+      "boost_clock_ghz": [
+        5.3,
+        5.4
+      ]
+    },
+    "01a119fe-8e02-76fb-891c-93b56bd69b9e": {
+      "boost_clock_ghz": [
+        5.3,
+        5.4
+      ]
+    },
+    "01a119fe-8ded-7022-8e50-2b096c1f9b68": {
+      "vram_gb": [
+        16,
+        8
+      ]
+    },
+    "01a119fe-8ded-7d76-88c6-f446f27f53d6": {
+      "vram_gb": [
+        16,
+        8
+      ]
+    },
+    "01a119fe-8e62-734a-ac9c-f80a0ef68c6a": {
+      "screen_inch": [
+        45,
+        21.45
+      ]
+    },
+    "01a119fe-8e63-701a-a6e7-690eff3cebcf": {
+      "screen_inch": [
+        45,
+        21.45
+      ]
+    },
+    "01a119fe-8e68-73f0-b975-dec5dcc43cd7": {
+      "screen_inch": [
+        14,
+        34.14
+      ]
+    }
+  }
+}

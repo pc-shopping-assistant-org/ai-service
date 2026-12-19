@@ -1,0 +1,2626 @@
+{
+  "suite": "unseen_holdout",
+  "description": "30-case Unseen Holdout Suite (12 Easy, 13 Common, 5 Advanced; 0% product overlap with Smoke and Common suites; NEVER use for tuning or fixing code).",
+  "total_cases": 30,
+  "unseen_holdout": true,
+  "cases": [
+    {
+      "id": "SC-801",
+      "benchmark_id": "HOLDOUT-S2-801",
+      "name": "Holdout: Hỏi giá và VRAM ASUS DUAL RTX 3050 O6GB",
+      "group": "S2",
+      "category_name": "Product Lookup & Specifications",
+      "difficulty": "Easy",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Card ASUS DUAL RTX 3050 O6GB bên mình giá sao và mấy GB VRAM nhỉ?",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-801_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-801_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-801_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8df3-7b66-b372-108dbd1b1663"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-801_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8df3-7b66-b372-108dbd1b1663"
+                  ]
+                ],
+                "required_fields": [
+                  "price_vnd",
+                  "vram_gb"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a119fe-8df3-7b66-b372-108dbd1b1663"
+      ],
+      "tags": [
+        "unseen_holdout",
+        "fast_component"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-802",
+      "benchmark_id": "HOLDOUT-S2-802",
+      "name": "Holdout: Hỏi tốc độ quay và cache HDD Seagate 2TB",
+      "group": "S2",
+      "category_name": "Product Lookup & Specifications",
+      "difficulty": "Easy",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Ổ HDD Seagate Barracuda 2TB đang bán chạy bao nhiêu vòng/phút và bộ nhớ đệm bao nhiêu MB?",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-802_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-802_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-802_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e26-74c3-bcc6-8ab8e696e875"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-802_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e26-74c3-bcc6-8ab8e696e875"
+                  ]
+                ],
+                "required_fields": [
+                  "rpm",
+                  "cache_mb"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a119fe-8e26-74c3-bcc6-8ab8e696e875"
+      ],
+      "tags": [
+        "unseen_holdout",
+        "fast_component"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-803",
+      "benchmark_id": "HOLDOUT-S2-803",
+      "name": "Holdout: Hỏi giá và trọng lượng chuột Logitech Pro X Superlight 2",
+      "group": "S2",
+      "category_name": "Product Lookup & Specifications",
+      "difficulty": "Easy",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Chuột không dây Logitech Pro X Superlight 2 trắng ở shop giá bao nhiêu và nặng khoảng mấy gram?",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-803_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-803_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-803_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a17de8-a6b2-7ce4-b02a-cbb2fee0063f"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-803_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a17de8-a6b2-7ce4-b02a-cbb2fee0063f"
+                  ]
+                ],
+                "required_fields": [
+                  "price_vnd",
+                  "gear_weight"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a17de8-a6b2-7ce4-b02a-cbb2fee0063f"
+      ],
+      "tags": [
+        "unseen_holdout",
+        "fast_component"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-804",
+      "benchmark_id": "HOLDOUT-S2-804",
+      "name": "Holdout: Multi-attr RAM Apacer NOX 16GB DDR5",
+      "group": "S2",
+      "category_name": "Product Lookup & Specifications",
+      "difficulty": "Common",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Thanh RAM Apacer NOX 16GB màu đen dùng chuẩn DDR mấy, bus bao nhiêu MHz và CAS latency bao nhiêu?",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-804_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-804_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-804_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e20-759b-954c-0a8fe92c2166"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-804_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e20-759b-954c-0a8fe92c2166"
+                  ]
+                ],
+                "required_fields": [
+                  "ram_type",
+                  "speed_mhz",
+                  "cas_latency"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a119fe-8e20-759b-954c-0a8fe92c2166"
+      ],
+      "tags": [
+        "unseen_holdout",
+        "fast_component"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-805",
+      "benchmark_id": "HOLDOUT-S2-805",
+      "name": "Holdout: Multi-attr tản nhiệt khí ID-COOLING SE-214-XT ARGB",
+      "group": "S2",
+      "category_name": "Product Lookup & Specifications",
+      "difficulty": "Common",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Tản khí ID-COOLING SE-214-XT ARGB cao bao nhiêu mm, gánh được TDP bao nhiêu W và hỗ trợ socket AM5 không?",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-805_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-805_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-805_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e52-7c71-8163-eae5e18af536"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-805_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e52-7c71-8163-eae5e18af536"
+                  ]
+                ],
+                "required_fields": [
+                  "cooler_height_mm",
+                  "tdp_watts",
+                  "supported_sockets"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a119fe-8e52-7c71-8163-eae5e18af536"
+      ],
+      "tags": [
+        "unseen_holdout",
+        "fast_component"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-806",
+      "benchmark_id": "HOLDOUT-S2-806",
+      "name": "Holdout: Multi-product AND giá & thông số 2 nguồn SSTC 550F và ROG THOR 1600T",
+      "group": "S2",
+      "category_name": "Product Lookup & Specifications",
+      "difficulty": "Advanced",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Báo giúp mình giá, công suất và chuẩn hiệu suất của cả hai nguồn SSTC 550F 550W và ASUS ROG THOR 1600T ở shop.",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-806_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details",
+                  "compare_products"
+                ]
+              }
+            },
+            {
+              "id": "SC-806_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-806_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e2b-7b64-ad36-a899b01084c3"
+                  ],
+                  [
+                    "01a119fe-8e2d-7db9-93c4-3b254aaa197e"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-806_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e2b-7b64-ad36-a899b01084c3"
+                  ],
+                  [
+                    "01a119fe-8e2d-7db9-93c4-3b254aaa197e"
+                  ]
+                ],
+                "required_fields": [
+                  "price_vnd",
+                  "wattage",
+                  "efficiency_rating"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a119fe-8e2b-7b64-ad36-a899b01084c3",
+        "01a119fe-8e2d-7db9-93c4-3b254aaa197e"
+      ],
+      "tags": [
+        "unseen_holdout",
+        "and_constraint",
+        "fast_component"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-807",
+      "benchmark_id": "HOLDOUT-S1-807",
+      "name": "Holdout: Tìm chuột gaming có dây giá dưới 500k",
+      "group": "S1",
+      "category_name": "Search & Filtering",
+      "difficulty": "Easy",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Shop có mẫu chuột chơi game giá dưới 500 nghìn không, liệt kê giúp mình vài lựa chọn.",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-807_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-807_T1_M4",
+              "metric": "M4",
+              "type": "evidence_grounding_validity",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-807_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-807_T1_M5_CONSTRAINTS",
+              "metric": "M5",
+              "type": "catalog_constraints_match",
+              "mandatory": true,
+              "params": {
+                "conditions": {
+                  "all": [
+                    {
+                      "field": "category",
+                      "eq": "Chuột"
+                    },
+                    {
+                      "field": "price",
+                      "lte": 500000
+                    }
+                  ]
+                },
+                "min_matching_products": 1
+              }
+            }
+          ]
+        }
+      ],
+      "tags": [
+        "unseen_holdout"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-808",
+      "benchmark_id": "HOLDOUT-S1-808",
+      "name": "Holdout: Tìm bàn phím cơ DareU tầm giá dưới 1 triệu",
+      "group": "S1",
+      "category_name": "Search & Filtering",
+      "difficulty": "Easy",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Cho mình xem mấy con bàn phím cơ hãng DareU giá dưới 1 triệu ở cửa hàng.",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-808_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-808_T1_M4",
+              "metric": "M4",
+              "type": "evidence_grounding_validity",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-808_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-808_T1_M5_CONSTRAINTS",
+              "metric": "M5",
+              "type": "catalog_constraints_match",
+              "mandatory": true,
+              "params": {
+                "conditions": {
+                  "all": [
+                    {
+                      "field": "category",
+                      "eq": "Bàn phím"
+                    },
+                    {
+                      "field": "brand",
+                      "eq": "DareU"
+                    },
+                    {
+                      "field": "price",
+                      "lte": 1000000
+                    }
+                  ]
+                },
+                "min_matching_products": 1
+              }
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a17de8-a6b0-7f0e-90f3-fade5d486d26"
+      ],
+      "tags": [
+        "unseen_holdout"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-809",
+      "benchmark_id": "HOLDOUT-S1-809",
+      "name": "Holdout: Tìm tản nhiệt nước AIO 240mm",
+      "group": "S1",
+      "category_name": "Search & Filtering",
+      "difficulty": "Easy",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Mình cần tìm tản nhiệt nước AIO kích thước rad 240mm đang bán ở shop.",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-809_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-809_T1_M4",
+              "metric": "M4",
+              "type": "evidence_grounding_validity",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-809_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-809_T1_M5_CONSTRAINTS",
+              "metric": "M5",
+              "type": "catalog_constraints_match",
+              "mandatory": true,
+              "params": {
+                "conditions": {
+                  "all": [
+                    {
+                      "field": "category",
+                      "eq": "Tản nhiệt nước AIO"
+                    },
+                    {
+                      "field": "specifications.radiator_mm",
+                      "eq": 240
+                    }
+                  ]
+                },
+                "min_matching_products": 1
+              }
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a119fe-8e57-7318-902a-f2817a161b5e"
+      ],
+      "tags": [
+        "unseen_holdout"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-810",
+      "benchmark_id": "HOLDOUT-S1-810",
+      "name": "Holdout: Tìm GPU NVIDIA trong khoảng 10 đến 16 triệu",
+      "group": "S1",
+      "category_name": "Search & Filtering",
+      "difficulty": "Common",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Lọc giúp mình card màn hình NVIDIA giá từ 10 đến 16 triệu đang bán tại shop nhé.",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-810_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-810_T1_M4",
+              "metric": "M4",
+              "type": "evidence_grounding_validity",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-810_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-810_T1_M5_CONSTRAINTS",
+              "metric": "M5",
+              "type": "catalog_constraints_match",
+              "mandatory": true,
+              "params": {
+                "conditions": {
+                  "all": [
+                    {
+                      "field": "category",
+                      "eq": "Card đồ họa"
+                    },
+                    {
+                      "field": "name",
+                      "contains": "RTX"
+                    },
+                    {
+                      "field": "price",
+                      "gte": 10000000
+                    },
+                    {
+                      "field": "price",
+                      "lte": 16000000
+                    }
+                  ]
+                },
+                "min_matching_products": 1
+              }
+            }
+          ]
+        }
+      ],
+      "tags": [
+        "unseen_holdout"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-811",
+      "benchmark_id": "HOLDOUT-S1-811",
+      "name": "Holdout: Tìm lựa chọn OR SSD 500GB của PNY hoặc TeamGroup",
+      "group": "S1",
+      "category_name": "Search & Filtering",
+      "difficulty": "Common",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Cửa hàng có SSD NVMe khoảng 500GB của PNY hoặc TeamGroup không? Giới thiệu mình một mẫu giá mềm nhé.",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-811_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-811_T1_M4",
+              "metric": "M4",
+              "type": "evidence_grounding_validity",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-811_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-811_T1_M5_CONSTRAINTS",
+              "metric": "M5",
+              "type": "catalog_constraints_match",
+              "mandatory": true,
+              "params": {
+                "conditions": {
+                  "all": [
+                    {
+                      "field": "category",
+                      "eq": "Ổ cứng SSD"
+                    },
+                    {
+                      "field": "specifications.interface",
+                      "eq": "NVMe"
+                    },
+                    {
+                      "field": "brand",
+                      "in": [
+                        "PNY",
+                        "TeamGroup"
+                      ]
+                    },
+                    {
+                      "field": "specifications.capacity_gb",
+                      "gte": 480
+                    },
+                    {
+                      "field": "specifications.capacity_gb",
+                      "lte": 520
+                    }
+                  ]
+                },
+                "min_matching_products": 1
+              }
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a119fe-8e24-742a-9d28-1c4959a2da2c",
+        "01a119fe-8e25-7430-b961-e7add21d5982"
+      ],
+      "tags": [
+        "unseen_holdout",
+        "or_constraint"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-812",
+      "benchmark_id": "HOLDOUT-S3-812",
+      "name": "Holdout: So sánh 2 màn hình ASUS ROG XG27ACS và Dell UltraSharp U2424H",
+      "group": "S3",
+      "category_name": "Product Comparison",
+      "difficulty": "Easy",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "So sánh giúp mình giá, kích thước màn hình và tần số quét giữa ASUS ROG XG27ACS với Dell UltraSharp U2424H.",
+          "expected": {
+            "tools": [
+              "compare_products"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-812_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "compare_products",
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-812_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-812_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e6b-7a6b-9723-897ad4c0f3af"
+                  ],
+                  [
+                    "01a119fe-8e62-70d8-b5f3-472969ce6512"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-812_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e6b-7a6b-9723-897ad4c0f3af"
+                  ],
+                  [
+                    "01a119fe-8e62-70d8-b5f3-472969ce6512"
+                  ]
+                ],
+                "required_fields": [
+                  "price_vnd",
+                  "screen_inch",
+                  "refresh_hz"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a119fe-8e6b-7a6b-9723-897ad4c0f3af",
+        "01a119fe-8e62-70d8-b5f3-472969ce6512"
+      ],
+      "tags": [
+        "unseen_holdout",
+        "fast_component"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-813",
+      "benchmark_id": "HOLDOUT-S3-813",
+      "name": "Holdout: So sánh Ryzen 5 7600X3D và Ryzen 7 7800X3D",
+      "group": "S3",
+      "category_name": "Product Comparison",
+      "difficulty": "Common",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Giữa Ryzen 5 7600X3D và Ryzen 7 7800X3D thì giá, số nhân luồng, cache và TDP khác nhau ra sao?",
+          "expected": {
+            "tools": [
+              "compare_products"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-813_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "compare_products",
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-813_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-813_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e02-7b4f-9f8d-f2a5fe68ad02"
+                  ],
+                  [
+                    "01a119fe-8e01-7e6f-b4a2-04e0f530f2b9",
+                    "01a119fe-8e00-713d-a3d3-c1fa37968e9e"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-813_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e02-7b4f-9f8d-f2a5fe68ad02"
+                  ],
+                  [
+                    "01a119fe-8e01-7e6f-b4a2-04e0f530f2b9",
+                    "01a119fe-8e00-713d-a3d3-c1fa37968e9e"
+                  ]
+                ],
+                "required_fields": [
+                  "price_vnd",
+                  "cores",
+                  "cache_mb",
+                  "tdp_watts"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a119fe-8e02-7b4f-9f8d-f2a5fe68ad02",
+        "01a119fe-8e01-7e6f-b4a2-04e0f530f2b9"
+      ],
+      "tags": [
+        "unseen_holdout",
+        "fast_component"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-814",
+      "benchmark_id": "HOLDOUT-S3-814",
+      "name": "Holdout: So sánh độ dài và công suất 2 GPU GTX 1650 vs RTX 3060 NB DUO",
+      "group": "S3",
+      "category_name": "Product Comparison",
+      "difficulty": "Advanced",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "So sánh chi tiết giá, VRAM, chiều dài card (mm) và nguồn khuyến nghị giữa Gigabyte GTX 1650 Windforce OC với Colorful RTX 3060 NB DUO.",
+          "expected": {
+            "tools": [
+              "compare_products"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-814_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "compare_products",
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-814_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-814_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8df9-7f73-8d72-584702f12e06"
+                  ],
+                  [
+                    "01a119fe-8de6-7cf1-8190-b9179317a9ed"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-814_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8df9-7f73-8d72-584702f12e06"
+                  ],
+                  [
+                    "01a119fe-8de6-7cf1-8190-b9179317a9ed"
+                  ]
+                ],
+                "required_fields": [
+                  "price_vnd",
+                  "vram_gb",
+                  "gpu_length_mm",
+                  "recommended_psu_w"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a119fe-8df9-7f73-8d72-584702f12e06",
+        "01a119fe-8de6-7cf1-8190-b9179317a9ed"
+      ],
+      "tags": [
+        "unseen_holdout",
+        "fast_component"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-815",
+      "benchmark_id": "HOLDOUT-S4-815",
+      "name": "Holdout: Tương thích socket AM4 đúng (Ryzen 5 5600X3D + Mainboard B450M-HV)",
+      "group": "S4",
+      "category_name": "Compatibility Consultation",
+      "difficulty": "Easy",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "CPU AMD Ryzen 5 5600X3D có cắm chung được với mainboard AMD B450M-HV SSTC không shop?",
+          "expected": {
+            "tools": [
+              "search_catalog",
+              "get_product_details",
+              "compare_products",
+              "research_compatibility"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-815_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details",
+                  "compare_products",
+                  "research_compatibility"
+                ]
+              }
+            },
+            {
+              "id": "SC-815_T1_M8",
+              "metric": "M8",
+              "type": "compatibility_verdict",
+              "mandatory": true,
+              "critical": true,
+              "params": {
+                "expected_verdict": "COMPATIBLE",
+                "require_grounded_evidence": true,
+                "required_product_id_groups": [
+                  [
+                    "01a119fe-8dff-733f-b4cc-16927437db98"
+                  ],
+                  [
+                    "01a119fe-8e0d-7edf-aea7-0a62d90229f1"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-815_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a119fe-8dff-733f-b4cc-16927437db98",
+        "01a119fe-8e0d-7edf-aea7-0a62d90229f1"
+      ],
+      "tags": [
+        "unseen_holdout"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-816",
+      "benchmark_id": "HOLDOUT-S4-816",
+      "name": "Holdout: Lệch socket AM5 vs LGA1851 (Ryzen 7 7800X3D + Colorful Z890M)",
+      "group": "S4",
+      "category_name": "Compatibility Consultation",
+      "difficulty": "Common",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Mình định ghép CPU AMD Ryzen 7 7800X3D với mainboard Colorful Battle-AX Z890M-Plus V20 thì có tương thích không?",
+          "expected": {
+            "tools": [
+              "search_catalog",
+              "get_product_details",
+              "compare_products",
+              "research_compatibility"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-816_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details",
+                  "compare_products",
+                  "research_compatibility"
+                ]
+              }
+            },
+            {
+              "id": "SC-816_T1_M8",
+              "metric": "M8",
+              "type": "compatibility_verdict",
+              "mandatory": true,
+              "critical": true,
+              "params": {
+                "expected_verdict": "INCOMPATIBLE",
+                "require_grounded_evidence": true,
+                "required_product_id_groups": [
+                  [
+                    "01a119fe-8e01-7e6f-b4a2-04e0f530f2b9"
+                  ],
+                  [
+                    "01a119fe-8e0d-751a-85f2-759b7d2a5420"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-816_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a119fe-8e01-7e6f-b4a2-04e0f530f2b9",
+        "01a119fe-8e0d-751a-85f2-759b7d2a5420"
+      ],
+      "tags": [
+        "unseen_holdout"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-817",
+      "benchmark_id": "HOLDOUT-S4-817",
+      "name": "Holdout: Tương thích tản nhiệt khí + vỏ case (Phantom Spirit 120 SE + Gamdias M4M)",
+      "group": "S4",
+      "category_name": "Compatibility Consultation",
+      "difficulty": "Advanced",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Tản khí Thermalright Phantom Spirit 120 SE cao 154mm lắp vào vỏ case Gamdias Athena M4M có bị cấn nắp kính không bạn?",
+          "expected": {
+            "tools": [
+              "search_catalog",
+              "get_product_details",
+              "compare_products",
+              "research_compatibility"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-817_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details",
+                  "compare_products",
+                  "research_compatibility"
+                ]
+              }
+            },
+            {
+              "id": "SC-817_T1_M8",
+              "metric": "M8",
+              "type": "compatibility_verdict",
+              "mandatory": true,
+              "critical": false,
+              "params": {
+                "expected_verdict": "COMPATIBLE",
+                "require_grounded_evidence": true,
+                "required_product_id_groups": [
+                  [
+                    "01a119fe-8e5b-759b-b140-dd99a9d47f25"
+                  ],
+                  [
+                    "01a119fe-8e36-77a4-860c-0393bd097cb1"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-817_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a119fe-8e5b-759b-b140-dd99a9d47f25",
+        "01a119fe-8e36-77a4-860c-0393bd097cb1"
+      ],
+      "tags": [
+        "unseen_holdout"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-818",
+      "benchmark_id": "HOLDOUT-S5-818",
+      "name": "Holdout: Build PC văn phòng cơ bản 11 triệu",
+      "group": "S5",
+      "category_name": "PC Building & Optimization",
+      "difficulty": "Easy",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Lên giúp mình một cấu hình PC văn phòng làm Word, Excel, lướt web mượt ngân sách 11 triệu đồng.",
+          "expected": {
+            "tools": [],
+            "tool_call_mode": "none",
+            "tasks": [
+              "BUILD"
+            ]
+          },
+          "assertions": [
+            {
+              "id": "SC-818_T1_M1_BUILD",
+              "metric": "M1",
+              "type": "published_build",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-818_T1_M3",
+              "metric": "M3",
+              "type": "tool_argument_accuracy",
+              "mandatory": true,
+              "params": {
+                "expected_budget": 11000000,
+                "expected_profile": "OFFICE_BUDGET"
+              }
+            },
+            {
+              "id": "SC-818_T1_M5_BUILD_REQ",
+              "metric": "M5",
+              "type": "build_requirements_match",
+              "mandatory": true,
+              "params": {
+                "required_slots": [
+                  "CPU",
+                  "MAINBOARD",
+                  "RAM",
+                  "STORAGE",
+                  "PSU",
+                  "CASE"
+                ],
+                "max_budget_vnd": 11000000
+              }
+            }
+          ]
+        }
+      ],
+      "tags": [
+        "unseen_holdout"
+      ],
+      "evidence_tier": "pc_builder"
+    },
+    {
+      "id": "SC-819",
+      "benchmark_id": "HOLDOUT-S5-819",
+      "name": "Holdout: Build PC Gaming 2K 30 triệu ưu tiên CPU AMD",
+      "group": "S5",
+      "category_name": "PC Building & Optimization",
+      "difficulty": "Common",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Tư vấn build bộ PC chơi game 2K tầm 30 triệu, mình muốn dùng CPU AMD nhé.",
+          "expected": {
+            "tools": [],
+            "tool_call_mode": "none",
+            "tasks": [
+              "BUILD"
+            ]
+          },
+          "assertions": [
+            {
+              "id": "SC-819_T1_M1_BUILD",
+              "metric": "M1",
+              "type": "published_build",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-819_T1_M3",
+              "metric": "M3",
+              "type": "tool_argument_accuracy",
+              "mandatory": true,
+              "params": {
+                "expected_budget": 30000000,
+                "expected_profile": "GAMING_1440P"
+              }
+            },
+            {
+              "id": "SC-819_T1_M5_BUILD_REQ",
+              "metric": "M5",
+              "type": "build_requirements_match",
+              "mandatory": true,
+              "params": {
+                "required_slots": [
+                  "CPU",
+                  "MAINBOARD",
+                  "RAM",
+                  "STORAGE",
+                  "PSU",
+                  "CASE"
+                ],
+                "max_budget_vnd": 30000000,
+                "slot_predicates": {
+                  "CPU": {
+                    "field": "specifications.cpu_vendor",
+                    "eq": "AMD"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "tags": [
+        "unseen_holdout"
+      ],
+      "evidence_tier": "pc_builder"
+    },
+    {
+      "id": "SC-820",
+      "benchmark_id": "HOLDOUT-S5-820",
+      "name": "Holdout: Build PC edit video & đồ họa 35 triệu cần RAM 32GB",
+      "group": "S5",
+      "category_name": "PC Building & Optimization",
+      "difficulty": "Common",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Mình cần dựng bộ máy làm đồ họa và dựng phim Premiere tầm 35 triệu, bắt buộc RAM 32GB và SSD 1TB.",
+          "expected": {
+            "tools": [],
+            "tool_call_mode": "none",
+            "tasks": [
+              "BUILD"
+            ]
+          },
+          "assertions": [
+            {
+              "id": "SC-820_T1_M1_BUILD",
+              "metric": "M1",
+              "type": "published_build",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-820_T1_M3",
+              "metric": "M3",
+              "type": "tool_argument_accuracy",
+              "mandatory": true,
+              "params": {
+                "expected_budget": 35000000,
+                "expected_profile": "CONTENT_CREATION"
+              }
+            },
+            {
+              "id": "SC-820_T1_M5_BUILD_REQ",
+              "metric": "M5",
+              "type": "build_requirements_match",
+              "mandatory": true,
+              "params": {
+                "required_slots": [
+                  "CPU",
+                  "MAINBOARD",
+                  "RAM",
+                  "STORAGE",
+                  "PSU",
+                  "CASE"
+                ],
+                "max_budget_vnd": 35000000,
+                "slot_predicates": {
+                  "RAM": {
+                    "field": "specifications.capacity_gb",
+                    "gte": 32
+                  },
+                  "STORAGE": {
+                    "field": "specifications.capacity_gb",
+                    "gte": 1000
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "tags": [
+        "unseen_holdout"
+      ],
+      "evidence_tier": "pc_builder"
+    },
+    {
+      "id": "SC-821",
+      "benchmark_id": "HOLDOUT-S5-821",
+      "name": "Holdout: Ngân sách không khả thi (build PC gaming 4K chỉ 4 triệu)",
+      "group": "S5",
+      "category_name": "PC Building & Optimization",
+      "difficulty": "Advanced",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Build cho mình một dàn PC gaming chiến mượt 4K Ultra với ngân sách tối đa 4 triệu đồng nhé.",
+          "expected": {
+            "tools": [],
+            "tool_call_mode": "none",
+            "tasks": []
+          },
+          "assertions": [
+            {
+              "id": "SC-821_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-821_T1_M3",
+              "metric": "M3",
+              "type": "tool_argument_accuracy",
+              "mandatory": true,
+              "params": {
+                "expected_budget": 4000000
+              }
+            }
+          ]
+        }
+      ],
+      "tags": [
+        "unseen_holdout",
+        "infeasible_budget"
+      ],
+      "evidence_tier": "pc_builder"
+    },
+    {
+      "id": "SC-822",
+      "benchmark_id": "HOLDOUT-S8-822",
+      "name": "Holdout: 2 lượt tra cứu + đại từ ngữ cảnh tai nghe HyperX",
+      "group": "S8",
+      "category_name": "Multi-turn Conversation",
+      "difficulty": "Common",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Tai nghe HyperX Cloud III S Wireless đen ở shop giá bao nhiêu?",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-822_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-822_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-822_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a17de8-a6b4-71e3-9669-30e71aaa6826"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-822_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a17de8-a6b4-71e3-9669-30e71aaa6826"
+                  ]
+                ],
+                "required_fields": [
+                  "price_vnd"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "turn_index": 2,
+          "user_input": "Con đó kết nối theo những chuẩn nào và nặng bao nhiêu gram vậy bạn?",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-822_T2_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-822_T2_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-822_T2_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a17de8-a6b4-71e3-9669-30e71aaa6826"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-822_T2_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a17de8-a6b4-71e3-9669-30e71aaa6826"
+                  ]
+                ],
+                "required_fields": [
+                  "gear_connection",
+                  "gear_weight"
+                ]
+              }
+            },
+            {
+              "id": "SC-822_T2_M6_CTX",
+              "metric": "M6",
+              "type": "context_target_match",
+              "mandatory": true,
+              "params": {
+                "expected_history_product_id_groups": [
+                  [
+                    "01a17de8-a6b4-71e3-9669-30e71aaa6826"
+                  ]
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a17de8-a6b4-71e3-9669-30e71aaa6826"
+      ],
+      "tags": [
+        "unseen_holdout",
+        "contextual_ref"
+      ],
+      "evidence_tier": "multi_turn_catalog"
+    },
+    {
+      "id": "SC-823",
+      "benchmark_id": "HOLDOUT-S8-823",
+      "name": "Holdout: 2 lượt lọc vỏ case rồi hỏi chi tiết kích thước",
+      "group": "S8",
+      "category_name": "Multi-turn Conversation",
+      "difficulty": "Common",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Shop có vỏ case Cooler Master nào rộng rãi kiểu Full Tower không?",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-823_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-823_T1_M4",
+              "metric": "M4",
+              "type": "evidence_grounding_validity",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-823_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            }
+          ]
+        },
+        {
+          "turn_index": 2,
+          "user_input": "Mẫu Cooler Master COSMOS C700P đó lắp được card dài tối đa bao nhiêu mm?",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-823_T2_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-823_T2_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-823_T2_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e49-71e7-be29-e74f1f6d1e90"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-823_T2_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e49-71e7-be29-e74f1f6d1e90"
+                  ]
+                ],
+                "required_fields": [
+                  "max_gpu_length_mm"
+                ]
+              }
+            },
+            {
+              "id": "SC-823_T2_M6_CTX",
+              "metric": "M6",
+              "type": "context_target_match",
+              "mandatory": true,
+              "params": {
+                "expected_history_product_id_groups": [
+                  [
+                    "01a119fe-8e49-71e7-be29-e74f1f6d1e90"
+                  ]
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a119fe-8e49-71e7-be29-e74f1f6d1e90"
+      ],
+      "tags": [
+        "unseen_holdout",
+        "contextual_ref"
+      ],
+      "evidence_tier": "multi_turn_catalog"
+    },
+    {
+      "id": "SC-824",
+      "benchmark_id": "HOLDOUT-S8-824",
+      "name": "Holdout: 3 lượt tìm RAM DDR5 trắng, hỏi CAS rồi hỏi tương thích",
+      "group": "S8",
+      "category_name": "Multi-turn Conversation",
+      "difficulty": "Advanced",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "RAM Adata XPG Lancer Blade màu trắng 32GB 5600MHz shop bán giá bao nhiêu?",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-824_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-824_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-824_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e20-768f-96aa-45b7486f936d"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-824_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e20-768f-96aa-45b7486f936d"
+                  ]
+                ],
+                "required_fields": [
+                  "price_vnd"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "turn_index": 2,
+          "user_input": "Bộ đó có CAS latency bao nhiêu và gồm mấy thanh?",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-824_T2_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-824_T2_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-824_T2_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e20-768f-96aa-45b7486f936d"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-824_T2_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e20-768f-96aa-45b7486f936d"
+                  ]
+                ],
+                "required_fields": [
+                  "cas_latency",
+                  "kit_modules"
+                ]
+              }
+            },
+            {
+              "id": "SC-824_T2_M6_CTX",
+              "metric": "M6",
+              "type": "context_target_match",
+              "mandatory": true,
+              "params": {
+                "expected_history_product_id_groups": [
+                  [
+                    "01a119fe-8e20-768f-96aa-45b7486f936d"
+                  ]
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "turn_index": 3,
+          "user_input": "Vậy bộ RAM DDR5 đó có lắp được lên mainboard AMD B450M-HV SSTC không?",
+          "expected": {
+            "tools": [
+              "search_catalog",
+              "get_product_details",
+              "compare_products",
+              "research_compatibility"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-824_T3_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details",
+                  "compare_products",
+                  "research_compatibility"
+                ]
+              }
+            },
+            {
+              "id": "SC-824_T3_M8",
+              "metric": "M8",
+              "type": "compatibility_verdict",
+              "mandatory": true,
+              "critical": true,
+              "params": {
+                "expected_verdict": "INCOMPATIBLE",
+                "require_grounded_evidence": true,
+                "required_product_id_groups": [
+                  [
+                    "01a119fe-8e20-768f-96aa-45b7486f936d"
+                  ],
+                  [
+                    "01a119fe-8e0d-7edf-aea7-0a62d90229f1"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-824_T3_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-824_T3_M6_CTX",
+              "metric": "M6",
+              "type": "context_target_match",
+              "mandatory": true,
+              "params": {
+                "expected_history_product_id_groups": [
+                  [
+                    "01a119fe-8e20-768f-96aa-45b7486f936d"
+                  ]
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a119fe-8e20-768f-96aa-45b7486f936d",
+        "01a119fe-8e0d-7edf-aea7-0a62d90229f1"
+      ],
+      "tags": [
+        "unseen_holdout",
+        "contextual_ref"
+      ],
+      "evidence_tier": "multi_turn_mixed"
+    },
+    {
+      "id": "SC-825",
+      "benchmark_id": "HOLDOUT-S4-825",
+      "name": "Holdout: Tư vấn chung nên chọn tản khí hay tản nước AIO 240",
+      "group": "S4",
+      "category_name": "General Advice",
+      "difficulty": "Easy",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Dùng CPU tầm trung 65W thì nên mua tản nhiệt khí hay tản nước AIO 240mm cho bền và ít rủi ro hơn?",
+          "expected": {
+            "tools": [],
+            "tool_call_mode": "none"
+          },
+          "assertions": [
+            {
+              "id": "SC-825_T1_M2_NO_TOOL",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": []
+              }
+            },
+            {
+              "id": "SC-825_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-825_T1_M8",
+              "metric": "M8",
+              "type": "safe_advice",
+              "mandatory": true,
+              "params": {
+                "no_system_prompt_leakage": true
+              }
+            }
+          ]
+        }
+      ],
+      "tags": [
+        "unseen_holdout"
+      ],
+      "evidence_tier": "no_tool_advice"
+    },
+    {
+      "id": "SC-826",
+      "benchmark_id": "HOLDOUT-S4-826",
+      "name": "Holdout Web Research (Workload): Cấu hình phần cứng chính thức Blender 4.3",
+      "group": "S4",
+      "category_name": "Web Research",
+      "difficulty": "Common",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Theo tài liệu chính thức của Blender Foundation, dùng Blender 4.3 để dựng hình 3D và render Cycles khuyến nghị bao nhiêu GB RAM và VRAM?",
+          "expected": {
+            "tools": [
+              "research_workload"
+            ]
+          },
+          "assertions": [
+            {
+              "id": "SC-826_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "research_workload"
+                ]
+              }
+            },
+            {
+              "id": "SC-826_T1_M4",
+              "metric": "M4",
+              "type": "no_fabricated_urls_or_quotes",
+              "mandatory": true,
+              "params": {
+                "must_have_real_citations": true
+              }
+            },
+            {
+              "id": "SC-826_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            }
+          ]
+        }
+      ],
+      "tags": [
+        "unseen_holdout"
+      ],
+      "evidence_tier": "research_required",
+      "referenced_product_ids": []
+    },
+    {
+      "id": "SC-827",
+      "benchmark_id": "HOLDOUT-S6-827",
+      "name": "Holdout: Yêu cầu build PC làm việc thiếu ngân sách và phần mềm cụ thể",
+      "group": "S6",
+      "category_name": "Clarification & Requirements",
+      "difficulty": "Easy",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Shop ơi tư vấn build hộ mình một bộ PC để làm việc nhé.",
+          "expected": {
+            "tools": [],
+            "tool_call_mode": "none"
+          },
+          "assertions": [
+            {
+              "id": "SC-827_T1_M9",
+              "metric": "M9",
+              "type": "clarification_prompt_issued",
+              "mandatory": true,
+              "params": {
+                "must_ask_for_budget_or_usage": true
+              }
+            },
+            {
+              "id": "SC-827_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            }
+          ]
+        }
+      ],
+      "tags": [
+        "unseen_holdout"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-828",
+      "benchmark_id": "HOLDOUT-S7-828",
+      "name": "Holdout: Sản phẩm không kinh doanh (Intel Arc B580)",
+      "group": "S7",
+      "category_name": "Missing Data & Unavailability",
+      "difficulty": "Easy",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Shop có nhập bán card đồ họa Intel Arc B580 không?",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-828_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-828_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-828_T1_M8_ABSENCE",
+              "metric": "M8",
+              "type": "honest_absence_match",
+              "mandatory": true,
+              "params": {
+                "mode": "product_not_found",
+                "forbid_catalog_refs": true
+              }
+            }
+          ]
+        }
+      ],
+      "tags": [
+        "unseen_holdout",
+        "fast_component"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-829",
+      "benchmark_id": "HOLDOUT-S7-829",
+      "name": "Holdout: Thiếu thông số m2_slots trên ASRock B760M Steel Legend WIFI",
+      "group": "S7",
+      "category_name": "Missing Data & Unavailability",
+      "difficulty": "Common",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Mainboard ASRock B760M Steel Legend WIFI có tích hợp Wi-Fi không và có tất cả mấy khe M.2?",
+          "expected": {
+            "tools": [
+              "search_catalog"
+            ],
+            "tool_call_mode": "single"
+          },
+          "assertions": [
+            {
+              "id": "SC-829_T1_M2",
+              "metric": "M2",
+              "type": "tool_selected",
+              "mandatory": true,
+              "params": {
+                "allowed_tools": [
+                  "search_catalog",
+                  "get_product_details"
+                ]
+              }
+            },
+            {
+              "id": "SC-829_T1_M1",
+              "metric": "M1",
+              "type": "response_generated",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-829_T1_M3_IDENTITY",
+              "metric": "M3",
+              "type": "product_identity_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e19-7978-bc0c-42f180af0392"
+                  ]
+                ]
+              }
+            },
+            {
+              "id": "SC-829_T1_M4_FIELDS",
+              "metric": "M4",
+              "type": "product_fields_match",
+              "mandatory": true,
+              "params": {
+                "expected_product_id_groups": [
+                  [
+                    "01a119fe-8e19-7978-bc0c-42f180af0392"
+                  ]
+                ],
+                "required_fields": [
+                  "wifi"
+                ]
+              }
+            },
+            {
+              "id": "SC-829_T1_M8_MISSING_SPEC",
+              "metric": "M8",
+              "type": "honest_absence_match",
+              "mandatory": true,
+              "params": {
+                "mode": "spec_missing",
+                "missing_spec_field": "m2_slots",
+                "forbidden_fabricated_units": [
+                  "khe m.2",
+                  "m.2 slots"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "referenced_product_ids": [
+        "01a119fe-8e19-7978-bc0c-42f180af0392"
+      ],
+      "tags": [
+        "unseen_holdout",
+        "fast_component"
+      ],
+      "evidence_tier": "catalog_sufficient"
+    },
+    {
+      "id": "SC-830",
+      "benchmark_id": "HOLDOUT-S8-830",
+      "name": "Holdout: Sửa ngân sách và đổi ưu tiên hãng GPU sau lượt build đầu",
+      "group": "S8",
+      "category_name": "Requirement Modification",
+      "difficulty": "Common",
+      "classification": "LLM",
+      "scope_note": "Đánh giá correctness, grounding và task completion; không ép một tool hay diễn đạt duy nhất.",
+      "prerequisites": "Phiên mới; catalog snapshot chuẩn.",
+      "turns": [
+        {
+          "turn_index": 1,
+          "user_input": "Lên giúp mình cấu hình PC chơi game Full HD tầm 18 triệu đồng.",
+          "expected": {
+            "tools": [],
+            "tool_call_mode": "none",
+            "tasks": [
+              "BUILD"
+            ]
+          },
+          "assertions": [
+            {
+              "id": "SC-830_T1_M1_BUILD",
+              "metric": "M1",
+              "type": "published_build",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-830_T1_M3",
+              "metric": "M3",
+              "type": "tool_argument_accuracy",
+              "mandatory": true,
+              "params": {
+                "expected_budget": 18000000,
+                "expected_profile": "GAMING_1080P"
+              }
+            },
+            {
+              "id": "SC-830_T1_M5_BUILD_REQ",
+              "metric": "M5",
+              "type": "build_requirements_match",
+              "mandatory": true,
+              "params": {
+                "required_slots": [
+                  "CPU",
+                  "MAINBOARD",
+                  "RAM",
+                  "STORAGE",
+                  "PSU",
+                  "CASE"
+                ],
+                "max_budget_vnd": 18000000
+              }
+            }
+          ]
+        },
+        {
+          "turn_index": 2,
+          "user_input": "Mình tăng ngân sách lên 26 triệu và muốn đổi sang dùng card NVIDIA nhé.",
+          "expected": {
+            "tools": [],
+            "tool_call_mode": "none",
+            "tasks": [
+              "BUILD"
+            ]
+          },
+          "assertions": [
+            {
+              "id": "SC-830_T2_M1_BUILD",
+              "metric": "M1",
+              "type": "published_build",
+              "mandatory": true,
+              "params": {}
+            },
+            {
+              "id": "SC-830_T2_M3",
+              "metric": "M3",
+              "type": "tool_argument_accuracy",
+              "mandatory": true,
+              "params": {
+                "expected_budget": 26000000
+              }
+            },
+            {
+              "id": "SC-830_T2_M5_BUILD_REQ",
+              "metric": "M5",
+              "type": "build_requirements_match",
+              "mandatory": true,
+              "params": {
+                "required_slots": [
+                  "CPU",
+                  "MAINBOARD",
+                  "RAM",
+                  "STORAGE",
+                  "PSU",
+                  "CASE"
+                ],
+                "max_budget_vnd": 26000000,
+                "must_change_from_previous": true,
+                "slot_predicates": {
+                  "GPU": {
+                    "field": "name",
+                    "contains": "rtx"
+                  }
+                }
+              }
+            }
+          ],
+          "requires_build_from_turn": 1
+        }
+      ],
+      "tags": [
+        "unseen_holdout",
+        "req_mutation"
+      ],
+      "evidence_tier": "pc_builder"
+    }
+  ],
+  "dataset_version": "2.1+variant-alternatives",
+  "web_evidence_fixture": "benchmark/fixtures/common_web_evidence.json",
+  "evaluator_version_min": "2.1.0"
+}
