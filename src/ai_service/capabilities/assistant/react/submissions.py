@@ -1,6 +1,7 @@
 """Model selects results; application derives outcomes from canonical evidence."""
 
 import re
+from collections import Counter
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -19,6 +20,7 @@ from .actions import (
     decode_flexible_decision,
 )
 from .contracts import (
+    MAX_CATALOG_FIELDS_PER_PRODUCT,
     WEB_PASSAGE_SEGMENTATION_VERSION,
     AnswerCandidate,
     BuildResult,
@@ -405,6 +407,10 @@ def reconcile_registered_tasks(
     return [*routed, *(task for _, task in extras)]
 
 
+class SubmissionContractError(ValueError):
+    """A refused selection whose message is static guidance the model may be shown verbatim."""
+
+
 class ResultSelection(Contract):
     specs: CatalogFields = Field(default_factory=list)
     task_index: StrictInt | None = Field(default=0, ge=0, lt=MAX_TASK_RESULTS)
@@ -433,10 +439,16 @@ def _scoped_specs(selection: ResultSelection) -> list[CatalogBinding]:
             continue
         position = int(index)
         if not 1 <= position <= len(selection.evidence_refs):
-            raise ValueError("Use a 1-based position in submit_result.refs")
+            raise SubmissionContractError("Use a 1-based position in submit_result.refs")
         bindings.append(CatalogBinding(ref=selection.evidence_refs[position - 1], key=key or None))
     if bindings and len(bindings) != len(selection.specs):
-        raise ValueError("Use N:key for every scoped spec, N: for missing data")
+        raise SubmissionContractError("Use N:key for every scoped spec, N: for missing data")
+    per_product = Counter(binding.ref for binding in bindings)
+    if per_product and (top := max(per_product.values())) > MAX_CATALOG_FIELDS_PER_PRODUCT:
+        raise SubmissionContractError(
+            f"At most {MAX_CATALOG_FIELDS_PER_PRODUCT} specification keys per product; "
+            f"one product has {top}. Keep only the keys the user asked about."
+        )
     return bindings
 
 
@@ -467,14 +479,14 @@ def selected_answer(
                 for binding in bindings:
                     bound_product = products_by_ref.get(binding.ref)
                     if bound_product is None:
-                        raise ValueError(
+                        raise SubmissionContractError(
                             "Scoped spec position N:key must reference a catalog product in refs."
                         )
                     if binding.key is not None:
                         valid_keys = bound_product.selectable_catalog_keys()
                         if binding.key not in valid_keys:
                             valid_hint = ", ".join(valid_keys[:20])
-                            raise ValueError(
+                            raise SubmissionContractError(
                                 f"Unknown specification key '{binding.key}' for {bound_product.name}. "
                                 f"Copy an exact key from [{valid_hint}] or use N: for missing data."
                             )
@@ -484,7 +496,7 @@ def selected_answer(
                 keys.update(product.selectable_catalog_keys())
             if keys and not set(selection.specs) <= keys:
                 valid_hint = ", ".join(sorted(keys)[:20])
-                raise ValueError(
+                raise SubmissionContractError(
                     f"Unknown specification key. Copy an exact key from [{valid_hint}] or use N:key / N: for missing data."
                 )
     return AnswerCandidate(
@@ -529,7 +541,7 @@ def resolve_result_selection(
         or len(ids) != len(set(ids))
         or not set(ids) <= by_id.keys()
     ):
-        raise ValueError("Submission requires canonical unique tool selections")
+        raise SubmissionContractError("Submission requires canonical unique tool selections")
     known_refs = {
         ref
         for record in records
@@ -614,23 +626,23 @@ def resolve_result_selection(
             return None
         entry = web_passages_by_ref.get(base)
         if not entry:
-            raise ValueError("Unknown web passage reference")
+            raise SubmissionContractError("Unknown web passage reference")
         page_content, seg_version, passages_by_id, has_passages = entry
         if (
             seg_version is not None
             and seg_version != WEB_PASSAGE_SEGMENTATION_VERSION
         ):
-            raise ValueError("Incompatible web passage segmentation version")
+            raise SubmissionContractError("Incompatible web passage segmentation version")
         if not has_passages:
-            raise ValueError(
+            raise SubmissionContractError(
                 "Legacy web page lacks immutable passage records; cite verbatim quote instead"
             )
         pid = f"p{int(suffix)}"
         quote = passages_by_id.get(pid)
         if quote is None:
-            raise ValueError("Unknown web passage reference")
+            raise SubmissionContractError("Unknown web passage reference")
         if not matches_source_content(quote, page_content):
-            raise ValueError("Web passage reference failed source integrity verification")
+            raise SubmissionContractError("Web passage reference failed source integrity verification")
         return base, quote
 
     for excerpt in selection.web_excerpts:
@@ -663,7 +675,7 @@ def resolve_result_selection(
             if sep and index_str.isdecimal():
                 orig_pos = int(index_str)
                 if not 1 <= orig_pos <= len(raw_normalized_refs):
-                    raise ValueError("Use a 1-based position in submit_result.refs")
+                    raise SubmissionContractError("Use a 1-based position in submit_result.refs")
                 target_ref = raw_normalized_refs[orig_pos - 1]
                 new_pos = ref_to_norm_pos[target_ref]
                 remapped_specs.append(f"{new_pos}:{key}")

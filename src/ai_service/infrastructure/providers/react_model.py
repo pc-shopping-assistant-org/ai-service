@@ -31,7 +31,7 @@ from ai_service.capabilities.assistant.react.actions import (
     action_calls,
 )
 from ai_service.capabilities.assistant.react.contracts import (
-    MAX_CATALOG_FIELDS,
+    MAX_CATALOG_BINDINGS,
     MAX_NATIVE_TOOL_CALLS,
     TOOL_SCHEMAS,
     TOP_LEVEL_CATALOG_KEYS,
@@ -76,6 +76,7 @@ from ai_service.capabilities.assistant.react.submissions import (
     MAX_TASK_RESULTS,
     CatalogChoice,
     ResultSelection,
+    SubmissionContractError,
     catalog_choices,
     is_negative_lookup_result,
 )
@@ -561,6 +562,14 @@ def _compact_submission(
     item = results["items"]
     fields = item["properties"]
     fields["explanation"]["description"] = "Answer in the user's language. No URLs."
+    if "specs" in fields and context.route is not None and context.route.attributes_for(None):
+        # The router read attributes the user asked about, so the generic "optional" wording
+        # would contradict the validator that requires each one bound (or reported missing).
+        fields["specs"]["description"] = (
+            "Required: the user asked about attributes. One N:key per requested attribute and "
+            "cited product (N = 1-based position in refs), or N: when that product lacks it. "
+            "List no other keys."
+        )
     if context.saved_build or any(row.result and row.result.evidence_refs for row in records):
         fields["refs"]["description"] = "Select evidence_ref values from the observations."
     else:
@@ -651,7 +660,7 @@ def _resolve_catalog_selection(
         raise ValueError(
             f"Select at least one field handle in specs{sample_hint} or report missing_specs_for"
         )
-    if len(spec_handles) + len(missing_for) > MAX_CATALOG_FIELDS:
+    if len(spec_handles) + len(missing_for) > MAX_CATALOG_BINDINGS:
         raise ValueError("Too many selected fields")
     bindings: list[CatalogBinding] = []
     for handle in spec_handles:
@@ -782,7 +791,7 @@ def _build_react_request_internal(
                 product_indices = [i for i, c in enumerate(choices, 1) if c.ref is not None]
                 item["properties"]["specs"] = {
                     "type": "array",
-                    "maxItems": MAX_CATALOG_FIELDS,
+                    "maxItems": MAX_CATALOG_BINDINGS,
                     "items": {"type": "string", "enum": list(field_menu)},
                 }
                 item["properties"]["missing_specs_for"] = {
@@ -1206,15 +1215,25 @@ def _requires_single_tool_call(
 
 
 def _submission_error_hint(error: ValueError) -> str:
-    """Only expose contract field names and static guidance to the next call."""
+    """Only expose contract field names, static limits and static guidance to the next call."""
+    if isinstance(error, SubmissionContractError):
+        return f"submit_result: {error}"[:300]
     if isinstance(error, ValidationError):
-        for issue in error.errors(include_input=False, include_context=False):
+        for issue in error.errors(include_input=False):
             location = issue["loc"]
             if len(location) >= 3 and location[0] == "results" and location[2] in ResultInput.model_fields:
                 field = location[2]
                 if issue["type"] == "extra_forbidden":
                     return f"submit_result.{field}: omit this field. It is unavailable in the offered schema."
-                return f"submit_result.{field}: check the required type and limits in the offered schema."
+                limits = issue.get("ctx") or {}
+                if issue["type"] == "too_long" and isinstance(limits.get("max_length"), int):
+                    return (
+                        f"submit_result.{field}: at most {limits['max_length']} entries, "
+                        f"got {limits.get('actual_length')}."
+                    )
+                if issue["type"] == "too_short" and isinstance(limits.get("min_length"), int):
+                    return f"submit_result.{field}: at least {limits['min_length']} entries."
+                return f"submit_result.{field}: invalid ({issue['type']}); check the required type and limits in the offered schema."
     if str(error).startswith("Select at least one field handle in specs"):
         return (
             "submit_result.specs: Select at least one field handle in specs "
@@ -1256,6 +1275,14 @@ def parse_flexible_response(
         )
         _record_rejection(rejection_out, reason)
         logger.warning("model.response_rejected count=%s reason=%s", len(response.tool_calls), reason)
+        return None
+    if not response.tool_calls and response.response_metadata.get("finish_reason") == "length":
+        reason = (
+            "The reply hit the output token limit before a complete call. Resubmit with a "
+            "shorter explanation and only the refs and specs the answer needs."
+        )
+        _record_rejection(rejection_out, reason)
+        logger.warning("model.response_rejected calls=[] reason=%s", reason)
         return None
     records = transcript or []
     try:
@@ -1401,7 +1428,7 @@ def parse_flexible_response(
                 else ""
             )
             known_calls = [name for name in call_names if name in CONTROL_SCHEMAS or name in allowed]
-            prefix = f"{','.join(known_calls)}: " if known_calls and not reason.startswith("submit_result.") else ""
+            prefix = f"{','.join(known_calls)}: " if known_calls and not reason.startswith("submit_result") else ""
             rejection_out.append(f"{prefix}{reason}{hint}"[:240])
         logger.warning(
             "model.response_rejected calls=%s error_type=%s fields=%s reason=%s",

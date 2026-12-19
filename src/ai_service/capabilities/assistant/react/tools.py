@@ -765,12 +765,16 @@ def _match_segment_products(
         return exact
     # 2. Unique distinguishing model tokens (tokens with digits unique to one product)
     seg_tokens = set(_MODEL_DIGIT_TOKEN_RE.findall(norm_seg))
-    by_token = [
+    # 3. The typed brand, when exactly one cited product carries it (a mention such as "Razer
+    # Basilisk V3 X" names the product although its catalog name is longer).
+    brands = [_normalize_hardware_text(product.brand_name or "").strip() for product in products]
+    padded = f" {norm_seg} "
+    return [
         product
-        for product, tokens in zip(products, unique_tokens, strict=True)
-        if tokens and seg_tokens.intersection(tokens)
+        for product, tokens, brand in zip(products, unique_tokens, brands, strict=True)
+        if (tokens and seg_tokens.intersection(tokens))
+        or (brand and brands.count(brand) == 1 and f" {brand} " in padded)
     ]
-    return by_token
 
 
 def _verify_catalog_explanation_grounding(
@@ -822,7 +826,7 @@ def _verify_catalog_explanation_grounding(
     ]
 
     # Split into lines and sentence clauses while tracking the active product heading.
-    segments: list[tuple[str, list[ProductEvidence], bool]] = []
+    segments: list[tuple[str, list[ProductEvidence]]] = []
     active_targets: list[ProductEvidence] = list(products)
     for raw_line in explanation_text.splitlines():
         line = raw_line.strip()
@@ -833,31 +837,19 @@ def _verify_catalog_explanation_grounding(
             matched = _match_segment_products(clause, products, normalized_names, unique_tokens)
             if matched:
                 active_targets = matched
-                # Only a full product name fixes who a figure belongs to; a partial mention may
-                # sit in a sentence that compares several products.
-                named = _normalize_hardware_text(clause)
-                segments.append(
-                    (clause, matched, any(name and name in named for name in normalized_names))
-                )
+                segments.append((clause, matched))
             else:
-                segments.append((clause, active_targets, False))
+                segments.append((clause, active_targets))
 
-    for clause, targets, exact in segments:
+    for clause, targets in segments:
         # 1. Price check (only explicit VND amounts, excluding budget thresholds)
         allowed_prices = {p.price_vnd for p in targets if p.price_vnd is not None}
-        other_prices = {
-            p.price_vnd for p in products if p not in targets and p.price_vnd is not None
-        }
         for match in _PRICE_VND_RE.finditer(clause):
             prefix = clause[max(0, match.start() - 24) : match.start()]
             if _PRICE_BUDGET_PREFIX_RE.search(prefix):
                 continue
             stated_price = int(match.group(1).replace(".", "").replace(",", ""))
-            # A verified price of another cited product may belong to a product the sentence
-            # names only partially (a comparison); a price nobody has is never grounded.
-            if stated_price not in allowed_prices and (
-                exact or stated_price not in other_prices
-            ):
+            if stated_price not in allowed_prices:
                 raise AnswerValidationError(
                     "Catalog explanation states a price that does not match the cited product",
                     repair_code="MISSING_EVIDENCE",
@@ -879,13 +871,9 @@ def _verify_catalog_explanation_grounding(
                 }
                 # A clause that also states the product's own value mentions other things too (a
                 # class of products, a rival); who owns the other figure is not determined here.
-                foreign = set().union(
-                    *(_canonical_attr_values(p, attr) for p in products if p not in targets)
-                )
-                claimed = stated_vals if exact else stated_vals - foreign
-                if claimed and claimed.isdisjoint(allowed_vals):
+                if stated_vals and stated_vals.isdisjoint(allowed_vals):
                     raise AnswerValidationError(
-                        f"Catalog explanation states {attr}={min(claimed)} contradicting verified product specifications",
+                        f"Catalog explanation states {attr}={min(stated_vals)} contradicting verified product specifications",
                         repair_code="MISSING_EVIDENCE",
                         missing_fields=["submit_result.explanation"],
                         reason=SubmissionReason.SPEC,
@@ -1355,7 +1343,12 @@ def validate_answer(
         raise AnswerValidationError(
             "Bind each requested attribute to a catalog key, or report it missing",
             repair_code="MISSING_EVIDENCE",
-            missing_fields=["submit_result.specs"],
+            missing_fields=[
+                (
+                    "submit_result.specs: bind each requested attribute as N:key "
+                    "(N = 1-based position in refs), or N: when that product lacks it"
+                )
+            ],
         )
     if fallback_catalog_products and (catalog_only or bindings or candidate.specs):
         targets = {pid for task in required for pid in task.product_ids}

@@ -962,11 +962,14 @@ class ConsultationExplanation(Contract):
     evidence_refs: list[Text] = Field(min_length=1, max_length=100)
 
 
-MAX_CATALOG_FIELDS = 16
+# A binding is one (cited product, specification key) pair. Sixteen keys per product is the
+# most a product card shows; a result may cite up to MAX_PUBLIC_PRODUCTS products.
+MAX_CATALOG_FIELDS_PER_PRODUCT = 16
+MAX_CATALOG_BINDINGS = MAX_PUBLIC_PRODUCTS * MAX_CATALOG_FIELDS_PER_PRODUCT
 MAX_CATALOG_KEY_LENGTH = 120
 TOP_LEVEL_CATALOG_KEYS: tuple[str, ...] = ("price_vnd", "in_stock")
 CatalogKey = Annotated[Text, Field(max_length=MAX_CATALOG_KEY_LENGTH)]
-CatalogFields = Annotated[list[CatalogKey], Field(max_length=MAX_CATALOG_FIELDS)]
+CatalogFields = Annotated[list[CatalogKey], Field(max_length=MAX_CATALOG_BINDINGS)]
 
 
 class CatalogBinding(Contract):
@@ -979,7 +982,7 @@ class CatalogBinding(Contract):
 class AnswerCandidate(Contract):
     schema_version: Literal[1] = 1
     catalog_bindings: list[CatalogBinding] = Field(
-        default_factory=list, max_length=MAX_CATALOG_FIELDS, exclude_if=lambda items: not items
+        default_factory=list, max_length=MAX_CATALOG_BINDINGS, exclude_if=lambda items: not items
     )
     specs: CatalogFields = Field(default_factory=list, exclude_if=lambda fields: not fields)
     text: Text = Field(max_length=8000)

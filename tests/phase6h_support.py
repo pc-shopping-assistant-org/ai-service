@@ -49,6 +49,8 @@ def snapshot_product(name_part: str) -> ProductEvidence:
         price_vnd=min(prices) if prices else None,
         in_stock=any((v.get("quantity") or 0) > 0 for v in active) if active else None,
         seo_name=row.get("seo_name"),
+        brand_name=row.get("brand_name"),
+        category_name=row.get("category_name"),
         specifications=row.get("specifications") or {},
         evidence_ref=f"catalog:product:{pid}:{canonical_hash(row)[:8]}",
         retrieved_at=datetime(2026, 12, 16, tzinfo=UTC),

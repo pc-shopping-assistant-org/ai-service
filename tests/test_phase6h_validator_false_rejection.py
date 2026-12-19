@@ -157,3 +157,11 @@ def test_a_swapped_price_under_the_full_product_name_is_still_rejected() -> None
     text = f"- **{razer.name}**: giá bán {logitech.price_vnd:,} VND.".replace(",", ".")
     with pytest.raises(AnswerValidationError, match="price"):
         _verify_catalog_explanation_grounding(text, [razer, logitech], catalog_only=True)
+
+
+def test_a_figure_swapped_under_a_heading_is_still_rejected() -> None:
+    """A bullet under a product heading belongs to that product (existing guard, kept)."""
+    razer, logitech = _mice()
+    text = f"1. {razer.name}\n- Giá: {logitech.price_vnd:,} VND".replace(",", ".")
+    with pytest.raises(AnswerValidationError, match="price"):
+        _verify_catalog_explanation_grounding(text, [razer, logitech], catalog_only=True)
