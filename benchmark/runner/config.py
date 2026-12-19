@@ -110,19 +110,35 @@ _DATASET_MANIFESTS = {
 _CATALOG_FIXTURE = "catalog_snapshot.json"
 
 
-def _dataset_overlay() -> dict[str, Any]:
-    """Opt-in dataset version: ``BENCHMARK_DATASET_DIR`` names a directory whose
-    suite manifests / ``catalog_snapshot.json`` replace the baseline ones.
+DATASET_VERSIONS = {"v1": None, "v2": "dataset_v2"}
+DEFAULT_DATASET_VERSION = "v2"
 
-    A file missing from the overlay falls back to the baseline, so a version only
-    ships what it changes. Unset keeps the frozen baseline untouched.
+
+def _dataset_overlay() -> dict[str, Any]:
+    """Pick the dataset version. ``v2`` (default) is the primary one; ``v1`` is the frozen
+    baseline kept for reproducing earlier results (``BENCHMARK_DATASET_VERSION=v1``).
+    ``BENCHMARK_DATASET_DIR`` names an explicit overlay directory and wins over the version.
+
+    An overlay replaces the suite manifests / ``catalog_snapshot.json`` it ships; any file it
+    does not ship falls back to the baseline, so a version only carries what it changes.
     """
     raw = os.getenv("BENCHMARK_DATASET_DIR", "").strip()
-    if not raw:
-        return {}
-    root = Path(raw).expanduser().resolve()
+    if raw:
+        root = Path(raw).expanduser().resolve()
+    else:
+        version = (
+            os.getenv("BENCHMARK_DATASET_VERSION", DEFAULT_DATASET_VERSION).strip().lower()
+        )
+        if version not in DATASET_VERSIONS:
+            raise ValueError(
+                f"BENCHMARK_DATASET_VERSION must be one of {sorted(DATASET_VERSIONS)}: {version!r}"
+            )
+        subdir = DATASET_VERSIONS[version]
+        if subdir is None:
+            return {}
+        root = BENCHMARK_ROOT / subdir
     if not root.is_dir():
-        raise FileNotFoundError(f"BENCHMARK_DATASET_DIR is not a directory: {root}")
+        raise FileNotFoundError(f"Dataset directory not found: {root}")
     overlay: dict[str, Any] = {"dataset_dir": root}
     for field_name, filename in _DATASET_MANIFESTS.items():
         if (root / filename).is_file():

@@ -16,7 +16,7 @@ Usage: python benchmark/scripts/build_dataset_v2.py [--check]
 from __future__ import annotations
 
 import argparse
-import copy
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -64,15 +64,24 @@ def _assert_equivalent(
             )
 
 
+def _sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def build() -> dict[str, str]:
     table = json.loads((V2 / "variant_alternatives.json").read_text(encoding="utf-8"))
     snapshot = corrected_snapshot()
     by_id = {row["product_id"]: row for row in snapshot}
     outputs: dict[str, str] = {"catalog_snapshot.json": json.dumps(snapshot, ensure_ascii=False, indent=2) + "\n"}
     pending = {(a["benchmark_id"], a["group_index"]): a for a in table["accepted"]}
+    checked_fields: dict[tuple[str, int], list[str]] = {}
+    baseline_versions: dict[str, str] = {}
+    baseline_sha: dict[str, str] = {}
     for name in SUITES:
-        suite = json.loads((BASELINE_DATASET / name).read_text(encoding="utf-8"))
-        suite = copy.deepcopy(suite)
+        baseline_text = (BASELINE_DATASET / name).read_text(encoding="utf-8")
+        baseline_sha[f"dataset/{name}"] = _sha256(baseline_text)
+        suite = json.loads(baseline_text)
+        baseline_versions[name] = suite["dataset_version"]
         suite["dataset_version"] = f"{suite['dataset_version']}{V2_VERSION_SUFFIX}"
         for case in suite["cases"]:
             for turn in case["turns"]:
@@ -90,6 +99,8 @@ def build() -> dict[str, str]:
                             raise SystemExit(f"{case['benchmark_id']}[{index}] primary mismatch: {group}")
                         for alt_id in entry["alternatives"]:
                             _assert_equivalent(case["benchmark_id"], by_id[entry["primary"]], by_id[alt_id], fields)
+                            checked = checked_fields.setdefault((case["benchmark_id"], index), [])
+                            checked.extend(sorted((fields - PER_SKU_FIELDS) - set(checked)))
                             if alt_id not in group:
                                 group.append(alt_id)
                         entry["_applied"] = True
@@ -97,6 +108,39 @@ def build() -> dict[str, str]:
     unapplied = [key for key, entry in pending.items() if not entry.get("_applied")]
     if unapplied:
         raise SystemExit(f"alternatives never applied (no identity assertion): {unapplied}")
+    baseline_sha["fixtures/catalog_snapshot.json"] = _sha256(BASELINE_SNAPSHOT.read_text(encoding="utf-8"))
+    corrections = json.loads((V2 / "spec_corrections.json").read_text(encoding="utf-8"))["corrections"]
+    manifest = {
+        "dataset_version": "v2",
+        "derived_from": "v1 (benchmark/dataset + fixtures/catalog_snapshot.json, frozen)",
+        "baseline_dataset_versions": baseline_versions,
+        "baseline_sha256": baseline_sha,
+        "sha256": {name: _sha256(text) for name, text in sorted(outputs.items())},
+        "sha256_of_inputs": {
+            name: _sha256((V2 / name).read_text(encoding="utf-8"))
+            for name in ("variant_alternatives.json", "spec_corrections.json")
+        },
+        "alternatives": [
+            {
+                "benchmark_id": a["benchmark_id"],
+                "group_index": a["group_index"],
+                "kind": a["kind"],
+                "primary": {"product_id": a["primary"], "name": by_id[a["primary"]]["product_name"]},
+                "alternatives": [
+                    {"product_id": alt, "name": by_id[alt]["product_name"]} for alt in a["alternatives"]
+                ],
+                "equivalence_fields_checked": checked_fields[(a["benchmark_id"], a["group_index"])],
+                "reason": a["rationale"],
+            }
+            for a in table["accepted"]
+        ],
+        "rejected": table["rejected"],
+        "spec_corrections": {
+            "products": len(corrections),
+            "values": sum(len(fields) for fields in corrections.values()),
+        },
+    }
+    outputs["MANIFEST.json"] = _dump(manifest)
     return outputs
 
 

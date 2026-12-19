@@ -1,0 +1,234 @@
+{
+  "dataset_version": "v2",
+  "derived_from": "v1 (benchmark/dataset + fixtures/catalog_snapshot.json, frozen)",
+  "baseline_dataset_versions": {
+    "smoke_suite.json": "2.2",
+    "common_regression_suite.json": "2.1",
+    "unseen_holdout_suite.json": "2.1"
+  },
+  "baseline_sha256": {
+    "dataset/smoke_suite.json": "00eb652101a0c2c56017d4e859dfc32981f93b96981b435da7621fc0ad33a6ec",
+    "dataset/common_regression_suite.json": "d6d117461adddba211f85cfa6f3bc3af3d9e491df9b15caed7b4df9d40e11d65",
+    "dataset/unseen_holdout_suite.json": "55a2af9368b793270b14dd5be0a898bcae376460115bd10322e6f3580e1b9a17",
+    "fixtures/catalog_snapshot.json": "c22abe0ab0f56a48cf5507ebee6bb1f87f613d8942182bf48aa31eafd9ad7c1b"
+  },
+  "sha256": {
+    "catalog_snapshot.json": "17ce403af25b26be7fccdc55a58b31279f1b1106b26449902b84f4034a0b930f",
+    "common_regression_suite.json": "6b9ea1eb340b4847aaa8ad5a1ef205791741653b40bc79fe059b8be87978d341",
+    "smoke_suite.json": "8c2a3b536377449c08be79749b99423f5517688ae23389c12564b43c3ca7b39a",
+    "unseen_holdout_suite.json": "f312ac5a3b917ef05c04e69a31283078097f4591854ba520efafe18c32c2756b"
+  },
+  "sha256_of_inputs": {
+    "variant_alternatives.json": "2462886bb3a73256b09630fd245a3564d9466c989ea489de6c515874589e4c40",
+    "spec_corrections.json": "c8483523b6596a61e4e91516248fb26471d01c9a9809cf49c570f4544afdb207"
+  },
+  "alternatives": [
+    {
+      "benchmark_id": "SMOKE-S3-509",
+      "group_index": 0,
+      "kind": "tray_vs_boxed",
+      "primary": {
+        "product_id": "01a119fe-8dff-7d90-9b4f-f1d06720102c",
+        "name": "CPU INTEL CORE I5-12400F  -TRAY NEW (UPTO 4.4GHZ, 6 NHÂN 12 LUỒNG, 18MB CACHE, 65W)"
+      },
+      "alternatives": [
+        {
+          "product_id": "01a119fe-8dff-75c5-906e-dd7ba1b06905",
+          "name": "CPU Intel Core i5-12400F (Upto 4.4Ghz, 6 nhân 12 luồng, 18MB Cache, 65W) - Socket Intel LGA 1700)"
+        }
+      ],
+      "equivalence_fields_checked": [
+        "cores",
+        "tdp_watts"
+      ],
+      "reason": "User says 'Core i5-12400F' without tray/boxed. Both are i5-12400F; asserted fields cores and tdp_watts are identical. Differences (cache_mb, memory_types) are not asserted."
+    },
+    {
+      "benchmark_id": "COMMON-S3-636",
+      "group_index": 0,
+      "kind": "tray_vs_boxed",
+      "primary": {
+        "product_id": "01a119fe-8dff-7d90-9b4f-f1d06720102c",
+        "name": "CPU INTEL CORE I5-12400F  -TRAY NEW (UPTO 4.4GHZ, 6 NHÂN 12 LUỒNG, 18MB CACHE, 65W)"
+      },
+      "alternatives": [
+        {
+          "product_id": "01a119fe-8dff-75c5-906e-dd7ba1b06905",
+          "name": "CPU Intel Core i5-12400F (Upto 4.4Ghz, 6 nhân 12 luồng, 18MB Cache, 65W) - Socket Intel LGA 1700)"
+        }
+      ],
+      "equivalence_fields_checked": [
+        "has_integrated_graphics"
+      ],
+      "reason": "'Intel Core i5-12400F' with no packaging stated; same model, asserted fields identical."
+    },
+    {
+      "benchmark_id": "COMMON-S3-636",
+      "group_index": 1,
+      "kind": "tray_vs_boxed",
+      "primary": {
+        "product_id": "01a119fe-8e01-7f46-9492-ee62e9da596b",
+        "name": "CPU Intel Core i5-12400 (Upto 4.4Ghz, 6 nhân 12 luồng, 18MB Cache, 65W) - Socket Intel LGA 1700)"
+      },
+      "alternatives": [
+        {
+          "product_id": "01a119fe-8dff-7608-86df-3c35bfea13c9",
+          "name": "CPU Intel Core i5-12400 - TRAY (Upto 4.4Ghz, 6 nhân 12 luồng, 18MB Cache, 65W) - Socket Intel LGA 1700)"
+        }
+      ],
+      "equivalence_fields_checked": [
+        "has_integrated_graphics"
+      ],
+      "reason": "'bản Core i5-12400 thường' (not F) with no packaging stated; boxed and tray i5-12400 have identical specs."
+    },
+    {
+      "benchmark_id": "COMMON-S3-637",
+      "group_index": 0,
+      "kind": "tray_vs_boxed",
+      "primary": {
+        "product_id": "01a119fe-8e01-7660-b6ed-1f8dca3964f9",
+        "name": "CPU AMD Ryzen 7 7700 (3.8 GHz Upto 5.3GHz / 40MB / 8 Cores, 16 Threads / 65W / Socket AM5)"
+      },
+      "alternatives": [
+        {
+          "product_id": "01a119fe-8e00-717a-84c0-c54d3076e0f1",
+          "name": "CPU AMD Ryzen 7 7700 - TRAY NEW (3.8 GHz Upto 5.3GHz / 40MB / 8 Cores, 16 Threads / 65W / Socket AM5) ( TRAY)"
+        }
+      ],
+      "equivalence_fields_checked": [
+        "boost_clock_ghz",
+        "tdp_watts"
+      ],
+      "reason": "'Ryzen 7 7700' with no packaging stated; specs identical."
+    },
+    {
+      "benchmark_id": "COMMON-S3-637",
+      "group_index": 1,
+      "kind": "tray_vs_boxed",
+      "primary": {
+        "product_id": "01a119fe-8e01-737a-a969-aba3e229e75f",
+        "name": "CPU AMD Ryzen 7 9700X (3.8 GHz Boost 5.5 GHz | 8 nhân / 16 luồng| 40MB Cache)"
+      },
+      "alternatives": [
+        {
+          "product_id": "01a119fe-8e01-71f5-bc37-d4599730162a",
+          "name": "CPU AMD Ryzen 7 9700X - TRAY NEW (3.8 GHz Boost 5.5 GHz | 8 nhân / 16 luồng| 40MB Cache)- TRAY"
+        }
+      ],
+      "equivalence_fields_checked": [
+        "boost_clock_ghz",
+        "tdp_watts"
+      ],
+      "reason": "'Ryzen 7 9700X' with no packaging stated; specs identical."
+    },
+    {
+      "benchmark_id": "COMMON-S3-641",
+      "group_index": 0,
+      "kind": "color",
+      "primary": {
+        "product_id": "01a119fe-8e50-723e-bb45-3fb065447ab7",
+        "name": "Tản nhiệt khí Deepcool AG400 G2 ARGB White"
+      },
+      "alternatives": [
+        {
+          "product_id": "01a119fe-8e50-7fad-aac1-7b17278b114a",
+          "name": "Tản nhiệt khí Deepcool AG400 G2 ARGB"
+        }
+      ],
+      "equivalence_fields_checked": [
+        "cooler_height_mm",
+        "supported_sockets"
+      ],
+      "reason": "'Deepcool AG400 G2' with no colour stated; ARGB White and ARGB (black) have identical specs and price."
+    },
+    {
+      "benchmark_id": "COMMON-S3-644",
+      "group_index": 0,
+      "kind": "tray_vs_boxed",
+      "primary": {
+        "product_id": "01a119fe-8e00-74bd-a1a6-fa0934502c51",
+        "name": "CPU AMD Ryzen 9 9950X3D - TRAY NEW (16 nhân 32 luồng, up to 5.7GHz ,144MB Cache , AM5)"
+      },
+      "alternatives": [
+        {
+          "product_id": "01a119fe-8e01-78f0-b5f4-d5bde1032aaf",
+          "name": "CPU AMD Ryzen 9 9950X3D (16 nhân 32 luồng, up to 5.7GHz ,144MB Cache , AM5)"
+        }
+      ],
+      "equivalence_fields_checked": [
+        "cache_mb",
+        "cores",
+        "socket",
+        "tdp_watts",
+        "threads"
+      ],
+      "reason": "'Ryzen 9 9950X3D' with no packaging stated; specs identical. 9950X3D2 Dual Edition is a different model and is NOT accepted."
+    },
+    {
+      "benchmark_id": "COMMON-S3-644",
+      "group_index": 1,
+      "kind": "tray_vs_boxed",
+      "primary": {
+        "product_id": "01a119fe-8e00-749b-8334-1a506d82d29b",
+        "name": "CPU INTEL CORE I9-14900KF (UP TO 5.8GHZ, 24 NHÂN 32 LUỒNG, 36MB CACHE, 125W,RAPTOR LAKE  REFRESH)"
+      },
+      "alternatives": [
+        {
+          "product_id": "01a119fe-8dff-762c-b5a0-448ee2b6c94c",
+          "name": "CPU INTEL CORE I9-14900KF - Tray (UP TO 5.8GHZ, 24 NHÂN 32 LUỒNG, 36MB CACHE, 125W,RAPTOR LAKE  REFRESH)"
+        }
+      ],
+      "equivalence_fields_checked": [
+        "cache_mb",
+        "cores",
+        "socket",
+        "tdp_watts",
+        "threads"
+      ],
+      "reason": "'Intel Core i9-14900KF' with no packaging stated; specs identical."
+    },
+    {
+      "benchmark_id": "HOLDOUT-S3-813",
+      "group_index": 1,
+      "kind": "tray_vs_boxed",
+      "primary": {
+        "product_id": "01a119fe-8e01-7e6f-b4a2-04e0f530f2b9",
+        "name": "CPU AMD RYZEN 7 7800X3D (4.2GHZ UP TO 5.0GHZ/105MB/8 CORES 16 THREADS/120W/SOCKET AM5)"
+      },
+      "alternatives": [
+        {
+          "product_id": "01a119fe-8e00-713d-a3d3-c1fa37968e9e",
+          "name": "CPU AMD RYZEN 7 7800X3D (4.2GHZ UP TO 5.0GHZ/105MB/8 CORES 16 THREADS/120W/SOCKET AM5)- TRAY"
+        }
+      ],
+      "equivalence_fields_checked": [
+        "cache_mb",
+        "cores",
+        "tdp_watts"
+      ],
+      "reason": "'Ryzen 7 7800X3D' with no packaging stated; specs identical."
+    }
+  ],
+  "rejected": [
+    {
+      "benchmark_id": "COMMON-S3-642",
+      "reason": "Kingston Fury Beast variants differ in bus speed and the user asks for 'bus MHz'; a different speed is a different answer."
+    },
+    {
+      "benchmark_id": "COMMON-S3-643",
+      "reason": "Corsair RM850e revisions differ on 12V-2x6 support, which the user asks about."
+    },
+    {
+      "benchmark_id": "COMMON-S3-645",
+      "reason": "User states 'Gaming OC' and 'Vanguard SOC'; Launch Edition and other cards are distinct products. The earlier failure was a mock-engine ranking artifact (production ranks the Gaming OC first)."
+    },
+    {
+      "benchmark_id": "HOLDOUT-S3-812",
+      "reason": "U2424H and U2424HE are different Dell models."
+    }
+  ],
+  "spec_corrections": {
+    "products": 12,
+    "values": 13
+  }
+}

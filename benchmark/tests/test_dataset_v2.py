@@ -88,14 +88,98 @@ def test_non_equivalent_alternative_is_refused(monkeypatch: pytest.MonkeyPatch, 
         build.build()
 
 
-def test_dataset_dir_overlay_selects_v2_and_falls_back_to_baseline(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_v2_is_the_default_dataset_and_v1_stays_selectable(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("BENCHMARK_DATASET_DIR", raising=False)
-    base = load_config()
-    assert base.catalog_path == BENCHMARK_ROOT / "fixtures" / "catalog_snapshot.json"
-    monkeypatch.setenv("BENCHMARK_DATASET_DIR", str(V2))
-    v2 = load_config()
-    assert v2.catalog_path == V2 / "catalog_snapshot.json"
-    assert v2.smoke_manifest_path == V2 / "smoke_suite.json"
-    assert v2.core_manifest_path == base.core_manifest_path  # not shipped by v2 -> baseline
-    assert v2.validate() == base.validate()
+    monkeypatch.delenv("BENCHMARK_DATASET_VERSION", raising=False)
+    default = load_config()
+    assert default.catalog_path == V2 / "catalog_snapshot.json"
+    assert default.smoke_manifest_path == V2 / "smoke_suite.json"
+    assert default.core_manifest_path == BENCHMARK_ROOT / "dataset" / "core_suite.json"  # not shipped by v2
 
+    monkeypatch.setenv("BENCHMARK_DATASET_VERSION", "v1")
+    v1 = load_config()
+    assert v1.catalog_path == BENCHMARK_ROOT / "fixtures" / "catalog_snapshot.json"
+    assert v1.smoke_manifest_path == BENCHMARK_ROOT / "dataset" / "smoke_suite.json"
+
+    monkeypatch.setenv("BENCHMARK_DATASET_VERSION", "v3")
+    with pytest.raises(ValueError, match="BENCHMARK_DATASET_VERSION"):
+        load_config()
+
+
+def test_explicit_dataset_dir_wins_over_version(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    (tmp_path / "smoke_suite.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("BENCHMARK_DATASET_VERSION", "v1")
+    monkeypatch.setenv("BENCHMARK_DATASET_DIR", str(tmp_path))
+    config = load_config()
+    assert config.smoke_manifest_path == tmp_path / "smoke_suite.json"
+    assert config.catalog_path == BENCHMARK_ROOT / "fixtures" / "catalog_snapshot.json"
+
+
+def test_manifest_records_checksums_versions_and_a_reason_per_alternative() -> None:
+    import hashlib
+
+    manifest = json.loads((V2 / "MANIFEST.json").read_text(encoding="utf-8"))
+    assert manifest["dataset_version"] == "v2"
+    for name, digest in manifest["sha256"].items():
+        assert hashlib.sha256((V2 / name).read_bytes()).hexdigest() == digest, name
+    # v1 inputs are unchanged since v2 was derived from them
+    for relative, digest in manifest["baseline_sha256"].items():
+        assert hashlib.sha256((BENCHMARK_ROOT / relative).read_bytes()).hexdigest() == digest, relative
+    assert len(manifest["alternatives"]) == 9
+    for entry in manifest["alternatives"]:
+        assert entry["reason"] and entry["equivalence_fields_checked"]
+    assert {entry["benchmark_id"] for entry in manifest["rejected"]} == {
+        "COMMON-S3-642", "COMMON-S3-643", "COMMON-S3-645", "HOLDOUT-S3-812",
+    }
+
+
+def test_run_metadata_names_the_dataset_version(monkeypatch: pytest.MonkeyPatch) -> None:
+    from benchmark.runner.runner import _dataset_identity
+
+    monkeypatch.delenv("BENCHMARK_DATASET_DIR", raising=False)
+    monkeypatch.delenv("BENCHMARK_DATASET_VERSION", raising=False)
+    assert _dataset_identity(load_config())["dataset_version"] == "v2"
+    monkeypatch.setenv("BENCHMARK_DATASET_VERSION", "v1")
+    assert _dataset_identity(load_config()) == {"dataset_version": "v1", "dataset_manifest_sha256": None}
+
+
+def _evidence(snapshot: dict[str, dict], product_id: str) -> dict:
+    row = snapshot[product_id]
+    return {
+        "product_id": product_id,
+        "price_vnd": row["variants"][0]["price"],
+        "specifications": row["specifications"],
+        "evidence_ref": f"catalog:product:{product_id}:x",
+    }
+
+
+def test_an_accepted_alternative_is_graded_against_its_own_price_and_specs() -> None:
+    """Accepting a sibling SKU never lets the primary SKU's numbers stand in for it."""
+    from benchmark.runner.structured_assertions import evaluate_product_fields_match
+
+    snapshot = {p["product_id"]: p for p in json.loads((V2 / "catalog_snapshot.json").read_text(encoding="utf-8"))}
+    manifest = json.loads((V2 / "MANIFEST.json").read_text(encoding="utf-8"))
+    priced_differently = 0
+    for entry in manifest["alternatives"]:
+        primary = entry["primary"]["product_id"]
+        for alt in (a["product_id"] for a in entry["alternatives"]):
+            params = {
+                "expected_product_id_groups": [[primary, alt]],
+                "required_fields": ["price_vnd", *entry["equivalence_fields_checked"]],
+            }
+            chosen = _evidence(snapshot, alt)
+
+            fields = entry["equivalence_fields_checked"]
+
+            def facts(source: dict, *, product_id: str = alt, fields: list[str] = fields) -> list[dict]:
+                values = {"price_vnd": source["price_vnd"], **{k: source["specifications"][k] for k in fields}}
+                return [{"product_id": product_id, "field": f, "value": v, "rendered_value": str(v)} for f, v in values.items()]
+
+            ok, status, _ = evaluate_product_fields_match([chosen], facts(chosen), [], {chosen["evidence_ref"]}, params)
+            assert ok is True, (entry["benchmark_id"], status)
+            donor = _evidence(snapshot, primary)
+            if donor["price_vnd"] != chosen["price_vnd"]:
+                priced_differently += 1
+                ok, _, details = evaluate_product_fields_match([chosen], facts(donor), [], {chosen["evidence_ref"]}, params)
+                assert ok is False and "price_vnd" in details, entry["benchmark_id"]
+    assert priced_differently >= 7  # tray vs boxed are priced differently; colour siblings are not
