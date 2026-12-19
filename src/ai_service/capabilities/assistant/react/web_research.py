@@ -12,6 +12,7 @@ from ai_service.application.ports.web_search import (
     WebPageReadStatus,
     WebSearchCategory,
     WebSearchClient,
+    WebSearchFailure,
     WebSearchQuery,
 )
 from ai_service.application.ports.web_search import (
@@ -839,6 +840,13 @@ async def research_sources(
                     len(stage_pages),
                     query.target_domains[:6],
                     query.query[:120],
+                    extra={
+                        "web_provider": found.provider or "unknown",
+                        "web_tier": tier.value,
+                        "web_availability": status.value,
+                        "web_failure": found.failure.value if found.failure else "NONE",
+                        "web_recovery": found.failure == WebSearchFailure.CIRCUIT_OPEN,
+                    },
                 )
             steps.append(
                 ResearchSearchStep(

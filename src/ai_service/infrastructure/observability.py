@@ -59,6 +59,12 @@ LOG_FIELDS = (
     "duration_ms",
     "outcome",
     "result_status",
+    "evidence_status",
+    "web_provider",
+    "web_tier",
+    "web_availability",
+    "web_failure",
+    "web_recovery",
     "error_type",
     "error_location",
     "failure",
@@ -98,6 +104,7 @@ _tracer: ContextVar[Tracer | None] = ContextVar("ai_tracer", default=None)
 class _StepMetrics:
     step_counter: Counter
     step_duration_ms: Histogram
+    web_search_counter: Counter
 
     @classmethod
     def from_meter(cls, meter: Meter) -> "_StepMetrics":
@@ -110,6 +117,13 @@ class _StepMetrics:
                 name="ai_step_duration_ms",
                 unit="ms",
                 description="Duration of AI service execution steps in milliseconds",
+            ),
+            web_search_counter=meter.create_counter(
+                name="ai_web_search",
+                description=(
+                    "Web searches by provider, availability (AVAILABLE, NO_RESULTS, "
+                    "UNAVAILABLE) and failure reason; no query text"
+                ),
             ),
         )
 
@@ -246,6 +260,22 @@ class StepObservation:
     error_type: str | None = None
     error_location: str | None = None
     result_status: str | None = None
+    # Whether a step that ran fine produced usable evidence (e.g. a research whose sources were
+    # all unavailable still succeeds as a tool call).
+    evidence_status: str | None = None
+
+
+def record_web_search(provider: str | None, availability: str, failure: str | None) -> None:
+    active_metrics = _metrics.get()
+    if active_metrics is not None:
+        active_metrics.web_search_counter.add(
+            1,
+            {
+                "web.provider": provider or "unknown",
+                "web.availability": availability,
+                "web.failure": failure or "NONE",
+            },
+        )
 
 
 @contextmanager
@@ -293,6 +323,9 @@ def step(name: str, *, root: bool = False) -> Iterator[StepObservation]:
             if observation.result_status:
                 span.set_attribute("ai.result_status", observation.result_status)
                 extra["result_status"] = observation.result_status
+            if observation.evidence_status:
+                span.set_attribute("ai.evidence_status", observation.evidence_status)
+                extra["evidence_status"] = observation.evidence_status
             active_metrics = _metrics.get()
             if active_metrics is not None:
                 metric_attrs = {"ai.step": name, "ai.outcome": observation.outcome.value}

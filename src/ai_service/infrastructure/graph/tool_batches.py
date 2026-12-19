@@ -13,6 +13,8 @@ from ai_service.capabilities.assistant.public_contracts import AgentActivityStag
 from ai_service.capabilities.assistant.react.contracts import (
     BuildResult,
     ReactLimits,
+    ResearchResult,
+    ResearchSourceStatus,
     ToolCall,
     ToolContext,
     ToolName,
@@ -77,6 +79,14 @@ def tool_activity_meta(call: ToolCall) -> tuple[AgentActivityStage, str | None]:
     return stage, detail[:120] if detail else None
 
 
+def research_evidence_status(result: ResearchResult) -> str:
+    """READABLE when any section produced evidence, else the single reason none did."""
+    statuses = {section.status for section in result.sections}
+    if ResearchSourceStatus.READABLE in statuses:
+        return ResearchSourceStatus.READABLE.value
+    return statuses.pop().value if len(statuses) == 1 else "MIXED"
+
+
 async def execute_tool_batch(
     entries: list[ToolRecord],
     context: ToolContext,
@@ -108,6 +118,15 @@ async def execute_tool_batch(
             )
             observation.span.set_attribute("ai.tool.result_type", result.tool)
             observation.result_status = result.status
+            if isinstance(result.result, ResearchResult):
+                observation.evidence_status = research_evidence_status(result.result)
+                observation.span.set_attribute(
+                    "ai.research.unavailable_sections",
+                    sum(
+                        section.status == ResearchSourceStatus.UNAVAILABLE
+                        for section in result.result.sections
+                    ),
+                )
             if isinstance(result.result, BuildResult):
                 build_outcome = (
                     result.result.search_evidence.outcome

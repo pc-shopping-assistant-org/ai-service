@@ -10,7 +10,7 @@ from ai_service.application.ports.web_search import (
     WebSearchResult,
 )
 from ai_service.capabilities.assistant.provenance import canonical_hash
-from ai_service.infrastructure.observability import step
+from ai_service.infrastructure.observability import record_web_search, step
 
 WEB_SEARCH_UNAVAILABLE = "WEB_SEARCH_UNAVAILABLE"
 
@@ -29,7 +29,7 @@ class BudgetedWebSearch:
 
     async def search(self, query: WebSearchQuery) -> WebSearchResult:
         digest = canonical_hash(query)
-        with step("web.search"):
+        with step("web.search") as observation:
             if self._failed is not None:
                 result = WebSearchResult(
                     query=query.query,
@@ -47,6 +47,24 @@ class BudgetedWebSearch:
                 )
                 if result.note == WEB_SEARCH_UNAVAILABLE:
                     self._failed = result
+            availability = (
+                "UNAVAILABLE"
+                if result.failure is not None
+                else "NO_RESULTS"
+                if not result.items
+                else "AVAILABLE"
+            )
+            failure = result.failure.value if result.failure is not None else None
+            observation.result_status = failure or availability
+            # The call itself ran (SUCCEEDED); these say whether it yielded an answer.
+            observation.span.set_attribute("ai.web.provider", result.provider or "unknown")
+            observation.span.set_attribute("ai.web.availability", availability)
+            if failure:
+                observation.span.set_attribute("ai.web.failure", failure)
+            observation.span.set_attribute(
+                "ai.web.short_circuited", result.failure == WebSearchFailure.CIRCUIT_OPEN
+            )
+            record_web_search(result.provider, availability, failure)
             return result
 
 
