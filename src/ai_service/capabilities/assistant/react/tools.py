@@ -18,6 +18,7 @@ from ai_service.application.ports.hardware import (
     ComponentCategory,
     ComponentSpec,
     HardwareRuleEngine,
+    is_catalog_part,
 )
 from ai_service.application.ports.web_search import (
     WebFactStatus,
@@ -330,6 +331,7 @@ class ToolDispatcher:
                         raise ValueError("Canonical product identity mismatch")
                     products.append(found)
                     seen_ids.add(found.product_id)
+                pools: list[list[ProductEvidence]] = []
                 for query in args.queries:
                     matches = await self.catalog.search(query, MAX_SELECTED_PRODUCTS)
                     matches = [
@@ -339,15 +341,26 @@ class ToolDispatcher:
                         {p.product_id for p in matches}
                     ) != len(matches):
                         raise ValueError("Invalid canonical search projection")
-                    chosen = next(
-                        (
-                            p
-                            for p in matches
-                            if p.product_id not in seen_ids
-                            and _matches_requested_model(query, p.name)
-                        ),
-                        None,
+                    pools.append(
+                        [p for p in matches if _matches_requested_model(query, p.name)]
                     )
+                # A part named by model is not the prebuilt PC that merely lists it. Typed
+                # catalog identity prefers parts; once any compared product is a part, a
+                # candidate the catalog types as another kind is no stand-in for a subject.
+                parts_compared = any(
+                    is_catalog_part(p.hardware_type) is True
+                    for p in [*products, *(c for pool in pools for c in pool)]
+                )
+                for pool in pools:
+                    preferred = [p for p in pool if is_catalog_part(p.hardware_type) is True]
+                    if preferred:
+                        pool[:] = preferred
+                    elif parts_compared:
+                        pool[:] = [
+                            p for p in pool if is_catalog_part(p.hardware_type) is not False
+                        ]
+                for pool in pools:
+                    chosen = next((p for p in pool if p.product_id not in seen_ids), None)
                     if chosen is None:
                         return rejected(ToolError.PRODUCT_NOT_FOUND)
                     if not chosen.specifications:

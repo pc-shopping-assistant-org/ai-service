@@ -9,6 +9,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from ai_service.application.ports.accessories import AccessoryType
+
 EXTRA_HARDWARE_SPEC_FIELDS = frozenset(
     {
         "radiator_mm",
@@ -51,6 +53,24 @@ class ComponentCategory(StrEnum):
     CASE = "CASE"
     COOLER = "COOLER"
     STORAGE = "STORAGE"
+
+
+# Catalog hardware types that are one storage component slot.
+STORAGE_MASTER_TYPES = frozenset({"SSD", "HDD"})
+
+
+def is_catalog_part(hardware_type: str | None) -> bool | None:
+    """Typed catalog identity: a buildable part or accessory, not a prebuilt PC.
+
+    True for a component slot or peripheral type, False for any other catalog type
+    (prebuilt PC families, OTHER), None when the catalog gave no type."""
+    if hardware_type is None:
+        return None
+    return (
+        hardware_type in STORAGE_MASTER_TYPES
+        or hardware_type in ComponentCategory.__members__
+        or hardware_type in AccessoryType.__members__
+    )
 
 
 class ComponentSpec(BaseModel):

@@ -84,10 +84,15 @@ def _fold(text: str) -> str:
 
 def _models(text: str) -> set[str]:
     # Keep the numeric token intact. "Ryzen 7 600" cannot identify "Ryzen 7600".
+    from .tools import catalog_model_ids
+
+    # The catalog's own CPU/GPU model ids (shared with candidate selection and build
+    # slots) name parts this older pattern cannot, e.g. "Ryzen 9 9950X3D". Both sides of
+    # every comparison use this one union, so a product and its request still agree.
     return {
         family.split()[0] + number + suffix.replace(" ", "")
         for family, number, suffix in _MODEL.findall(text)
-    }
+    } | catalog_model_ids(text)
 
 
 # "nhan" and "luong" also occur in "chat luong", "so luong", "nhan xet". They stay

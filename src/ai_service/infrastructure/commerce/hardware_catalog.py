@@ -12,6 +12,7 @@ from ai_service.application.errors import BackendUnavailableError
 from ai_service.application.ports.accessories import AccessorySpec, AccessoryType
 from ai_service.application.ports.hardware import (
     EXTRA_HARDWARE_SPEC_FIELDS,
+    STORAGE_MASTER_TYPES,
     ComponentCategory,
     ComponentSpec,
 )
@@ -32,8 +33,6 @@ from .product_catalog import BackendProductCatalog, QueryParamScalar, Summary, V
 SPEC_FIELDS = (
     set(ComponentSpec.model_fields) - {"id", "name", "category", "price", "extra_specs"}
 ) | EXTRA_HARDWARE_SPEC_FIELDS | {"storage_media"}
-
-STORAGE_MASTER_TYPES = frozenset({"SSD", "HDD"})
 
 # Canonical fallback aliases used when catalog products publish equivalent hardware keys
 # (e.g. GPU `board_power_w` instead of `tdp_watts`, CPU `cores` instead of `core_count`)

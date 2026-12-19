@@ -268,6 +268,20 @@ class ProductEvidence(Contract):
     image_url: Text | None = Field(
         default=None, max_length=2000, exclude_if=lambda value: value is None
     )
+    # Typed catalog identity taken from the backend DTO as read; never derived from the name.
+    brand_name: Text | None = Field(
+        default=None, max_length=200, exclude_if=lambda value: value is None
+    )
+    category_name: Text | None = Field(
+        default=None, max_length=200, exclude_if=lambda value: value is None
+    )
+    hardware_type: Text | None = Field(
+        default=None, max_length=100, exclude_if=lambda value: value is None
+    )
+    # Set only when the product has exactly one candidate variant, like price_vnd.
+    sku: Text | None = Field(
+        default=None, max_length=200, exclude_if=lambda value: value is None
+    )
     specifications: dict[str, JsonValue] = Field(default_factory=dict, max_length=100)
     evidence_ref: Text
     retrieved_at: AwareDatetime

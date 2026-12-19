@@ -193,6 +193,34 @@ _CATEGORY_MAP = {
 }
 
 
+# Backend category -> hardware type code (catalog_db categories.hardware_type_id). The frozen
+# snapshot predates the code, so the controlled catalog reports the same typed identity.
+_HARDWARE_TYPE_BY_CATEGORY = {
+    "CPU": "CPU",
+    "Mainboard": "MAINBOARD",
+    "RAM": "RAM",
+    "Card đồ họa": "GPU",
+    "Nguồn máy tính": "PSU",
+    "Vỏ case": "CASE",
+    "Tản nhiệt": "COOLER",
+    "Tản nhiệt khí": "COOLER",
+    "Tản nhiệt nước AIO": "COOLER",
+    "Ổ cứng SSD": "SSD",
+    "Ổ cứng HDD": "HDD",
+    "Màn hình": "MONITOR",
+    "Chuột": "MOUSE",
+    "Bàn phím": "KEYBOARD",
+    "Tai nghe": "HEADSET",
+    "PC Gaming": "PC_GAMING",
+    "PC Mini": "PC_MINI",
+    "PC Văn phòng": "PC_OFFICE",
+    "PC Workstation": "PC_WORKSTATION",
+    "PC AI": "PC_AI",
+    "Máy tính để bàn": "PREBUILT_PC",
+    "Khác": "OTHER",
+}
+
+
 def _redact_provider_text(value: Any, *, limit: int = 500) -> str:
     """Keep diagnostic text while removing common credential representations."""
     detail = " ".join(str(value).split())
@@ -511,6 +539,10 @@ class FrozenProductCatalog:
             name=public["name"],
             price_vnd=public["price"],
             in_stock=variant_in_stock,
+            brand_name=source.get("brand_name"),
+            category_name=source.get("category_name"),
+            hardware_type=_HARDWARE_TYPE_BY_CATEGORY.get(source.get("category_name") or ""),
+            sku=variant.get("sku"),
             specifications=public.get("specifications") or {},
             evidence_ref=self._product_evidence_ref(source, variant),
             retrieved_at=_FIXED_RETRIEVED_AT,
