@@ -105,7 +105,6 @@ def test_research_projection_drops_replay_data_but_keeps_sources_and_tier_status
             "url": "https://corsair.com/p0",
             "status": "READABLE",
             "title": "T0",
-            "evidence_ref": "web:ref0",
             "content": "Nội dung nguồn hãng.",
             "passage_refs": ["web:ref0#p1"],
         }
@@ -127,13 +126,14 @@ def test_oversized_research_shares_budget_and_keeps_every_evidence_ref():
     assert [s["evidence_ref"] for s in sources] == ["web:ref0", "web:ref1", "web:ref2"]
     assert all(s["content"] for s in sources)
 
-    # Immutable-passage pages also preserve every evidence_ref and keep surviving passage refs.
+    # Immutable-passage pages keep their surviving passage refs.
     output_imm = observation_json(research_result(contents, with_passages=True), 6_000)
     assert len(output_imm.encode()) <= 6_000
     proj_imm = json.loads(output_imm)
     assert proj_imm["projection"] == {"truncated": True}
     sources_imm = proj_imm["result"]["sections"][0]["sources"]
-    assert [s["evidence_ref"] for s in sources_imm] == ["web:ref0", "web:ref1", "web:ref2"]
+    # A page with stored passages is cited through its passage refs, never its page ref.
+    assert all("evidence_ref" not in s for s in sources_imm)
     assert any(s.get("passages") or s.get("content") for s in sources_imm)
 
 
@@ -150,3 +150,11 @@ def test_legacy_page_without_passages_projects_content_without_passage_refs():
 def test_research_that_cannot_fit_even_without_content_is_rejected_not_degraded():
     with pytest.raises(ValueError, match="REACT_TOOL_CONTEXT_TOO_LARGE"):
         observation_json(research_result(["x" * 9_000]), 200)
+
+
+def test_passage_pages_never_expose_an_unsubmittable_page_ref():
+    projected = json.loads(observation_json(research_result(["Nội dung nguồn hãng."]), 12_000))
+    source = projected["result"]["sections"][0]["sources"][0]
+    assert source["passage_refs"] == ["web:ref0#p1"]
+    assert "evidence_ref" not in source
+    assert "web:ref0\"" not in json.dumps(projected)

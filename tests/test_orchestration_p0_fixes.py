@@ -827,7 +827,8 @@ async def test_post_build_keeps_research_tools_for_routed_build_plus_research() 
     accepted = AcceptedConversationSnapshot.model_validate(result["accepted_snapshot"])
     assert accepted.public_build is not None
     assert accepted.flexible is not None and accepted.flexible.answer is not None
-    assert captured_web_ref and captured_web_ref[0] in accepted.flexible.answer.evidence_refs
+    # The model now sees only the passage ref; the accepted answer cites its page.
+    assert captured_web_ref and captured_web_ref[0].split("#p")[0] in accepted.flexible.answer.evidence_refs
 
 
 @pytest.mark.asyncio

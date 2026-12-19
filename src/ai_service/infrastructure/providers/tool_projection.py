@@ -58,7 +58,10 @@ def _source(
     if page.title:
         source["title"] = page.title
     if page.evidence_ref:
-        source["evidence_ref"] = page.evidence_ref
+        # A page with stored passages is cited through its passage refs; its own page ref is not
+        # submittable there, so it is not shown. Legacy pages (verbatim quotes) keep it.
+        if not page.passages:
+            source["evidence_ref"] = page.evidence_ref
         if section is not None:
             if section.page_tiers and page.evidence_ref in section.page_tiers:
                 source["tier"] = section.page_tiers[page.evidence_ref]
