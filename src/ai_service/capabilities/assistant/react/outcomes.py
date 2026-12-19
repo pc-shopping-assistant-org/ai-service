@@ -511,6 +511,19 @@ def validate_negative_answer(
             if all(is_missing_comparison_result(item) for item in selected)
             else "Lượt tìm kiếm đã chọn không trả kết quả. Chưa đủ dữ liệu để hoàn thành yêu cầu."
         )
+        sections = [
+            section
+            for item in selected
+            if isinstance(item.result, ResearchResult)
+            for section in item.result.sections
+        ]
+        if sections and all(
+            section.status == ResearchSourceStatus.UNAVAILABLE for section in sections
+        ):
+            # Every source was unreachable, not unreadable: say so (a retry may help).
+            text = _WEB_SOURCES_UNAVAILABLE
+        elif any(section.status == ResearchSourceStatus.UNAVAILABLE for section in sections):
+            text += "\n" + _WEB_SOURCES_UNAVAILABLE
     else:
         raise ValueError("Tool data failure is not optimizer search evidence")
     for item in selected:
@@ -521,7 +534,7 @@ def validate_negative_answer(
             ):
                 text += "\nChưa xác định được nguồn chính thức; cần bổ sung hãng hoặc model đầy đủ."
             text += "\n" + "\n".join(
-                f"- {', '.join(section.subjects)}: {section.status.value}."
+                f"- {', '.join(section.subjects)}: {_section_state(section.status)}."
                 for section in item.result.sections
             )
     return FlexibleAnswer(
@@ -531,6 +544,20 @@ def validate_negative_answer(
         reason=reason,
         supporting_tool_call_ids=ids,
         task_outcomes=[TaskOutcome(task=task, status="UNRESOLVED") for task in tasks],
+    )
+
+
+_WEB_SOURCES_UNAVAILABLE = (
+    "Nguồn tra cứu web hiện không khả dụng. Yêu cầu chưa hoàn thành; vui lòng thử lại sau."
+)
+
+
+def _section_state(status: ResearchSourceStatus) -> str:
+    """User-facing state of one research section; other states keep their stable key."""
+    return (
+        "nguồn web không khả dụng"
+        if status == ResearchSourceStatus.UNAVAILABLE
+        else status.value
     )
 
 
