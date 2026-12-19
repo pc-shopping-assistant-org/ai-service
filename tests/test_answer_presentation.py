@@ -95,3 +95,32 @@ def test_a_double_escaped_explanation_is_decoded_at_the_tool_contract(sent: str,
 
 def test_an_empty_explanation_is_still_absent() -> None:
     assert EvidenceResultInput(explanation="   ").explanation is None
+
+
+
+def test_a_spec_block_keeps_the_asked_fields_but_not_what_the_card_shows() -> None:
+    from test_catalog_recommendation_rendering import (
+        _five_headsets,
+        _make_turn,
+        _submit_native,
+    )
+
+    subset = _five_headsets()[:3]
+    msg = "Shop đang bán mẫu tai nghe nào chơi game ổn nhất?"
+    ctx, records = _make_turn(msg, subset)
+    answer = _submit_native(
+        msg,
+        ctx,
+        records,
+        explanation="HyperX Cloud III Wireless nổi bật nhờ pin lâu; RKX là lựa chọn rẻ.",
+        refs=[p.evidence_ref for p in subset],
+        specs=["gear_connection", "gear_battery_life"],
+    )
+    presentation = answer.presentation
+    assert presentation is not None and presentation.details
+    for block in presentation.details:
+        # The card shows price and stock; the detail keeps the name and the asked fields.
+        assert "VND" not in block and "Còn hàng" not in block
+        assert block.startswith("- **")
+    # The canonical text is untouched and still carries them (evaluator reads these lines).
+    assert "VND" in answer.text and "Còn hàng" in answer.text

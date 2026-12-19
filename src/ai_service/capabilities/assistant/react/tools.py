@@ -1083,6 +1083,8 @@ def validate_answer(
     canonical_blocks: list[str] = []
     # Blocks the published structured fields (product cards) already carry in full.
     structured_blocks: list[str] = []
+    # Canonical block -> the same facts without what that product's card already shows.
+    detail_forms: dict[str, str] = {}
     has_verified_evidence = False
     if saved:
         snapshot = saved.snapshot
@@ -1326,15 +1328,23 @@ def validate_answer(
                 )
             # Render verified canonical values directly from the catalog snapshot.
             lines = [_format_product_fallback_lines([product])]
+            field_lines: list[str] = []
             for field, value in present_fields.items():
                 if field not in TOP_LEVEL_CATALOG_KEYS:
-                    lines.append(f"  - {field.replace('_', ' ')}: {value}")
+                    field_lines.append(f"  - {field.replace('_', ' ')}: {value}")
             if incomplete:
                 missing_specs = True
-                lines.append(
+                field_lines.append(
                     "  - Catalog chưa đủ dữ liệu để xác nhận toàn bộ thông số yêu cầu."
                 )
-            canonical_blocks.append("\n".join(lines))
+            block = "\n".join([*lines, *field_lines])
+            canonical_blocks.append(block)
+            if len({p.product_id for p in fallback_catalog_products}) <= MAX_PUBLIC_PRODUCTS:
+                # The card shows this product's name, price and stock; keep only the asked fields.
+                if field_lines:
+                    detail_forms[block] = "\n".join([f"- **{product.name}**", *field_lines])
+                else:
+                    structured_blocks.append(block)
     if fallback_catalog_products:
         unrendered_products = [
             product
@@ -1602,7 +1612,7 @@ def validate_answer(
         AnswerPresentationV1(
             narrative=explanation_text,
             details=[
-                block
+                detail_forms.get(block, block)
                 for block in canonical_blocks
                 if block.strip() and block not in structured_blocks
             ],
