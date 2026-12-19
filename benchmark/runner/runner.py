@@ -29,6 +29,7 @@ from .adapters.gemini_adapter import GeminiAdapter
 from .adapters.openai_compatible import OpenAICompatibleAdapter
 from .adapters.qwen_adapter import QwenAdapter
 from .config import BenchmarkConfig, load_config
+from .live_catalog import LiveCatalog
 from .evaluator import (
     EVALUATOR_VERSION,
     AssertionResult,
@@ -260,6 +261,7 @@ class BenchmarkRunner:
         self.config = config
         self.run_id = run_id or _default_run_id(config)
         self.mock_engine = MockToolEngine(config.catalog_path)
+        self._live: LiveCatalog | None = None
         self.evaluator = BenchmarkEvaluator(CatalogOracle(str(config.catalog_path)))
         contract = load_production_contract()
         self.tools = contract["tools"]
@@ -695,6 +697,16 @@ class BenchmarkRunner:
         )
         return combined, {"status": "SUCCESS", "tools_executed": executed}, trace
 
+    def _live_catalog(self) -> LiveCatalog | None:
+        """Shared read-only production catalog when BENCHMARK_CATALOG_MODE=live (else None)."""
+        if self.config.catalog_mode != "live":
+            return None
+        if self._live is None:
+            self._live = LiveCatalog(
+                self.config.live_gateway_url, self.config.live_cache_path
+            )
+        return self._live
+
     async def run_test_case(
         self,
         adapter: BaseModelAdapter,
@@ -740,6 +752,7 @@ class BenchmarkRunner:
                 scenario_id=case_data.get("source_id", case_data["id"]),
                 action_policy_mode=self.config.action_policy_mode,
                 routing_mode=self.config.routing_mode,
+                live_catalog=self._live_catalog(),
             )
         turns = case_data.get("turns", [])
         published_builds: set[int] = set()
@@ -1130,6 +1143,12 @@ class BenchmarkRunner:
                     "catalog_fixture": str(self.config.catalog_path),
                     "catalog_fixture_sha256": fixture_sha,
                     **_dataset_identity(self.config),
+                    "catalog_mode": self.config.catalog_mode,
+                    "live_cache": (
+                        str(self.config.live_cache_path)
+                        if self.config.catalog_mode == "live" and self.config.live_cache_path
+                        else None
+                    ),
                     "web_evidence_fixture": (
                         str(
                             getattr(

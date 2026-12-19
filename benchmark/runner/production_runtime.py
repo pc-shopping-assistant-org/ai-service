@@ -92,6 +92,7 @@ from .action_policy_metrics import action_turn_measurement
 from .adapters.base import AdapterResponse, ModelToolCall
 from .adapters.gemini_adapter import GeminiAdapter, GeminiKeyPool
 from .adapters.openai_compatible import OpenAICompatibleAdapter
+from .live_catalog import io_delta
 from .mock_engine import MockToolEngine
 from .production_contract import canonical_tool_name
 from .structured_assertions import extract_published_facts
@@ -1701,8 +1702,12 @@ class ProductionAgentRuntime:
         scenario_id: str = "",
         action_policy_mode: str = "B",
         routing_mode: str | None = None,
+        live_catalog: Any | None = None,
     ) -> None:
         self.provider = provider or BenchmarkProductionProvider(adapter)
+        # Optional read-only production catalog (benchmark.runner.live_catalog.LiveCatalog);
+        # the frozen snapshot still backs ToolContext.catalog and observation metadata.
+        self.live_catalog = live_catalog
         self.action_policy_mode = action_policy_mode
         self.routing_mode = routing_mode
         self.catalog = _frozen_catalog(str(catalog_path.resolve()))
@@ -1748,8 +1753,11 @@ class ProductionAgentRuntime:
         else:
             web_search = UnavailableWebSearch()
             web_reader = UnavailableWebReader()
+        self.product_catalog: Any = (
+            live_catalog.catalog if live_catalog is not None else self.catalog
+        )
         self.dispatcher = ToolDispatcher(
-            self.catalog,
+            self.product_catalog,
             PCBuildApplicationService(),
             web_search,
             web_reader,
@@ -1768,6 +1776,18 @@ class ProductionAgentRuntime:
             consultation=ConsultationStateV1(),
             requirement_state=CanonicalRequirementState(),
         )
+
+    def _catalog_io_events(self, before: dict[str, Any] | None) -> list[dict[str, Any]]:
+        """This turn's live catalog requests (empty for the frozen catalog)."""
+        if before is None or self.live_catalog is None:
+            return []
+        return [
+            {
+                "event": "catalog_io",
+                "mode": "live",
+                **io_delta(before, self.live_catalog.io.snapshot()),
+            }
+        ]
 
     async def run_turn(
         self, turn: dict[str, Any]
@@ -1809,6 +1829,7 @@ class ProductionAgentRuntime:
             else None,
         )
         started = time.perf_counter()
+        io_before = self.live_catalog.io.snapshot() if self.live_catalog is not None else None
         action_events: list[dict[str, Any]] = []
         # Last full graph state; survives an exception so a failed turn keeps its tool trace.
         last_state: dict[str, Any] = {}
@@ -1849,7 +1870,7 @@ class ProductionAgentRuntime:
                 conversation_revision=self.revision,
                 limits=self.limits,
                 publication=publication,
-                task_catalog=None if tasks else self.catalog,
+                task_catalog=None if tasks else self.product_catalog,
                 clarifier=requirement_extractor,
                 unit_clarifier=requirement_extractor,
                 amender=requirement_extractor,
@@ -1917,6 +1938,7 @@ class ProductionAgentRuntime:
                 *events,
                 *action_events,
                 action_turn_measurement(turn.get("expected", {}), action_events, events, elapsed_ms),
+                *self._catalog_io_events(io_before),
             ]
             trace.extend(_tool_trace_events(terminal))
             stage = "final_text"
@@ -2069,6 +2091,7 @@ class ProductionAgentRuntime:
                     *action_events,
                     action_turn_measurement(turn.get("expected", {}), action_events, events, elapsed),
                     *_tool_trace_events(last_state),
+                    *self._catalog_io_events(io_before),
                     {
                         "event": "production_graph_error",
                         "graph_version": FLEXIBLE_GRAPH_VERSION,
