@@ -105,9 +105,9 @@ CONTROL_DESCRIPTIONS = {
         "one component) before searching. The application renders the question. Never guess either."
     ),
     ControlName.SUBMIT_RESULT: (
-        "For an unresolved lookup, select its call ID in calls without citing unrelated products. "
-        "Submit final verified answers with supporting evidence citations (refs/build_ref/calls) "
-        "for the products/sources actually relevant to your answer after research or catalog lookup. "
+        "Cite what the answer rests on: refs for products and sources, build_ref for a build, "
+        "calls only for a lookup that returned nothing for an asked subject. "
+        "Evidence covering part of the request is cited by refs for that part, stating what is missing. "
         "One comparison is one result covering all selected products. "
         "ALWAYS provide a clear, helpful user-facing consultation in clean Markdown in `explanation` "
         "(directly answer the user, explain why recommended items fit, compare verified differences/tradeoffs "

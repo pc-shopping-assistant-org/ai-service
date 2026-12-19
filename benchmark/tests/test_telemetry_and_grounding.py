@@ -907,7 +907,7 @@ def test_failed_graph_turn_preserves_model_calls_tool_calls_and_repairs_telemetr
                     {
                         "id": "call_1",
                         "name": "search_catalog",
-                        "args": {"query": "RTX 4060"},
+                        "args": {"query": "Gigabyte"},
                     }
                 ]
                 self.events.append(
@@ -918,7 +918,7 @@ def test_failed_graph_turn_preserves_model_calls_tool_calls_and_repairs_telemetr
                             {
                                 "call_id": "call_1",
                                 "name": "search_catalog",
-                                "arguments": {"query": "RTX 4060"},
+                                "arguments": {"query": "Gigabyte"},
                             }
                         ],
                         "usage": {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120},
@@ -927,7 +927,9 @@ def test_failed_graph_turn_preserves_model_calls_tool_calls_and_repairs_telemetr
                     }
                 )
                 return AIMessage(content="", tool_calls=tool_calls)
-            # Subsequent steps: submit invalid unknown ref repeatedly until repair budget exhausts
+            # Subsequent steps: submit invalid unknown refs, each attempt different (an identical
+            # repeat with nothing new ends the turn earlier). The first lookup finds products, so
+            # no typed empty result can end the turn honestly: the repair budget exhausts.
             bad_calls = [
                 {
                     "id": f"sub_{self._step}",
@@ -935,7 +937,7 @@ def test_failed_graph_turn_preserves_model_calls_tool_calls_and_repairs_telemetr
                     "args": {
                         "results": [
                             {
-                                "explanation": "Sản phẩm giá tốt.",
+                                "explanation": f"Sản phẩm giá tốt, lần {self._step}.",
                                 "refs": ["catalog:product:nonexistent"],
                             }
                         ]

@@ -70,9 +70,11 @@ class ScriptedModel:
         self.steps = list(steps)
         self.allowed: list[set[str]] = []
         self.controls: list[tuple[str, ...]] = []
+        self.repairs: list = []
 
     async def decide(self, message, transcript, allowed, repair, ctx=None):
         self.allowed.append(set(allowed))
+        self.repairs.append(repair)
         self.controls.append(tuple(ctx.offered_controls or ()))
         step = self.steps[min(len(self.allowed) - 1, len(self.steps) - 1)]
         return step(transcript) if callable(step) else step
@@ -123,8 +125,12 @@ async def run(
         ),
     )
     events: list[dict] = []
+    result = None
     with capture_actions(events.append):
-        result = await graph.ainvoke({"message": message})
+        try:
+            result = await graph.ainvoke({"message": message})
+        except ValueError as exc:  # a scripted model may give up before a valid answer
+            assert "REACT_VALIDATION_EXHAUSTED" in str(exc)
     return result, events, products
 
 
@@ -561,3 +567,60 @@ def test_a_partial_result_is_unresolved_but_not_a_tool_failure():
     assert lookup.status == "COMPLETED"
     assert is_unresolved_lookup_result(lookup)
     assert not is_negative_lookup_result(lookup)
+
+
+# --- neutral repair feedback: what is missing and which source rule applies, not a tool name ---
+
+
+async def hint_for(route):
+    lookup = call("res", "research_compatibility", COMPAT)
+    unsupported = answer_from("web:partial:1#p1", calls=("res",))
+    model = ScriptedModel(lookup, unsupported, unsupported, unsupported, unsupported)
+    await run_partial(model, route)
+    hints = [
+        hint
+        for repair in model.repairs
+        if repair and repair.code == "MISSING_EVIDENCE"
+        for hint in repair.missing_fields
+    ]
+    assert hints, "the unsupported answer must be sent back for evidence"
+    return hints[0]
+
+
+@pytest.mark.asyncio
+async def test_the_hint_names_the_uncovered_subject_and_no_tool():
+    hint = await hint_for(intents("COMPATIBILITY"))
+    assert "Gigabyte B650M Gaming X AX" in hint
+    assert "research_" not in hint and "search_catalog" not in hint
+    assert "insufficient evidence" in hint
+    assert "official" not in hint.lower() and "store" not in hint.lower()
+    assert len(hint) < 220
+
+
+@pytest.mark.asyncio
+async def test_the_hint_states_an_official_source_only_when_it_is_required():
+    assert "An official source is required." in await hint_for(
+        intents("COMPATIBILITY", sources=("MANUFACTURER",))
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_store_exclusion_is_not_reported_as_an_official_requirement():
+    # Router sources WEB name no manufacturer: the store is out, an official source is not required.
+    hint = await hint_for(intents("COMPATIBILITY", sources=("WEB",)))
+    assert "Store data does not count here." in hint
+    assert "official" not in hint.lower()
+
+
+@pytest.mark.asyncio
+async def test_a_request_with_no_named_model_is_not_handed_to_the_store():
+    # "Monster Hunter Wilds" names no model a product could be checked against: the store can
+    # never satisfy it, so a partial or empty workload lookup does not open the catalog.
+    message = "Theo cấu hình chính thức, chơi Monster Hunter Wilds mức Recommended cần cấu hình gì?"
+    model = ScriptedModel(
+        call("res", "research_workload", {"workload": "Monster Hunter Wilds"}),
+        give_up("res"),
+    )
+    _, events, _ = await run(model, intents("WORKLOAD"), message=message)
+    assert model.allowed[1] == {"research_workload"}
+    assert "unresolved_lookup" not in widenings(events)

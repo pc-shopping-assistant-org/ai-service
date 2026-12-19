@@ -32,6 +32,7 @@ from .contracts import (
     AnswerCandidate,
     CatalogResult,
     ComparisonResult,
+    CompletionRequirement,
     DetailsResult,
     ProductEvidence,
     ResearchResult,
@@ -321,7 +322,7 @@ def disclosed_needs(
     tool the lane already exhausted. An official-source request, a clause that excluded the
     store, and a need the store's reads already serve are left exactly as they were, and the
     identity checks of `_supports` still apply (a disclosed need must also be covered whole,
-    see `_covers_subject`).
+    see `_covers_subject`, and must name a model the store can be checked against).
     """
     from dataclasses import replace
 
@@ -332,6 +333,9 @@ def disclosed_needs(
             need.catalog_ok
             and not need.needs_official()
             and not need.tools & _CATALOG_READS
+            # Store evidence is checked against the identity the request names; without one
+            # (a game, a workload) nothing in the store could ever satisfy it.
+            and _models(need.subject)
             and any(
                 item.tool in need.tools and is_unresolved_lookup_result(item)
                 for item in current
@@ -854,6 +858,136 @@ def _answers_for(
     return [a for a, task in zip(answers, answer_tasks, strict=True) if task == need.task]
 
 
+def _missing_evidence_hint(
+    need: EvidenceNeed,
+    ledger: Sequence[ToolResult],
+    context: ToolContext,
+    *,
+    way_out: bool = True,
+) -> str:
+    """What is still missing and which source rule really applies, never which tool to call.
+
+    The subjects come from the research sections themselves (`missing_subjects`); a source rule
+    is stated only when the need carries it. The way out stays open: current evidence, any
+    available tool, or an honest report of insufficient evidence.
+    """
+    asked = _fold(need.subject)
+    missing = list(dict.fromkeys(
+        subject[:60]
+        for item in ledger
+        if item.constraints_revision == context.requirements.revision
+        and item.tool in need.tools
+        and isinstance(item.result, ResearchResult)
+        for section in item.result.sections
+        for subject in section.missing_subjects or ()
+        # Only subjects this need asked about: another lookup's gap is not this one's.
+        if _fold(subject) in asked
+    ))[:3]
+    hint = (
+        f"No current evidence covers {'; '.join(missing)}."
+        if missing
+        else f"No current evidence matches: {need.clause[:120]}."
+    )
+    if need.needs_official():
+        hint += " An official source is required."
+    elif not need.catalog_ok:
+        hint += " Store data does not count here."
+    return hint + (
+        " Cite current evidence, use an available tool, or report insufficient evidence."
+        if way_out
+        else ""
+    )
+
+
+def rejected_claim_hint(
+    cause: str, message: str, context: ToolContext, ledger: Sequence[ToolResult]
+) -> str:
+    """Why a missing-data claim was refused, and the part of the request still open, if any.
+
+    The cause is the validator's own static reason. The open part is what `_missing_evidence_hint`
+    reports for the first need the current evidence does not settle (its missing subjects come
+    from the research sections), so the next call knows what the claim left uncovered.
+    """
+    current = _current_completed(list(ledger), context)
+    needs = disclosed_needs(evidence_needs(message, context), list(ledger), context)
+    open_need = next((n for n in needs if not _need_resolved(n, current, context)), None)
+    reason = f"{cause[:120]}."
+    if open_need is not None:
+        return f"{reason} {_missing_evidence_hint(open_need, ledger, context, way_out=False)}"
+    # No route, or a request the wording floor cannot read: the research sections still say
+    # which subjects no source covered.
+    covered = {
+        _fold(subject)
+        for item in current
+        if isinstance(item.result, ResearchResult)
+        for section in item.result.sections
+        for subject in section.covered_subjects or ()
+    }
+    missing = list(dict.fromkeys(
+        subject[:60]
+        for item in current
+        if isinstance(item.result, ResearchResult)
+        for section in item.result.sections
+        for subject in section.missing_subjects or ()
+        if _fold(subject) not in covered
+    ))[:3]
+    return f"{reason} No current evidence covers {'; '.join(missing)}." if missing else reason
+
+
+def _cited_store_products(
+    ledger: Sequence[ToolResult], answers: list[AnswerCandidate], context: ToolContext
+) -> list[ProductEvidence]:
+    refs = {ref for answer in answers for ref in answer.evidence_refs}
+    cited: list[ProductEvidence] = []
+    for item in ledger:
+        payload = item.result
+        if (
+            item.status != "COMPLETED"
+            or item.constraints_revision != context.requirements.revision
+            or not isinstance(payload, (CatalogResult, DetailsResult, ComparisonResult))
+        ):
+            continue
+        products = [payload.product] if isinstance(payload, DetailsResult) else payload.products
+        cited += [product for product in products if product.evidence_ref in refs]
+    return cited
+
+
+def require_named_subject(
+    message: str,
+    context: ToolContext,
+    ledger: list[ToolResult],
+    answers: list[AnswerCandidate],
+    tasks: Sequence[CompletionRequirement] = (),
+) -> None:
+    """A turn with no lookup need still may not publish store products it never asked about.
+
+    Without a route the wording floor can miss a request entirely, and nothing then ties the
+    cited products to the message. The identity a catalog need already checks is applied to
+    them: the typed product ids of the request, else the models the message names (see
+    `_catalog`). A message that names nothing holds the answer to nothing.
+    """
+    from .outcomes import AnswerValidationError
+
+    cited = _cited_store_products(ledger, answers, context)
+    if not cited:
+        return
+    ids = {
+        pid
+        for task in (*context.completion_requirements, *tasks)
+        if task.kind in {"ANSWER", "COMPARE"}
+        for pid in task.product_ids
+    }
+    named = _models(_subject(_fold(message), context))
+    if ids:
+        if any(product.product_id in ids for product in cited):
+            return
+    elif not named or any(named & _models(_fold(product.name)) for product in cited):
+        return
+    floor = EvidenceNeed(_CATALOG_READS, message.strip(), _fold(message), official=False)
+    hint = _missing_evidence_hint(floor, ledger, context)
+    raise AnswerValidationError(hint, repair_code="MISSING_EVIDENCE", missing_fields=[hint])
+
+
 def require_evidence(
     message: str,
     context: ToolContext,
@@ -863,10 +997,13 @@ def require_evidence(
     allow_missing_specs: bool = False,
     unresolved: Sequence[ToolRecord | ToolResult] | None = None,
     answer_tasks: Sequence[int | None] | None = None,
+    tasks: Sequence[CompletionRequirement] = (),
 ) -> None:
     from .outcomes import AnswerValidationError
 
     needs = disclosed_needs(evidence_needs(message, context), ledger, context)
+    if not needs:
+        require_named_subject(message, context, ledger, answers, tasks)
     for need in needs:
         if unresolved:
             same_tool_count = sum(1 for other in needs if other.tools == need.tools)
@@ -883,7 +1020,7 @@ def require_evidence(
             for item in ledger
             for answer in scoped
         ) or (need.disclosed and not _covers_subject(need, ledger, scoped)):
-            hint = f"{need.tool.value}: cite matching current evidence for {need.clause[:120]} or report insufficient evidence."
+            hint = _missing_evidence_hint(need, ledger, context)
             if need.tool == ToolName.SEARCH_CATALOG:
                 current = [r for r in ledger if r.constraints_revision == context.requirements.revision]
                 refs = [ref for answer in answers for ref in answer.evidence_refs]

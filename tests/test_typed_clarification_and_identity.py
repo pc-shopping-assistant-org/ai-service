@@ -163,9 +163,9 @@ def test_general_or_unrouted_turns_keep_the_wording_floor():
     from test_turn_evidence import CLAIM, INTEL
 
     ctx = routed_context(INTEL, "GENERAL")  # wrong GENERAL route
-    with pytest.raises(AnswerValidationError, match="research_hardware"):
+    with pytest.raises(AnswerValidationError, match="No current evidence"):
         validate_response(RespondAction(text=CLAIM), ctx, [], [], user_message=INTEL)
-    with pytest.raises(AnswerValidationError, match="research_hardware"):
+    with pytest.raises(AnswerValidationError, match="No current evidence"):
         validate_response(
             RespondAction(text=CLAIM), context(), [], [], user_message=INTEL
         )

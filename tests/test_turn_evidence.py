@@ -88,7 +88,7 @@ async def test_plain_claim_cannot_publish_even_on_revalidation(enabled):
         async def decide(self, message, transcript, allowed, repair, context):
             if repair:
                 assert repair.code == "MISSING_EVIDENCE"
-                assert "research_hardware" in repair.missing_fields[0]
+                assert "No current evidence" in repair.missing_fields[0]
             return FlexibleDecision(
                 action=RespondAction(text=ABSTAIN if repair else CLAIM)
             )
@@ -106,7 +106,7 @@ async def test_plain_claim_cannot_publish_even_on_revalidation(enabled):
     result = await graph.ainvoke({"message": INTEL})
     assert result["repairs"] == 1 and result["response"]["text"] == ABSTAIN
     result["decision"]["action"]["text"] = result["response"]["text"] = CLAIM
-    with pytest.raises(AnswerValidationError, match="research_hardware"):
+    with pytest.raises(AnswerValidationError, match="No current evidence"):
         binding.prepare(result, ctx, [], service, 0)
 
 
@@ -118,7 +118,7 @@ def test_plain_text_cannot_carry_a_claim_once_lookup_evidence_exists():
     ctx.task_message = INTEL
     row, _ = source(ctx)
     # The user asked for a lookup: the claim must cite matching current evidence, and none is cited.
-    with pytest.raises(AnswerValidationError, match="research_hardware"):
+    with pytest.raises(AnswerValidationError, match="No current evidence"):
         validate_response(RespondAction(text=CLAIM), ctx, [], [row], user_message=INTEL)
     # Nothing the user asked needs evidence, yet the turn holds verified lookup evidence and the
     # text is a claim: it has to go through submit_result so its citations are validated.
@@ -172,7 +172,7 @@ def test_both_paths_require_the_selected_subject_attribute_and_final_domain(
                 check()
             row.result.constraints_revision -= 1
         else:
-            with pytest.raises(AnswerValidationError, match="research_hardware"):
+            with pytest.raises(AnswerValidationError, match="No current evidence"):
                 check()
 
 
@@ -180,7 +180,7 @@ def test_correct_quote_cannot_support_a_contradictory_thread_count():
     ctx = context()
     ctx.task_message = INTEL
     row, excerpt = source(ctx)
-    with pytest.raises(AnswerValidationError, match="research_hardware"):
+    with pytest.raises(AnswerValidationError, match="No current evidence"):
         validate_response(
             RespondAction(text=CLAIM, evidence_refs=["page"], web_excerpts=[excerpt]),
             ctx,
@@ -193,7 +193,7 @@ def test_saved_part_is_a_subject_but_not_current_driver_evidence():
     ctx = saved_context()
     ctx.saved_build.snapshot.parts[0].name = "RX 6600"
     ctx.task_message = "Tìm driver mới nhất cho GPU trong cấu hình đã lưu"
-    with pytest.raises(AnswerValidationError, match="research_driver"):
+    with pytest.raises(AnswerValidationError, match="official source is required"):
         validate_response(
             RespondAction(
                 text="Đã có bản mới", evidence_refs=[ctx.saved_build.evidence_ref]
@@ -255,7 +255,7 @@ def test_multi_intent_needs_both_sources():
             PCBuildApplicationService(),
         )
 
-    with pytest.raises(AnswerValidationError, match="research_driver"):
+    with pytest.raises(AnswerValidationError, match="official source is required"):
         submit([cite])
     assert submit([cite, driver]).status == "COMPLETED"
 
@@ -264,7 +264,7 @@ def test_driver_and_compatibility_are_distinct_obligations():
     ctx = context()
     ctx.task_message = "Ryzen 7600 và B650 có tương thích không? Tìm driver cho RX 6600"
     pair, quote = source(ctx, "Ryzen 7600 compatible with B650", "example.org")
-    with pytest.raises(AnswerValidationError, match="research_driver"):
+    with pytest.raises(AnswerValidationError, match="official source is required"):
         validate_response(
             RespondAction(text="Kết quả", evidence_refs=["page"], web_excerpts=[quote]),
             ctx,
@@ -623,7 +623,7 @@ def test_revalidation_rejects_a_catalog_only_answer_for_official_specs():
             )
         ],
     }
-    with pytest.raises(AnswerValidationError, match="research_hardware"):
+    with pytest.raises(AnswerValidationError, match="No current evidence"):
         prepare_answer_publication(
             values,
             base_snapshot(ctx),

@@ -132,6 +132,7 @@ class FlexibleState(TypedDict, total=False):
     repairs: int
     unsupported_repair: dict[str, Any] | None
     repair_feedback: dict[str, Any] | None
+    repair_signature: str | None
     phase: ReActPhaseCode
     answer: dict[str, Any]
     response: dict[str, Any] | None
@@ -543,6 +544,68 @@ class FlexibleRuntime:
             ]
         return update
 
+    def repair_signature(
+        self,
+        state: FlexibleState,
+        code: Any,
+        missing: list[str] | None,
+        task_indices: list[int] | None,
+        reason: SubmissionReason | None,
+        next_actions: list[ActionKind] | None,
+    ) -> str:
+        """What a refused submission and its way forward amount to, call ids aside.
+
+        Two refusals with the same signature changed nothing the model could use: the same
+        normalized decision, the same error and open obligation, the same tool results, the same
+        requirements revision and the same offered actions.
+        """
+
+        def plain(value: Any) -> Any:
+            if isinstance(value, dict):
+                return {
+                    key: plain(item)
+                    for key, item in value.items()
+                    if key not in {"call_id", "provider_signature"}
+                }
+            if isinstance(value, list):
+                return [plain(item) for item in value]
+            return value
+
+        offer = state.get("model_offer") or {}
+        return canonical_hash(
+            cast(Any, {
+                "decision": plain(state.get("decision") or {}),
+                "code": str(code),
+                "missing": missing or [],
+                "tasks": task_indices or [],
+                "reason": reason.name if reason is not None else None,
+                "next": [a.value for a in next_actions] if next_actions is not None else None,
+                "offer": [offer.get("tools") or [], offer.get("controls") or []],
+                "revision": self.current(state).requirements.revision,
+                "results": [
+                    [entry.call.call_id, entry.result.status, entry.result.evidence_refs]
+                    for entry in self.projection(state)
+                    if entry.result is not None
+                ],
+            })
+        )
+
+    def stalled(
+        self,
+        state: FlexibleState,
+        code: Any,
+        missing: list[str] | None = None,
+        *,
+        task_indices: list[int] | None = None,
+        reason: SubmissionReason | None = None,
+        next_actions: list[ActionKind] | None = None,
+    ) -> bool:
+        # A refused submission is compared with the last one; an invalid or empty model reply has
+        # nothing to compare (a fresh sample may well be valid).
+        return bool(state.get("decision")) and state.get(
+            "repair_signature"
+        ) == self.repair_signature(state, code, missing, task_indices, reason, next_actions)
+
     def repair(
         self,
         state: FlexibleState,
@@ -554,6 +617,10 @@ class FlexibleRuntime:
         next_actions: list[ActionKind] | None = None,
     ) -> FlexibleState:
         count = state.get("repairs", 0) + 1
+        signature = self.repair_signature(
+            state, code, missing, task_indices, reason, next_actions
+        )
+        stalled = bool(state.get("decision")) and state.get("repair_signature") == signature
         logger.warning(
             "[%s] react.repair count=%s/%s code=%s missing=%s next_actions=%s phase=%s",
             str(self.trusted.run_id)[:8],
@@ -571,13 +638,15 @@ class FlexibleRuntime:
             code=str(code),
             phase=state.get("phase"),
             exhausted=count > self.limits.max_repairs,
+            stalled=stalled,
             missing_fields=[
                 str(item)[:REPAIR_TRACE_FIELD_CHARS]
                 for item in (missing or [])[:REPAIR_TRACE_MAX_FIELDS]
             ],
             reason=reason.name if reason is not None else None,
         )
-        if count > self.limits.max_repairs:
+        # The same refusal for the same reason with nothing new is not a retry that can succeed.
+        if count > self.limits.max_repairs or stalled:
             raise ValueError("REACT_VALIDATION_EXHAUSTED")
         feedback = RepairFeedback(
             code=code,
@@ -594,6 +663,7 @@ class FlexibleRuntime:
                 state,
                 {
                     "repairs": count,
+                    "repair_signature": signature,
                     "repair_feedback": feedback.model_dump(mode="json"),
                     "phase": ReActPhase.REPAIR.code,
                     "answer": {},
