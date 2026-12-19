@@ -46,6 +46,7 @@ from .contracts import (
     result_web_pages,
 )
 from .submissions import (
+    is_negative_lookup_result,
     is_unavailable_tool_result,
     is_unresolved_lookup_result,
     matches_lookup,
@@ -770,24 +771,58 @@ def ledger_supports_evidence_needs(
     return all(_need_resolved(need, current, context) for need in needs)
 
 
-def store_can_resolve(
-    message: str, context: ToolContext, ledger: list[ToolResult]
-) -> bool:
-    """Some request of the turn is still open and the store's reads would satisfy it.
+def _store_looked_up(records: Sequence[ToolRecord], context: ToolContext) -> set[str]:
+    """Model identities the store already answered for this turn: found, or asked and empty."""
+    looked_up: set[str] = set()
+    for row in records:
+        item = row.result
+        if item is None or item.constraints_revision != context.requirements.revision:
+            continue
+        payload = item.result
+        if isinstance(payload, (CatalogResult, DetailsResult, ComparisonResult)):
+            if item.status == "COMPLETED":
+                found = [payload.product] if isinstance(payload, DetailsResult) else payload.products
+                for product in found:
+                    looked_up |= _models(_fold(product.name))
+            if is_negative_lookup_result(item):
+                args = row.call.arguments
+                looked_up |= _models(
+                    _fold(str(args.get("query") or args.get("semantic_query") or ""))
+                )
+    return looked_up
+
+
+def recovery_read_tools(
+    message: str, context: ToolContext, records: Sequence[ToolRecord]
+) -> frozenset[ToolName] | None:
+    """The reads that could still settle what the turn left open, or None when the store is spent.
 
     Progressive disclosure may only open tools whose evidence the validator accepts. An
-    official-source request, a clause that excluded the store, and a lookup the store's own
-    lane already served all stay out; so does a need the ledger already supports.
+    official-source request, a clause that excluded the store, and a lookup the store's own lane
+    already served all stay out; so does a need the ledger already supports. For each need that
+    remains, the validator accepts its own lane and any store read (see `_supports`), so that is
+    what opens, never the other lanes. A tool is not spent by having been called: it may serve
+    another subject. The set is spent only when every model the need names was already looked up
+    in the store, found or empty; the caller then falls back to every eligible read. An empty set
+    means nothing is open.
     """
+    ledger = [row.result for row in records if row.result is not None]
     current = _current_completed(ledger, context)
-    return any(
-        need.catalog_ok
-        and not need.needs_official()
-        and (need.disclosed or ToolName.SEARCH_CATALOG not in need.tools)
-        and need.tools & _CATALOG_READS
-        and not _need_resolved(need, current, context)
-        for need in disclosed_needs(evidence_needs(message, context), ledger, context)
-    )
+    opened: set[ToolName] = set()
+    for need in disclosed_needs(evidence_needs(message, context), ledger, context):
+        if not (
+            need.catalog_ok
+            and not need.needs_official()
+            and (need.disclosed or ToolName.SEARCH_CATALOG not in need.tools)
+            and need.tools & _CATALOG_READS
+            and not _need_resolved(need, current, context)
+        ):
+            continue
+        named = _models(need.subject)
+        if named and named <= _store_looked_up(records, context):
+            return None
+        opened |= need.tools | _CATALOG_READS
+    return frozenset(opened)
 
 
 def _unresolved_covers(

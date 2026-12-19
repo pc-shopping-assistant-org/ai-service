@@ -58,10 +58,12 @@ async def test_the_same_refused_submission_with_nothing_new_ends_the_turn_early(
     same = give_up("res")
     model = ScriptedModel(lookup, same, same, same, same, same)
     result, events = await run_partial(model, intents("COMPATIBILITY"))
-    # lookup, first submission, the identical resubmission: the third refusal never happens.
+    # lookup, first submission, then one identical resubmission that still sees something new
+    # (the refusal widens the selective offer to every read, which is new information), and a
+    # second identical resubmission that does not: that refusal never happens.
     assert result is None
-    assert calls_seen(model) == 3
-    assert len(repairs(events)) == 2
+    assert calls_seen(model) == 4
+    assert len(repairs(events)) == 3
 
 
 def i5_12400f():
@@ -85,7 +87,8 @@ async def test_a_stalled_turn_publishes_the_honest_outcome_its_lookups_prove():
     assert result is not None
     assert result["answer"]["outcome"] == "INSUFFICIENT_EVIDENCE"
     assert result["answer"]["evidence_refs"] == []
-    assert calls_seen(model) == 4  # two lookups, the refused answer, its identical repeat
+    # two lookups, the refused answer, its repeat once the offer widened, the repeat with nothing new
+    assert calls_seen(model) == 5
 
 
 @pytest.mark.asyncio

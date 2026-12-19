@@ -38,6 +38,7 @@ from ai_service.infrastructure.graph.flexible import build_flexible_graph
 
 MESSAGE = "Màn hình AOC 24G4E kích thước bao nhiêu inch?"
 LANE = {"get_product_details", "research_hardware"}
+CATALOG_READS = {"search_catalog", "get_product_details", "compare_products"}
 READS = {
     "search_catalog",
     "get_product_details",
@@ -148,8 +149,9 @@ async def test_empty_lane_lookup_opens_the_catalog_on_the_next_step():
     _, events, products = await run(model, intents("HARDWARE"))
     # The first offer is the route's own; nothing was learned yet.
     assert model.allowed[0] == LANE
-    # The lane answered with nothing, so the rest of the hard offer is readable.
-    assert model.allowed[1] == READS
+    # The lane answered with nothing, so the store's reads open beside it (the lanes that could
+    # not settle the lookup stay closed; see test_selective_disclosure).
+    assert model.allowed[1] == LANE | {"search_catalog", "compare_products"}
     assert "propose_requirements" not in model.controls[1]
     assert widenings(events) == ["unresolved_lookup", "unresolved_lookup"]
     # The model chose the catalog itself; the runtime never called it.
@@ -178,7 +180,7 @@ async def test_a_malformed_call_is_a_submission_problem_not_a_missing_source():
     # The rejected call says nothing about the source, so the lane stays as routed ...
     assert model.allowed[1] == LANE
     # ... until a lookup really comes back empty.
-    assert model.allowed[2] == READS
+    assert model.allowed[2] == LANE | {"search_catalog", "compare_products"}
     assert widenings(events) == ["unresolved_lookup"]
 
 
@@ -344,7 +346,7 @@ async def test_a_sibling_call_that_supplied_the_evidence_keeps_the_narrow_offer(
 async def test_disclosure_stays_within_the_budget_and_ends():
     model = ScriptedModel(
         call("res", "research_hardware", {"model": "AOC 24G4E"}),
-        call("res2", "research_compatibility", {"part_a": "AOC 24G4E", "part_b": "GPU"}),
+        call("res2", "search_catalog", {"query": "AOC 24G4E"}),
         give_up("res", "res2"),
     )
     result, _events, _ = await run(model, intents("HARDWARE"))
@@ -493,7 +495,7 @@ async def test_partial_research_opens_the_store_and_the_answer_must_cover_every_
     both = ScriptedModel(lookup, shop, answer_from("catalog:cpu:1", "catalog:board:1"))
     result, events = await run_partial(both, intents("COMPATIBILITY"), products=Shop(cpu, board))
     assert both.allowed[0] == {"research_compatibility"}
-    assert both.allowed[1] == READS
+    assert both.allowed[1] == {"research_compatibility", *CATALOG_READS}
     # Opened while the second part is uncovered; the offer narrows again once the store covers it.
     assert widenings(events) == ["unresolved_lookup"]
     assert result["answer"]["outcome"] == "ANSWERED"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any
 
@@ -71,8 +72,8 @@ from ai_service.capabilities.assistant.react.evidence_requirements import (
     ledger_supports_evidence_needs,
     needs_catalog,
     non_claim,
+    recovery_read_tools,
     rejected_claim_hint,
-    store_can_resolve,
 )
 from ai_service.capabilities.assistant.react.outcomes import (
     AnswerValidationError,
@@ -176,23 +177,41 @@ def _budget_repair_hint(
     return f"{hint} Copy the exact quote that supports the proposed amount and unit."
 
 
-def lookup_unresolved(
+def lookup_recovery(
     transcript: list[ToolRecord],
     context: ToolContext,
     message: str,
-) -> bool:
-    """The offered tools answered a lookup with nothing and the store could still resolve it.
+) -> frozenset[ToolName] | None:
+    """What an offered lookup that answered with nothing may open next.
 
     Typed signals only: a completed lookup with no result, or an adapter that was unavailable
     (a rejected or malformed call is a submission problem, not a missing source). Nothing opens
-    when evidence already supports every request of the turn (for instance from a sibling call
-    of the same batch) or when the validator would not accept store evidence for what is still
-    open, as with an official-source request: a tool the validator rejects is not a way out.
+    (an empty set) when evidence already supports every request of the turn (for instance from a
+    sibling call of the same batch) or when the validator would not accept store evidence for
+    what is still open, as with an official-source request: a tool the validator rejects is not
+    a way out. None means the selective set is spent (see `recovery_read_tools`).
     """
     results = [row.result for row in transcript if row.result is not None]
     if not any(is_unresolved_lookup_result(result) for result in results):
-        return False
-    return store_can_resolve(message, context, results)
+        return frozenset()
+    return recovery_read_tools(message, context, transcript)
+
+
+def recovery_tools(
+    eligible: tuple[ToolName, ...],
+    relevant: Collection[ToolName],
+    opened: frozenset[ToolName] | None,
+) -> tuple[tuple[ToolName, ...], str]:
+    """The recovery offer: the routed lane plus the tools that can settle the open evidence.
+
+    Every eligible read opens instead when the open set is undetermined (spent) or adds nothing
+    the route had not already offered, so recovery can never be narrower than the model needs.
+    """
+    if opened is not None:
+        selective = tuple(name for name in eligible if name in relevant or name in opened)
+        if set(selective) - set(relevant):
+            return selective, "unresolved_lookup"
+    return tuple(eligible), "unresolved_lookup_broad"
 
 
 @dataclass(frozen=True, slots=True)
@@ -748,22 +767,24 @@ def build_loop_nodes(
             and policy.routing_recovery
             and intents
             and set(eligible.tools) - set(relevant.tools)
-            and lookup_unresolved(
-                transcript,
-                ctx,
-                runtime.publication.request_message
-                if runtime.publication
-                else state["message"],
+            and (
+                opened := lookup_recovery(
+                    transcript,
+                    ctx,
+                    runtime.publication.request_message
+                    if runtime.publication
+                    else state["message"],
+                )
             )
+            != frozenset()
         ):
-            # Progressive disclosure: the routed lane found nothing, so the rest of this step's
-            # hard offer becomes readable. Only tools widen; controls keep the route's own
-            # gating, so no proposal or mutation path opens here. Derived from the ledger each
-            # step, it needs no state and cannot add a model, tool or repair call by itself.
-            relevant = ActionOffer(
-                step=eligible.step, tools=eligible.tools, controls=relevant.controls
-            )
-            widened = "unresolved_lookup"
+            # Progressive disclosure: the routed lane found nothing, so this step's offer adds
+            # the reads that can settle the evidence still open (every eligible read once that
+            # set is spent). Only tools widen; controls keep the route's own gating, so no
+            # proposal or mutation path opens here. Derived from the ledger each step, it needs
+            # no state and cannot add a model, tool or repair call by itself.
+            tools, widened = recovery_tools(eligible.tools, relevant.tools, opened)
+            relevant = ActionOffer(step=eligible.step, tools=tools, controls=relevant.controls)
         offered_tools = tuple(
             name
             for name in eligible.tools
