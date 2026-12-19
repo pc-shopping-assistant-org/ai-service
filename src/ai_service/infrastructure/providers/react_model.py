@@ -879,6 +879,7 @@ def _build_react_request_internal(
                         if task.product_ids
                         else {}
                     ),
+                    **({"subjects": task.subjects} if task.subjects else {}),
                     # Which part of the message the task covers, so a part can be
                     # answered under the right task_index.
                     **(

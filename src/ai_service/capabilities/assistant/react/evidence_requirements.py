@@ -90,50 +90,6 @@ def _models(text: str) -> set[str]:
     }
 
 
-def _names_model(subject: str, name: str) -> bool:
-    wanted = _models(_fold(subject))
-    return not wanted or wanted <= _models(_fold(name))
-
-
-def identity_narrowed(
-    mention: str, matches: Sequence[ProductEvidence]
-) -> list[ProductEvidence]:
-    """Keep the substring matches that can still be the model number the user named.
-
-    A mention with no model number, or one no match carries, is never narrowed.
-    """
-    if len(matches) < 2:
-        return list(matches)
-    kept = [p for p in matches if _names_model(mention, p.name)]
-    return kept or list(matches)
-
-
-def names_product(subject: str, name: str) -> bool:
-    """The product name stands on every model number and every word the user named."""
-    words = set(re.findall(r"[a-z0-9]+", _fold(subject)))
-    return bool(words) and _names_model(subject, name) and words <= set(
-        re.findall(r"[a-z0-9]+", _fold(name))
-    )
-
-
-def current_catalog_products(
-    ledger: Sequence[ToolResult], context: ToolContext
-) -> list[ProductEvidence]:
-    """Distinct products the shop returned this turn, in the order they were read."""
-    found: dict[UUID, ProductEvidence] = {}
-    for item in _current_completed(ledger, context):
-        payload = item.result
-        if isinstance(payload, DetailsResult):
-            products = [payload.product]
-        elif isinstance(payload, (CatalogResult, ComparisonResult)):
-            products = payload.products
-        else:
-            continue
-        for product in products:
-            found.setdefault(product.product_id, product)
-    return list(found.values())
-
-
 # "nhan" and "luong" also occur in "chat luong", "so luong", "nhan xet". They stay
 # in _ATTRIBUTES to verify an explicit "N nhan / N luong" claim against evidence, but
 # must not turn a question into a mandatory cores/threads catalog field. A model that
@@ -410,6 +366,41 @@ def _covers_subject(
             if product.evidence_ref in refs:
                 named |= _models(_fold(product.name))
     return wanted <= named
+
+
+def comparison_gaps(
+    subjects: Sequence[str], ledger: Sequence[ToolResult], selected: set[str]
+) -> list[str]:
+    """Mentions of a comparison that the selected catalog products do not stand on yet.
+
+    Each mention needs a product of its own. A mention that carries a model number is
+    only stood on by a product that carries it too; one without a model number is not
+    narrowed, so no product is ever picked for the user from its wording.
+    """
+    chosen: dict[UUID, ProductEvidence] = {}
+    for item in ledger:
+        payload = item.result
+        if item.status != "COMPLETED" or not isinstance(
+            payload, (CatalogResult, DetailsResult, ComparisonResult)
+        ):
+            continue
+        for product in (
+            [payload.product] if isinstance(payload, DetailsResult) else payload.products
+        ):
+            if product.evidence_ref in selected:
+                chosen.setdefault(product.product_id, product)
+    models = {pid: _models(_fold(p.name)) for pid, p in chosen.items()}
+    wanted = {subject: _models(_fold(subject)) for subject in subjects}
+    free = set(chosen)
+    gaps: list[str] = []
+    # The most specific mention first: one with a model number fits fewer products.
+    for subject in sorted(subjects, key=lambda s: (not wanted[s], s)):
+        fits = [pid for pid in chosen if pid in free and wanted[subject] <= models[pid]]
+        if not fits:
+            gaps.append(f"NOT_COVERED: {subject}")
+        else:
+            free.discard(fits[0])
+    return gaps
 
 
 def _in_build_task(clause: str, context: ToolContext) -> bool:

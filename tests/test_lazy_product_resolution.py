@@ -1,9 +1,9 @@
-"""Phase 6E: eager product resolution must not decide a COMPARE on its own.
+"""Phase 6E: a comparison named in words registers its mentions, not product ids.
 
-The eager catalog lookup (`resolve`) is a literal substring match. It both over-matches
-("Ryzen 5 7600X" also finds the 7600X3D) and under-matches ("RX 7600 Challenger" is not a
-substring of "Radeon RX 7600 Challenger"). A miss must not block ReAct from collecting valid
-evidence, and only a product that truly cannot be determined may end as a clarification.
+The catalog lookup (`resolve`) is a literal substring match: it over-matches ("U2424H" is
+inside "U2424HE") and under-matches ("RX 7600 Challenger" is not inside "Radeon RX 7600
+Challenger"). It must not gate the agent. It is consulted only when the agent asks the user
+to choose, and the answer is checked against the mentions by what the agent really read.
 """
 
 from datetime import UTC, datetime
@@ -20,7 +20,10 @@ from ai_service.application.ports.stateful_conversation import (
     AcceptedConversationSnapshot,
 )
 from ai_service.capabilities.assistant.react.actions import FlexibleDecision
-from ai_service.capabilities.assistant.react.contracts import ProductEvidence
+from ai_service.capabilities.assistant.react.contracts import (
+    CompletionRequirement,
+    ProductEvidence,
+)
 from ai_service.capabilities.assistant.react.snapshot_publication import (
     FlexiblePublicationInput,
 )
@@ -33,6 +36,7 @@ from ai_service.capabilities.assistant.requirements.tasks import (
     TaskDraft,
     TaskDraftBatch,
 )
+from ai_service.capabilities.assistant.stateful_contracts import TaskProductSelectionV1
 from ai_service.capabilities.pc_builder.application.service import (
     PCBuildApplicationService,
 )
@@ -180,92 +184,141 @@ def catalog_for_510():
 
 
 @pytest.mark.asyncio
-async def test_eager_miss_does_not_block_a_valid_comparison_read_by_react():
+async def test_textual_comparison_registers_mentions_without_any_catalog_lookup():
+    store = Store(catalog_for_510())
+    result = await resolve_tasks(
+        [compare()], MESSAGE, CanonicalRequirementState(), store, defer=True
+    )
+    assert not result.pending and not result.bindings
+    assert result.requirements[0].kind == "COMPARE"
+    assert result.requirements[0].subjects == [FIRST, SECOND]
+    assert result.requirements[0].product_ids == []
+    assert store.resolve_calls == store.search_calls == store.get_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_a_user_choice_or_edit_still_binds_through_the_lookup():
+    store = Store(catalog_for_510())
+    chosen = store.products[0]
+    result = await resolve_tasks(
+        [compare()],
+        MESSAGE,
+        CanonicalRequirementState(),
+        Store([chosen, product("Card ASRock Radeon RX 7600 Challenger 8GB bản khác")], eager={
+            FIRST: [chosen],
+            SECOND: [store.products[1]],
+        }),
+        selections=[
+            TaskProductSelectionV1(
+                task_index=0, subject_index=0, product_id=chosen.product_id
+            )
+        ],
+        defer=True,
+    )
+    assert result.requirements[0].product_ids == [
+        chosen.product_id,
+        store.products[1].product_id,
+    ]
+    assert not result.requirements[0].subjects
+
+
+def test_a_requirement_names_products_or_mentions_never_both():
+    with pytest.raises(ValueError, match="2..5"):
+        CompletionRequirement(kind="COMPARE", subjects=["one"])
+    with pytest.raises(ValueError, match="subjects"):
+        CompletionRequirement(
+            kind="COMPARE", subjects=["a", "b"], product_ids=[uuid4(), uuid4()]
+        )
+    with pytest.raises(ValueError, match="subjects"):
+        CompletionRequirement(kind="ANSWER", subjects=["a", "b"])
+
+
+@pytest.mark.asyncio
+async def test_substring_miss_does_not_block_a_comparison_the_agent_read():
     """S3-510: both names are real products; the substring lookup finds neither."""
     store = Store(catalog_for_510())
     assert not await store.resolve(FIRST) and not await store.resolve(SECOND)
     store.resolve_calls = 0
     state, snapshot = await finish(CompareThenAnswer(), store)
     assert snapshot.flexible.status == "COMPLETED"
-    assert snapshot.flexible.answer
     outcome = snapshot.flexible.task_outcomes[0]
-    assert outcome.task.kind == "COMPARE"
-    assert set(outcome.task.product_ids) == {
-        store.products[0].product_id,
-        store.products[1].product_id,
-    }
-    # The lazy path reuses the ledger: eager lookup once per subject, no extra reads.
-    assert store.resolve_calls == 2
+    assert outcome.task.kind == "COMPARE" and outcome.task.subjects == [FIRST, SECOND]
+    # The lookup never ran: the agent's own reads were the only catalog I/O.
+    assert store.resolve_calls == 0
     assert not state["task_resolution"]["pending"]
 
 
 @pytest.mark.asyncio
-async def test_wrongly_picked_variant_does_not_settle_a_named_product():
-    """The tool picked the first same-model variant; "Gaming DUO" is not "NB DUO"."""
-    store = Store(
-        [catalog_for_510()[0], catalog_for_510()[2]],
-    )
+async def test_substring_over_match_does_not_block_either():
+    """S3-509: "Ryzen 5 7600X" is a substring of the 7600X3D; the agent reads the 7600X."""
+    x, x3d = product("CPU AMD Ryzen 5 7600X"), product("CPU AMD Ryzen 5 7600X3D")
+    rtx = product("Card MSI GeForce RTX 4070")
+    quotes = ("Ryzen 5 7600X", "RTX 4070")
+    message = "So sánh Ryzen 5 7600X với RTX 4070"
+    store = Store([x, x3d, rtx])
     model = CompareThenAnswer(
+        call={"name": "compare_products", "arguments": {"queries": list(quotes)}}
+    )
+    _, snapshot = await finish(model, store, compare(message, quotes))
+    assert snapshot.flexible.status == "COMPLETED"
+    assert store.resolve_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_a_mention_with_a_model_number_needs_a_product_that_carries_it():
+    """compare_products found an RTX 4060 for both mentions' worth of reads: 4070 is open."""
+    rtx4060, rtx4090 = product("Card ASUS RTX 4060"), product("Card MSI RTX 4090")
+    message = "So sánh RTX 4060 với RTX 4070"
+    quotes = ("RTX 4060", "RTX 4070")
+    store = Store([rtx4060, rtx4090])
+    model = CompareThenAnswer(
+        call={"name": "search_catalog", "arguments": {"query": "RTX"}},
         then=FlexibleDecision(
             action={
                 "kind": "ASK_CLARIFICATION",
                 "question": "Which products?",
                 "missing_fields": ["NOT_FOUND"],
             }
-        )
+        ),
     )
-    _, snapshot = await finish(model, store)
+    _, snapshot = await finish(model, store, compare(message, quotes))
+    assert model.feedback[0].code == "TASK_INCOMPLETE"
+    assert model.feedback[0].missing_fields == ["NOT_COVERED: RTX 4070"]
     assert snapshot.flexible.status == "WAITING_INPUT"
-    assert snapshot.flexible.answer is None
-    assert model.feedback and model.feedback[0].code == "TASK_INCOMPLETE"
 
 
 @pytest.mark.asyncio
-async def test_task_incomplete_feedback_names_the_open_subject():
-    store = Store([catalog_for_510()[0]])
+async def test_two_mentions_cannot_be_stood_on_by_one_product():
+    one = product("Card ASUS RTX 4060")
+    message = "So sánh RTX 4060 với Card ASUS"
+    quotes = ("RTX 4060", "Card ASUS")
+    store = Store([one, product("Card MSI RTX 4090")])
     model = CompareThenAnswer(
-        call={"name": "search_catalog", "arguments": {"query": FIRST}},
+        call={"name": "get_product_details", "arguments": {"product_id": str(one.product_id)}},
         then=FlexibleDecision(
             action={
                 "kind": "ASK_CLARIFICATION",
-                "question": "Which products?",
+                "question": "Which?",
                 "missing_fields": ["NOT_FOUND"],
             }
-        )
+        ),
     )
-    await finish(model, store)
-    fields = model.feedback[0].missing_fields
-    assert any(SECOND in field and "NOT_FOUND" in field for field in fields)
-    assert not any(FIRST in field for field in fields)
+    await finish(model, store, compare(message, quotes))
+    assert model.feedback[0].code == "TASK_INCOMPLETE"
+    assert any("NOT_COVERED" in field for field in model.feedback[0].missing_fields)
 
 
 @pytest.mark.asyncio
-async def test_genuinely_ambiguous_variants_end_as_clarification_with_candidates():
-    """Tray and boxed share one model: no read of one of them can pick for the user."""
-    tray = product("CPU Intel Core i5-12400F TRAY NEW")
-    boxed = product("CPU Intel Core i5-12400F Box")
+async def test_asking_looks_the_mentions_up_once_and_offers_the_real_candidates():
+    """Only when the agent needs the user to choose is the lookup consulted."""
+    tray, boxed = product("CPU Intel Core i5-12400F TRAY"), product("CPU Intel Core i5-12400F Box")
     ryzen = product("CPU AMD Ryzen 5 7600X")
     quotes = ("Core i5-12400F", "Ryzen 5 7600X")
     message = "So sánh Core i5-12400F với Ryzen 5 7600X"
-    task = compare(message, quotes)
     store = Store([tray, boxed, ryzen])
 
-    class Model(CompareThenAnswer):
+    class Asks(CompareThenAnswer):
         async def decide(self, message, transcript, allowed, repair, context=None):
-            if not transcript and repair is None:
-                return FlexibleDecision(
-                    action={
-                        "kind": "CALL_TOOL",
-                        "call": {
-                            "call_id": "compare-1",
-                            "name": "compare_products",
-                            "arguments": {"queries": list(quotes)},
-                        },
-                    }
-                )
-            if repair is None:
-                return await super().decide(message, transcript, allowed, repair, context)
-            self.feedback.append(repair)
             return FlexibleDecision(
                 action={
                     "kind": "ASK_CLARIFICATION",
@@ -274,75 +327,43 @@ async def test_genuinely_ambiguous_variants_end_as_clarification_with_candidates
                 }
             )
 
-    model = Model()
-    _, snapshot = await finish(model, store, task)
+    _, snapshot = await finish(Asks(), store, compare(message, quotes))
     assert snapshot.flexible.status == "WAITING_INPUT"
-    assert snapshot.flexible.answer is None
-    assert [i.reason for i in snapshot.flexible.pending_task_resolution.resolution.pending] == [
-        "AMBIGUOUS"
-    ]
-    hints = " ".join(model.feedback[0].missing_fields)
-    assert "Core i5-12400F" in hints and "TRAY" in hints and "Box" in hints
-    assert "Ryzen" not in hints
+    pending = snapshot.flexible.pending_task_resolution.resolution.pending
+    assert [(p.reason, len(p.candidates)) for p in pending] == [("AMBIGUOUS", 2)]
+    assert store.resolve_calls == 2
 
 
 @pytest.mark.asyncio
-async def test_unique_exact_match_is_unchanged_and_reads_nothing_extra():
-    store = Store(catalog_for_510())
-    task = compare(
-        "So sánh ASRock Radeon RX 7600 Challenger 8GB GDDR6 OC với Colorful GeForce "
-        "RTX 5060 Gaming DUO 8GB-V",
-        (
-            "ASRock Radeon RX 7600 Challenger 8GB GDDR6 OC",
-            "Colorful GeForce RTX 5060 Gaming DUO 8GB-V",
-        ),
-    )
-    result = await resolve_tasks(
-        [task], task.quote, CanonicalRequirementState(), store
-    )
-    assert not result.pending
-    assert result.requirements[0].product_ids == [
-        store.products[0].product_id,
-        store.products[1].product_id,
-    ]
-    assert store.search_calls == store.get_calls == 0
+async def test_asking_about_products_that_resolve_uniquely_is_refused():
+    a, b = product("Card ASUS RTX 4060"), product("Card MSI RTX 4070")
+    quotes = ("RTX 4060", "RTX 4070")
+    message = "So sánh RTX 4060 với RTX 4070"
+    store = Store([a, b])
+    asked = []
 
+    class AsksThenReads(CompareThenAnswer):
+        reading = False
 
-@pytest.mark.asyncio
-async def test_substring_over_match_is_narrowed_by_the_model_identity():
-    """S3-509: "Ryzen 5 7600X" is a substring of the 7600X3D, which is another model."""
-    x = product("CPU AMD Ryzen 5 7600X 4.7GHz")
-    x3d = product("CPU AMD Ryzen 5 7600X3D 4.1GHz")
-    task = compare(
-        "So sánh Ryzen 5 7600X với Ryzen 7 7800X3D", ("Ryzen 5 7600X", "Ryzen 7 7800X3D")
+        async def decide(self, message, transcript, allowed, repair, context=None):
+            if repair is not None:
+                asked.append(repair)
+                self.reading = True
+            if self.reading:
+                return await super().decide(message, transcript, allowed, None, context)
+            return FlexibleDecision(
+                action={
+                    "kind": "ASK_CLARIFICATION",
+                    "question": "Which?",
+                    "missing_fields": ["AMBIGUOUS"],
+                }
+            )
+
+    model = AsksThenReads(
+        call={"name": "compare_products", "arguments": {"queries": list(quotes)}}
     )
-    other = product("CPU AMD Ryzen 7 7800X3D")
-    store = Store([x, x3d, other])
-    result = await resolve_tasks(
-        [task], task.quote, CanonicalRequirementState(), store
-    )
-    assert not result.pending
-    assert result.requirements[0].product_ids == [x.product_id, other.product_id]
-
-
-@pytest.mark.asyncio
-async def test_same_model_variants_stay_ambiguous_after_narrowing():
-    tray, boxed = product("CPU Intel Core i5-12400F TRAY"), product("CPU Intel Core i5-12400F Box")
-    task = compare("So sánh Core i5-12400F với RTX 4070", ("Core i5-12400F", "RTX 4070"))
-    gpu = product("Card đồ họa MSI RTX 4070")
-    result = await resolve_tasks(
-        [task], task.quote, CanonicalRequirementState(), Store([tray, boxed, gpu])
-    )
-    assert result.requirements == []
-    assert [(p.reason, len(p.candidates)) for p in result.pending] == [("AMBIGUOUS", 2)]
-
-
-@pytest.mark.asyncio
-async def test_a_subject_without_a_model_identity_is_never_narrowed():
-    a, b = product("Chuột Logitech G102 đen"), product("Chuột Logitech G102 trắng")
-    task = compare("So sánh chuột Logitech G102 với RTX 4070", ("chuột Logitech G102", "RTX 4070"))
-    gpu = product("Card đồ họa MSI RTX 4070")
-    result = await resolve_tasks(
-        [task], task.quote, CanonicalRequirementState(), Store([a, b, gpu])
-    )
-    assert [(p.reason, len(p.candidates)) for p in result.pending] == [("AMBIGUOUS", 2)]
+    _, snapshot = await finish(model, store, compare(message, quotes))
+    assert asked and asked[0].code == "TASK_INCOMPLETE"
+    assert snapshot.flexible.status == "COMPLETED"
+    outcome = snapshot.flexible.task_outcomes[0]
+    assert set(outcome.task.product_ids) == {a.product_id, b.product_id}

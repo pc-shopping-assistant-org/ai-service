@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
 from typing import Any
 
@@ -101,6 +101,7 @@ from ai_service.capabilities.assistant.react.submissions import (
     is_unavailable_tool_result,
     is_unresolved_lookup_result,
 )
+from ai_service.capabilities.assistant.react.task_resolution import TaskResolution
 from ai_service.capabilities.assistant.react.tools import (
     ToolDispatcher,
     allowed_tools,
@@ -230,6 +231,7 @@ def build_loop_nodes(
     dispatcher: ToolDispatcher,
     attempts: AttemptBoundary,
     activity_sink: ActivitySink | None = None,
+    resolve_eagerly: Callable[[FlexibleState], Awaitable[TaskResolution]] | None = None,
 ) -> LoopNodes:
     def emit_activity(
         stage: AgentActivityStage,
@@ -476,6 +478,22 @@ def build_loop_nodes(
                 "phase": ReActPhase.WAITING_INPUT.code,
             },
         )
+
+    async def unresolved_for_asking(
+        state: FlexibleState, ctx: ToolContext
+    ) -> tuple[FlexibleState, list[str]]:
+        """Open task items. A comparison named in words is looked up only now, because the
+        agent needs the user to choose; the lookup is the complete, backend-grounded set."""
+        fields = runtime.unresolved_tasks(state)
+        if (
+            fields
+            or resolve_eagerly is None
+            or not any(task.subjects for task in ctx.completion_requirements)
+        ):
+            return {}, fields
+        looked_up = await resolve_eagerly(state)
+        update: FlexibleState = {"task_resolution": looked_up.model_dump(mode="json")}
+        return update, sorted({item.reason for item in looked_up.pending})
 
     async def prepare_agent(state: FlexibleState) -> FlexibleState:
         if (
@@ -1193,7 +1211,8 @@ def build_loop_nodes(
                 and ctx.requirements == runtime.trusted.requirements
                 and not state.get("user_receipts")
             )
-            unresolved = runtime.unresolved_tasks(state)
+            looked_up, unresolved = await unresolved_for_asking(state, ctx)
+            state = state | looked_up
             if unresolved and not continuing:
                 if (
                     not runtime.trusted.read_only_turn
@@ -1203,7 +1222,7 @@ def build_loop_nodes(
                     and not state.get("pending_proposal")
                     and not state.get("pending_draft")
                 ):
-                    return wait_for_build_input(
+                    return looked_up | wait_for_build_input(
                         state,
                         AskClarificationAction(
                             question="Bạn chọn giúp mình đúng sản phẩm hoặc cấu hình muốn hỏi ở bên dưới để mình tư vấn chính xác nhất nhé!",
@@ -1211,7 +1230,7 @@ def build_loop_nodes(
                         ),
                         decision,
                     )
-                return repair_or_fallback(
+                return looked_up | repair_or_fallback(
                     state,
                     "TASK_INCOMPLETE",
                     unresolved,
@@ -1405,15 +1424,24 @@ def build_loop_nodes(
                 or state.get("pending_draft")
             ):
                 return repair_or_fallback(state, "INVALID_ACTION")
-            pending_fields = runtime.unresolved_tasks(state)
+            looked_up, pending_fields = await unresolved_for_asking(state, ctx)
+            state = state | looked_up
             if pending_fields:
-                return wait_for_build_input(
+                return looked_up | wait_for_build_input(
                     state,
                     AskClarificationAction(
                         question="Bạn chọn giúp mình đúng sản phẩm hoặc cấu hình muốn hỏi ở bên dưới để mình tư vấn chính xác nhất nhé!",
                         missing_fields=pending_fields,
                     ),
                     decision,
+                )
+            if looked_up:
+                # Every mention names one product: nothing to ask, the agent reads them.
+                return looked_up | repair_or_fallback(
+                    state,
+                    "TASK_INCOMPLETE",
+                    ["Every compared product is identified; read them instead of asking"],
+                    next_actions=[a for a in ActionKind if a != ActionKind.ASK_CLARIFICATION],
                 )
             if (
                 not (
@@ -1454,7 +1482,7 @@ def build_loop_nodes(
                     ActionKind.ASK_CLARIFICATION,
                 ],
             )
-        unresolved = runtime.unresolved_task_hints(state)
+        unresolved = runtime.unresolved_tasks(state)
         if unresolved:
             return repair_or_fallback(
                 state,
@@ -1609,8 +1637,6 @@ def build_loop_nodes(
             "ledger": [item.model_dump(mode="json") for item in entries],
             "phase": ReActPhase.TOOL_COMMITTED.code,
         }
-        # Evidence read by ReAct may close a subject the eager lookup left open.
-        update |= runtime.settled_resolution(state | update) or {}
         if not state.get("repair_feedback"):
             previous: dict[str, set[str]] = {}
             for entry in project_current_tools(entries, ctx):

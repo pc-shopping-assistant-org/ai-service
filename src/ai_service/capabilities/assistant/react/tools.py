@@ -940,6 +940,8 @@ def validate_answer(
             repair_code="MISSING_EVIDENCE",
             missing_fields=["research_pc_build.build_ref"],
         )
+    from .evidence_requirements import comparison_gaps
+
     for task in required:
         task = CompletionRequirement.model_validate(task.model_dump())
         if task.kind == "BUILD":
@@ -958,6 +960,14 @@ def validate_answer(
                 context.requirements
             ):
                 raise ValueError("Build completion refers to different requirements")
+        elif task.kind == "COMPARE" and task.subjects:
+            if gaps := comparison_gaps(task.subjects, results, selected):
+                raise AnswerValidationError(
+                    "Comparison completion requires a product for every requested subject",
+                    repair_code="TASK_INCOMPLETE",
+                    missing_fields=gaps,
+                    reason=SubmissionReason.COMPARISON,
+                )
         elif task.kind == "COMPARE":
             if not any(
                 isinstance(p, ComparisonResult)
