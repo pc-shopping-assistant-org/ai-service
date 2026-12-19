@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     database_url: SecretStr | None = None
     hardware_catalog_mapping: dict[str, JsonValue] | None = None
     web_research_sources: dict[str, JsonValue] | None = None
+    web_search_provider: Literal["duckduckgo", "tavily"] = "duckduckgo"
+    tavily_api_key: SecretStr | None = None
     otlp_endpoint: HttpUrl | None = None
     action_routing_mode: RoutingMode | None = None
     action_routing_recovery: bool = False
