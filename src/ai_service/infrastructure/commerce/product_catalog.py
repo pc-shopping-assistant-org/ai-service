@@ -71,6 +71,7 @@ class Summary(BaseModel):
     brand_name: str | None = Field(default=None, alias="brandName")
     category_id: UUID | None = Field(default=None, alias="categoryId")
     category_name: str | None = Field(default=None, alias="categoryName")
+    hardware_type: str | None = Field(default=None, alias="hardwareType")
     min_price: Money | None = Field(default=None, alias="minPrice", ge=0)
     max_price: Money | None = Field(default=None, alias="maxPrice", ge=0)
     total_quantity: int | None = Field(default=None, alias="totalQuantity")
@@ -89,6 +90,7 @@ class SearchHitSummary(BaseModel):
 class Variant(BaseModel):
     id: UUID
     product_id: UUID = Field(alias="productId")
+    sku: str | None = None
     price: Money = Field(ge=0)
     quantity: StrictInt = Field(ge=0)
     status: Status
@@ -128,6 +130,7 @@ class Detail(BaseModel):
     brand_name: str | None = Field(default=None, alias="brandName")
     category_id: UUID | None = Field(default=None, alias="categoryId")
     category_name: str | None = Field(default=None, alias="categoryName")
+    hardware_type: str | None = Field(default=None, alias="hardwareType")
     specifications: dict[str, JsonValue] = Field(default_factory=dict)
     variants: list[Variant] = Field(default_factory=list)
 
@@ -500,6 +503,7 @@ class BackendProductCatalog:
         candidate_variants = matching_variants or active_variants
         prices = {v.price for v in candidate_variants}
         price = next(iter(prices)) if len(prices) == 1 else None
+        skus = {v.sku for v in candidate_variants if v.sku}
         return self._evidence(
             row.id,
             row.name,
@@ -509,6 +513,11 @@ class BackendProductCatalog:
             in_stock=any(v.quantity > 0 for v in candidate_variants) if candidate_variants else None,
             seo_name=row.seo_name,
             image_url=row.resolved_image_url(),
+            brand_name=row.brand_name,
+            category_id=row.category_id,
+            category_name=row.category_name,
+            hardware_type=row.hardware_type,
+            sku=next(iter(skus)) if len(skus) == 1 else None,
         )
 
     def _parse_catalog_summary_page(
@@ -567,6 +576,10 @@ class BackendProductCatalog:
                         in_stock=row.total_quantity > 0 if row.total_quantity is not None else None,
                         seo_name=row.seo_name,
                         image_url=row.main_image_url,
+                        brand_name=row.brand_name,
+                        category_id=row.category_id,
+                        category_name=row.category_name,
+                        hardware_type=row.hardware_type,
                     )
                 )
             return results
@@ -613,6 +626,10 @@ class BackendProductCatalog:
                                 in_stock=row.total_quantity > 0 if row.total_quantity is not None else None,
                                 seo_name=row.seo_name,
                                 image_url=row.main_image_url,
+                                brand_name=row.brand_name,
+                                category_id=row.category_id,
+                                category_name=row.category_name,
+                                hardware_type=row.hardware_type,
                             )
                         )
                 if not page.has_next:
@@ -647,12 +664,25 @@ class BackendProductCatalog:
         in_stock: bool | None,
         seo_name: str | None = None,
         image_url: str | None = None,
+        brand_name: str | None = None,
+        category_id: UUID | None = None,
+        category_name: str | None = None,
+        hardware_type: str | None = None,
+        sku: str | None = None,
     ) -> ProductEvidence:
+        def identity(value: str | None) -> str | None:
+            return value.strip() if isinstance(value, str) and value.strip() else None
+
         return ProductEvidence(
             product_id=identifier,
             name=name,
             price_vnd=price,
             in_stock=in_stock,
+            brand_name=identity(brand_name),
+            category_id=category_id,
+            category_name=identity(category_name),
+            hardware_type=identity(hardware_type),
+            sku=identity(sku),
             seo_name=seo_name.strip()
             if isinstance(seo_name, str) and seo_name.strip()
             else None,

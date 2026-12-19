@@ -46,6 +46,7 @@ from ai_service.capabilities.assistant.requirements.diagnostics import Compilati
 from ai_service.capabilities.assistant.requirements.tasks import TaskDraftBatch
 from ai_service.capabilities.assistant.requirements.verifier import SatisfactionReport
 from ai_service.capabilities.assistant.stateful_contracts import (
+    AnswerPresentationV1,
     CheckpointRefV1,
     Contract,
     NonNegativeInt,
@@ -267,6 +268,21 @@ class ProductEvidence(Contract):
     )
     image_url: Text | None = Field(
         default=None, max_length=2000, exclude_if=lambda value: value is None
+    )
+    # Typed catalog identity taken from the backend DTO as read; never derived from the name.
+    brand_name: Text | None = Field(
+        default=None, max_length=200, exclude_if=lambda value: value is None
+    )
+    category_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+    category_name: Text | None = Field(
+        default=None, max_length=200, exclude_if=lambda value: value is None
+    )
+    hardware_type: Text | None = Field(
+        default=None, max_length=100, exclude_if=lambda value: value is None
+    )
+    # Set only when the product has exactly one candidate variant, like price_vnd.
+    sku: Text | None = Field(
+        default=None, max_length=200, exclude_if=lambda value: value is None
     )
     specifications: dict[str, JsonValue] = Field(default_factory=dict, max_length=100)
     evidence_ref: Text
@@ -692,6 +708,9 @@ class CompletionRequirement(Contract):
         default_factory=list, max_length=MAX_SELECTED_PRODUCTS
     )
     saved_build_ref: Text | None = None
+    # A comparison named in words: the products are read by the agent, then checked
+    # against these mentions at submit. Mutually exclusive with product_ids.
+    subjects: list[Text] = Field(default_factory=list, max_length=MAX_SELECTED_PRODUCTS)
 
     @model_validator(mode="after")
     def required_subjects(self) -> "CompletionRequirement":
@@ -701,12 +720,12 @@ class CompletionRequirement(Contract):
             raise ValueError(
                 "Saved build completion requires an authorized snapshot ref"
             )
-        if (
-            self.kind == "COMPARE"
-            and not MIN_COMPARISON_PRODUCTS
-            <= len(set(self.product_ids))
-            == len(self.product_ids)
-            <= MAX_SELECTED_PRODUCTS
+        if self.subjects and (self.kind != "COMPARE" or self.product_ids):
+            raise ValueError("Only a comparison named in words carries subjects")
+        named = len(self.subjects) if self.subjects else len(set(self.product_ids))
+        listed = len(self.subjects) if self.subjects else len(self.product_ids)
+        if self.kind == "COMPARE" and not (
+            MIN_COMPARISON_PRODUCTS <= named == listed <= MAX_SELECTED_PRODUCTS
         ):
             raise ValueError("Comparison completion requires 2..5 distinct products")
         return self
@@ -985,6 +1004,9 @@ class ValidatedAnswer(Contract):
     missing_specs: bool = False
     partial_research: bool = False
     text: Text
+    presentation: AnswerPresentationV1 | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     status: Literal["COMPLETED", "WAITING_INPUT"]
     evidence_refs: list[Text]
     build_ref: UUID | None = None

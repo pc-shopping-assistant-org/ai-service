@@ -29,6 +29,7 @@ from ai_service.capabilities.assistant.requirements.resolver import (
 from ai_service.capabilities.assistant.requirements.units import UnresolvedQuantityValue
 from ai_service.capabilities.assistant.schemas import ProductCard
 from ai_service.capabilities.assistant.stateful_contracts import (
+    AnswerPresentationV1,
     Contract,
     NonNegativeInt,
     QuantityUnit,
@@ -99,6 +100,10 @@ class ConversationViewV2(ConversationViewV1):
 class TurnResultV2(TurnResultV1):
     schema_version: Literal[2] = 2
     flexible: PublicFlexibleStateV2 | None = None
+    # narrative + details that complement `products`/`build`; `answer` stays the full text.
+    presentation: AnswerPresentationV1 | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     products: list[ProductCard] = Field(
         default_factory=list, max_length=MAX_PUBLIC_PRODUCTS
     )
@@ -142,6 +147,8 @@ def public_tool_products(
             seo_name=selected_item.seo_name,
             image_url=selected_item.image_url,
             list_price=selected_item.price_vnd,
+            in_stock=selected_item.in_stock,
+            category_id=selected_item.category_id,
             specifications=selected_item.specifications,
             status="ACTIVE",
         )

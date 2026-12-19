@@ -243,6 +243,18 @@ def _evaluation_from_dict(data: dict[str, Any]) -> TestCaseEvaluation:
     return TestCaseEvaluation(**{**data, "turn_evaluations": turns})
 
 
+def _dataset_identity(config: BenchmarkConfig) -> dict[str, Any]:
+    """Which dataset version a run used, so results stay reproducible (v1 baseline vs v2)."""
+    manifest = Path(config.dataset_dir) / "MANIFEST.json"
+    if not manifest.is_file():
+        return {"dataset_version": "v1", "dataset_manifest_sha256": None}
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    return {
+        "dataset_version": data.get("dataset_version"),
+        "dataset_manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
+    }
+
+
 class BenchmarkRunner:
     def __init__(self, config: BenchmarkConfig, *, run_id: str | None = None) -> None:
         self.config = config
@@ -1117,6 +1129,7 @@ class BenchmarkRunner:
                     "max_react_turns": self.config.max_react_turns,
                     "catalog_fixture": str(self.config.catalog_path),
                     "catalog_fixture_sha256": fixture_sha,
+                    **_dataset_identity(self.config),
                     "web_evidence_fixture": (
                         str(
                             getattr(

@@ -299,13 +299,43 @@ def rescore_record(
 
 
 class _ReplayTransport(httpx.AsyncBaseTransport):
-    """Deterministically serves recorded raw_response JSON payloads with zero network calls."""
+    """Deterministically serves recorded raw_response JSON payloads with zero network calls.
 
-    def __init__(self, responses: list[dict[str, Any]]) -> None:
+    A turn whose recorded router call failed upstream has no router response in the
+    trace; ``router_failure_status`` replays that failure for TurnRoute requests so the
+    remaining recorded responses stay aligned with the agent's requests.
+    """
+
+    def __init__(
+        self,
+        responses: list[dict[str, Any]],
+        *,
+        router_failure_status: int | None = None,
+    ) -> None:
         self._responses = list(responses)
         self._index = 0
+        self._router_failure_status = router_failure_status
+
+    @staticmethod
+    def _is_router_request(request: httpx.Request) -> bool:
+        try:
+            body = json.loads(request.content or b"{}")
+        except ValueError:
+            return False
+        # The router is a structured-output call: json_schema response_format or a forced
+        # function call, both named after the schema.
+        schema = (body.get("response_format") or {}).get("json_schema") or {}
+        choice = body.get("tool_choice")
+        forced = (choice.get("function") or {}).get("name") if isinstance(choice, dict) else choice
+        return "TurnRoute" in {schema.get("name"), forced}
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        if self._router_failure_status is not None and self._is_router_request(request):
+            return httpx.Response(
+                self._router_failure_status,
+                json={"error": {"message": "Replayed router upstream failure"}},
+                request=request,
+            )
         if self._index >= len(self._responses):
             return httpx.Response(
                 500,
@@ -315,6 +345,20 @@ class _ReplayTransport(httpx.AsyncBaseTransport):
         payload = self._responses[self._index]
         self._index += 1
         return httpx.Response(200, json=payload, request=request)
+
+
+def _recorded_router_failure_status(trace: list[dict[str, Any]]) -> int | None:
+    """Status of a recorded router failure that left no TurnRoute response in the trace."""
+
+    if any(
+        event.get("event") == "model_response" and event.get("structured_output") == "TurnRoute"
+        for event in trace
+    ):
+        return None
+    for event in trace:
+        if event.get("event") == "turn_route" and event.get("fallback") and event.get("failure"):
+            return int(event.get("status_code") or 500)
+    return None
 
 
 async def _replay_record_async(
@@ -347,7 +391,9 @@ async def _replay_record_async(
         submission_mode=submission_mode,
     )
     provider = BenchmarkProductionProvider(adapter)
-    provider.model.transport = _ReplayTransport(raw_responses)
+    provider.model.transport = _ReplayTransport(
+        raw_responses, router_failure_status=_recorded_router_failure_status(trace)
+    )
     runtime = ProductionAgentRuntime(
         adapter,
         catalog_path,
@@ -402,7 +448,7 @@ def main() -> None:
     parser.add_argument(
         "--suite",
         default=None,
-        choices=["all", "core", "smoke", "common", "holdout"],
+        choices=["all", "core", "smoke", "common", "unseen_holdout", "holdout"],
         help="Optional explicit suite hint (auto-detected from case IDs if omitted)",
     )
     parser.add_argument(
@@ -430,7 +476,7 @@ def main() -> None:
         ("core", [f"S{index}" for index in range(1, 9)]),
         ("smoke", [f"S{index}" for index in range(1, 9)]),
         ("common", [f"S{index}" for index in range(1, 9)]),
-        ("holdout", [f"S{index}" for index in range(1, 9)]),
+        ("unseen_holdout", [f"S{index}" for index in range(1, 9)]),
     ):
         try:
             loaded = runner.load_test_cases(groups, suite=suite_name)
@@ -443,13 +489,14 @@ def main() -> None:
                 cases[str(case["benchmark_id"])] = case
 
     if args.suite:
-        runner.active_suite = args.suite
+        # "holdout" is the historical CLI spelling of the unseen_holdout suite.
+        runner.active_suite = "unseen_holdout" if args.suite == "holdout" else args.suite
     elif any(str(record.get("case_id", "")).startswith("SMOKE-") for record in records):
         runner.active_suite = "smoke"
     elif any(str(record.get("case_id", "")).startswith("COMMON-") for record in records):
         runner.active_suite = "common"
     elif any(str(record.get("case_id", "")).startswith("HOLDOUT-") for record in records):
-        runner.active_suite = "holdout"
+        runner.active_suite = "unseen_holdout"
     elif any(str(record.get("case_id", "")).startswith("CORE-") for record in records):
         runner.active_suite = "core"
 

@@ -190,6 +190,7 @@ def build_flexible_graph(
         dispatcher=dispatcher,
         attempts=attempts,
         activity_sink=activity_sink,
+        resolve_eagerly=clarification.resolve_eagerly if task_catalog else None,
     )
 
     def begin(state: FlexibleState) -> FlexibleState:

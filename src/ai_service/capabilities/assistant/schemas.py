@@ -52,6 +52,9 @@ class ProductCard(BaseModel):
     list_price: int | None = None
     image_url: str | None = None
     status: str | None = None
+    # Typed catalog facts the client renders itself (stock badge; category-scoped spec labels).
+    in_stock: bool | None = None
+    category_id: UUID | None = None
     specifications: dict[str, Any] = Field(default_factory=dict)
     description: str | None = None
 

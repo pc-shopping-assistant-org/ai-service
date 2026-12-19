@@ -128,7 +128,15 @@ async def test_registered_tasks_survive_reopen_without_extraction_or_lookup_repe
             )
             snapshot = await PostgresAcceptedCheckpointReader(saver).read(ref)
             assert not terminal.next
-            assert (extractor.calls, products.lookups, products.calls) == counts
+            # Lazy COMPARE (b459cd7) registers by mention and looks a product up only to ask about
+            # it: once per subject, on the resumed asking step, never repeated. Registered tasks and
+            # the single extraction survive the reopen unchanged.
+            asked_subjects = len(task.get("subjects", [])) if unresolved else 0
+            assert (extractor.calls, products.lookups, products.calls) == (
+                counts[0],
+                counts[1] + asked_subjects,
+                counts[2],
+            )
             assert extractor.calls == 1
             assert snapshot.flexible.task_message_id == binding.task_message_id
             if unresolved:

@@ -18,6 +18,7 @@ from ai_service.application.ports.hardware import (
     ComponentCategory,
     ComponentSpec,
     HardwareRuleEngine,
+    is_catalog_part,
 )
 from ai_service.application.ports.web_search import (
     WebFactStatus,
@@ -26,6 +27,7 @@ from ai_service.application.ports.web_search import (
     WebSearchClient,
     WebSearchQuery,
 )
+from ai_service.capabilities.assistant.limits import MAX_PUBLIC_PRODUCTS
 from ai_service.capabilities.assistant.provenance import canonical_hash
 from ai_service.capabilities.assistant.requirements.build import (
     grounded_summary,
@@ -34,6 +36,7 @@ from ai_service.capabilities.assistant.requirements.build import (
 )
 from ai_service.capabilities.assistant.requirements.compiler import compile_requirements
 from ai_service.capabilities.assistant.requirements.search_report import search_report
+from ai_service.capabilities.assistant.stateful_contracts import AnswerPresentationV1
 from ai_service.capabilities.pc_builder.application.service import (
     PCBuildApplicationService,
 )
@@ -330,6 +333,7 @@ class ToolDispatcher:
                         raise ValueError("Canonical product identity mismatch")
                     products.append(found)
                     seen_ids.add(found.product_id)
+                pools: list[list[ProductEvidence]] = []
                 for query in args.queries:
                     matches = await self.catalog.search(query, MAX_SELECTED_PRODUCTS)
                     matches = [
@@ -339,15 +343,26 @@ class ToolDispatcher:
                         {p.product_id for p in matches}
                     ) != len(matches):
                         raise ValueError("Invalid canonical search projection")
-                    chosen = next(
-                        (
-                            p
-                            for p in matches
-                            if p.product_id not in seen_ids
-                            and _matches_requested_model(query, p.name)
-                        ),
-                        None,
+                    pools.append(
+                        [p for p in matches if _matches_requested_model(query, p.name)]
                     )
+                # A part named by model is not the prebuilt PC that merely lists it. Typed
+                # catalog identity prefers parts; once any compared product is a part, a
+                # candidate the catalog types as another kind is no stand-in for a subject.
+                parts_compared = any(
+                    is_catalog_part(p.hardware_type) is True
+                    for p in [*products, *(c for pool in pools for c in pool)]
+                )
+                for pool in pools:
+                    preferred = [p for p in pool if is_catalog_part(p.hardware_type) is True]
+                    if preferred:
+                        pool[:] = preferred
+                    elif parts_compared:
+                        pool[:] = [
+                            p for p in pool if is_catalog_part(p.hardware_type) is not False
+                        ]
+                for pool in pools:
+                    chosen = next((p for p in pool if p.product_id not in seen_ids), None)
                     if chosen is None:
                         return rejected(ToolError.PRODUCT_NOT_FOUND)
                     if not chosen.specifications:
@@ -940,6 +955,8 @@ def validate_answer(
             repair_code="MISSING_EVIDENCE",
             missing_fields=["research_pc_build.build_ref"],
         )
+    from .evidence_requirements import comparison_gaps
+
     for task in required:
         task = CompletionRequirement.model_validate(task.model_dump())
         if task.kind == "BUILD":
@@ -958,6 +975,14 @@ def validate_answer(
                 context.requirements
             ):
                 raise ValueError("Build completion refers to different requirements")
+        elif task.kind == "COMPARE" and task.subjects:
+            if gaps := comparison_gaps(task.subjects, results, selected):
+                raise AnswerValidationError(
+                    "Comparison completion requires a product for every requested subject",
+                    repair_code="TASK_INCOMPLETE",
+                    missing_fields=gaps,
+                    reason=SubmissionReason.COMPARISON,
+                )
         elif task.kind == "COMPARE":
             if not any(
                 isinstance(p, ComparisonResult)
@@ -1056,6 +1081,10 @@ def validate_answer(
         explanation_text = candidate.explanation.text.strip()
 
     canonical_blocks: list[str] = []
+    # Blocks the published structured fields (product cards) already carry in full.
+    structured_blocks: list[str] = []
+    # Canonical block -> the same facts without what that product's card already shows.
+    detail_forms: dict[str, str] = {}
     has_verified_evidence = False
     if saved:
         snapshot = saved.snapshot
@@ -1299,15 +1328,23 @@ def validate_answer(
                 )
             # Render verified canonical values directly from the catalog snapshot.
             lines = [_format_product_fallback_lines([product])]
+            field_lines: list[str] = []
             for field, value in present_fields.items():
                 if field not in TOP_LEVEL_CATALOG_KEYS:
-                    lines.append(f"  - {field.replace('_', ' ')}: {value}")
+                    field_lines.append(f"  - {field.replace('_', ' ')}: {value}")
             if incomplete:
                 missing_specs = True
-                lines.append(
+                field_lines.append(
                     "  - Catalog chưa đủ dữ liệu để xác nhận toàn bộ thông số yêu cầu."
                 )
-            canonical_blocks.append("\n".join(lines))
+            block = "\n".join([*lines, *field_lines])
+            canonical_blocks.append(block)
+            if len({p.product_id for p in fallback_catalog_products}) <= MAX_PUBLIC_PRODUCTS:
+                # The card shows this product's name, price and stock; keep only the asked fields.
+                if field_lines:
+                    detail_forms[block] = "\n".join([f"- **{product.name}**", *field_lines])
+                else:
+                    structured_blocks.append(block)
     if fallback_catalog_products:
         unrendered_products = [
             product
@@ -1317,9 +1354,11 @@ def validate_answer(
         if unrendered_products and (
             rendered_specs or is_compare or not explanation_text
         ):
-            canonical_blocks.append(
-                _format_product_fallback_lines(unrendered_products)
-            )
+            listing = _format_product_fallback_lines(unrendered_products)
+            canonical_blocks.append(listing)
+            if len({p.product_id for p in fallback_catalog_products}) <= MAX_PUBLIC_PRODUCTS:
+                # Name, price and stock are exactly what the published card shows.
+                structured_blocks.append(listing)
         if is_compare:
             products_without_specs = [
                 product.name
@@ -1569,7 +1608,20 @@ def validate_answer(
     sections.extend(block for block in canonical_blocks if block.strip())
     if not sections:
         raise ValueError("Answer completion has no renderable evidence")
+    presentation = (
+        AnswerPresentationV1(
+            narrative=explanation_text,
+            details=[
+                detail_forms.get(block, block)
+                for block in canonical_blocks
+                if block.strip() and block not in structured_blocks
+            ],
+        )
+        if explanation_text
+        else None
+    )
     return ValidatedAnswer(
+        presentation=presentation,
         text="\n\n".join(sections),
         missing_specs=missing_specs,
         partial_research=partial_research,

@@ -11,7 +11,11 @@ from pydantic import BaseModel, Field, ValidationError
 from ai_service.api.dependencies import get_build_compatibility, get_container
 from ai_service.application.cpu_work import run_cpu
 from ai_service.application.errors import BackendUnavailableError
-from ai_service.application.ports.hardware import ComponentCategory, ComponentSpec
+from ai_service.application.ports.hardware import (
+    STORAGE_MASTER_TYPES,
+    ComponentCategory,
+    ComponentSpec,
+)
 from ai_service.capabilities.assistant.limits import (
     HARDWARE_CATALOG_PAGE_SIZE,
     MAX_HARDWARE_CATALOG_PAGES,
@@ -38,7 +42,6 @@ from ai_service.capabilities.pc_builder.schemas import (
 )
 from ai_service.infrastructure.commerce.hardware_catalog import (
     SPEC_FIELDS,
-    STORAGE_MASTER_TYPES,
     HardwarePage,
 )
 from ai_service.schemas.response import ApiResponse, ErrorDetail, ResponseMessage

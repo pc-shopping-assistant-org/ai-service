@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from ai_service.capabilities.assistant.provenance import canonical_hash
@@ -36,6 +37,7 @@ from ai_service.capabilities.assistant.react.task_amendment import TaskAmender
 from ai_service.capabilities.assistant.react.task_resolution import (
     TaskCatalog,
     TaskClarificationExtractor,
+    TaskResolution,
     public_task_options,
     resolve_tasks,
     selections_for_pending_task,
@@ -68,6 +70,7 @@ class ClarificationNodes:
     resolve_registered: AsyncNode
     interpret_task_reply: AsyncNode
     amend_task_reply: AsyncNode
+    resolve_eagerly: Callable[[FlexibleState], Awaitable[TaskResolution]]
 
 
 def build_clarification_nodes(
@@ -304,7 +307,7 @@ def build_clarification_nodes(
             state, {"task_draft": graph.draft.model_dump(mode="json")}
         )
 
-    async def resolve_registered(state: FlexibleState) -> FlexibleState:
+    async def resolve_task_set(state: FlexibleState, *, defer: bool) -> TaskResolution:
         assert task_catalog is not None and runtime.publication is not None
         ctx = runtime.current(state)
         pending = runtime.publication.accepted.flexible
@@ -343,7 +346,15 @@ def build_clarification_nodes(
             saved_build_ref=ctx.saved_build.evidence_ref if ctx.saved_build else None,
             selections=selections,
             mention_overrides=previous.mention_overrides if previous else None,
+            defer=defer,
         )
+        return result
+
+    async def resolve_eagerly(state: FlexibleState) -> TaskResolution:
+        return await resolve_task_set(state, defer=False)
+
+    async def resolve_registered(state: FlexibleState) -> FlexibleState:
+        result = await resolve_task_set(state, defer=True)
         update: FlexibleState = {"task_resolution": result.model_dump(mode="json")}
         update["publication_context"] = FlexibleExecutionContext(
             context=runtime.base_context(state), required=[], registered=True
@@ -420,4 +431,5 @@ def build_clarification_nodes(
         resolve_registered=resolve_registered,
         interpret_task_reply=interpret_task_reply,
         amend_task_reply=amend_task_reply,
+        resolve_eagerly=resolve_eagerly,
     )

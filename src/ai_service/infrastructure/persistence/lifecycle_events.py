@@ -105,6 +105,7 @@ async def emit_terminal(
         result = TurnResultV2(
             **data,
             flexible=to_public_flexible(snapshot.flexible, snapshot.requirement_state),
+            presentation=getattr(selected, "presentation", None),
             products=public_tool_products(
                 [ToolRecord.model_validate(row) for row in values.get("ledger", [])],
                 list(selected.evidence_refs) if selected is not None else [],

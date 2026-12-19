@@ -1,0 +1,22 @@
+{
+  "version": "<baseline dataset_version>+variant-alternatives",
+  "baseline": "benchmark/dataset (dataset_version 2.1, frozen, unchanged)",
+  "policy": "An alternative is accepted only when the user message does not distinguish the variant AND every field the case asserts (other than price, which is per-SKU) is identical for primary and alternative. Wrong model, OC/revision, capacity, brand or any variant the user spelled out is never accepted. The evaluator is unchanged: price/specs are still checked against the SKU the agent actually selected.",
+  "accepted": [
+    {"benchmark_id": "SMOKE-S3-509", "group_index": 0, "primary": "01a119fe-8dff-7d90-9b4f-f1d06720102c", "alternatives": ["01a119fe-8dff-75c5-906e-dd7ba1b06905"], "kind": "tray_vs_boxed", "rationale": "User says 'Core i5-12400F' without tray/boxed. Both are i5-12400F; asserted fields cores and tdp_watts are identical. Differences (cache_mb, memory_types) are not asserted."},
+    {"benchmark_id": "COMMON-S3-636", "group_index": 0, "primary": "01a119fe-8dff-7d90-9b4f-f1d06720102c", "alternatives": ["01a119fe-8dff-75c5-906e-dd7ba1b06905"], "kind": "tray_vs_boxed", "rationale": "'Intel Core i5-12400F' with no packaging stated; same model, asserted fields identical."},
+    {"benchmark_id": "COMMON-S3-636", "group_index": 1, "primary": "01a119fe-8e01-7f46-9492-ee62e9da596b", "alternatives": ["01a119fe-8dff-7608-86df-3c35bfea13c9"], "kind": "tray_vs_boxed", "rationale": "'bản Core i5-12400 thường' (not F) with no packaging stated; boxed and tray i5-12400 have identical specs."},
+    {"benchmark_id": "COMMON-S3-637", "group_index": 0, "primary": "01a119fe-8e01-7660-b6ed-1f8dca3964f9", "alternatives": ["01a119fe-8e00-717a-84c0-c54d3076e0f1"], "kind": "tray_vs_boxed", "rationale": "'Ryzen 7 7700' with no packaging stated; specs identical."},
+    {"benchmark_id": "COMMON-S3-637", "group_index": 1, "primary": "01a119fe-8e01-737a-a969-aba3e229e75f", "alternatives": ["01a119fe-8e01-71f5-bc37-d4599730162a"], "kind": "tray_vs_boxed", "rationale": "'Ryzen 7 9700X' with no packaging stated; specs identical."},
+    {"benchmark_id": "COMMON-S3-641", "group_index": 0, "primary": "01a119fe-8e50-723e-bb45-3fb065447ab7", "alternatives": ["01a119fe-8e50-7fad-aac1-7b17278b114a"], "kind": "color", "rationale": "'Deepcool AG400 G2' with no colour stated; ARGB White and ARGB (black) have identical specs and price."},
+    {"benchmark_id": "COMMON-S3-644", "group_index": 0, "primary": "01a119fe-8e00-74bd-a1a6-fa0934502c51", "alternatives": ["01a119fe-8e01-78f0-b5f4-d5bde1032aaf"], "kind": "tray_vs_boxed", "rationale": "'Ryzen 9 9950X3D' with no packaging stated; specs identical. 9950X3D2 Dual Edition is a different model and is NOT accepted."},
+    {"benchmark_id": "COMMON-S3-644", "group_index": 1, "primary": "01a119fe-8e00-749b-8334-1a506d82d29b", "alternatives": ["01a119fe-8dff-762c-b5a0-448ee2b6c94c"], "kind": "tray_vs_boxed", "rationale": "'Intel Core i9-14900KF' with no packaging stated; specs identical."},
+    {"benchmark_id": "HOLDOUT-S3-813", "group_index": 1, "primary": "01a119fe-8e01-7e6f-b4a2-04e0f530f2b9", "alternatives": ["01a119fe-8e00-713d-a3d3-c1fa37968e9e"], "kind": "tray_vs_boxed", "rationale": "'Ryzen 7 7800X3D' with no packaging stated; specs identical."}
+  ],
+  "rejected": [
+    {"benchmark_id": "COMMON-S3-642", "reason": "Kingston Fury Beast variants differ in bus speed and the user asks for 'bus MHz'; a different speed is a different answer."},
+    {"benchmark_id": "COMMON-S3-643", "reason": "Corsair RM850e revisions differ on 12V-2x6 support, which the user asks about."},
+    {"benchmark_id": "COMMON-S3-645", "reason": "User states 'Gaming OC' and 'Vanguard SOC'; Launch Edition and other cards are distinct products. The earlier failure was a mock-engine ranking artifact (production ranks the Gaming OC first)."},
+    {"benchmark_id": "HOLDOUT-S3-812", "reason": "U2424H and U2424HE are different Dell models."}
+  ]
+}

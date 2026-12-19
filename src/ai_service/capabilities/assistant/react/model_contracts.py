@@ -59,8 +59,20 @@ def _empty_text_to_none(value: object) -> object:
     return value
 
 
+def _explanation_text(value: object) -> object:
+    """A tool-call string that arrives double-escaped (literal backslash-n, no real newline).
+
+    The model serialized its Markdown line breaks twice, so the characters ``\\`` ``n`` would be
+    shown to the user. A string that already has a real newline is left exactly as written.
+    """
+    if isinstance(value, str) and "\\n" in value and "\n" not in value:
+        value = value.replace("\\r\\n", "\n").replace("\\n", "\n")
+    return _empty_text_to_none(value)
+
+
 OptionalUUID = Annotated[UUID | None, BeforeValidator(_empty_uuid_to_none)]
 OptionalText = Annotated[Text | None, BeforeValidator(_empty_text_to_none)]
+ExplanationText = Annotated[Text | None, BeforeValidator(_explanation_text)]
 OptionalQuantityUnit = Annotated[
     QuantityUnit | None, BeforeValidator(_empty_uuid_to_none)
 ]
@@ -215,7 +227,7 @@ class RequirementProposalInput(Contract):
 
 
 class EvidenceResultInput(Contract):
-    explanation: OptionalText = Field(
+    explanation: ExplanationText = Field(
         default=None,
         max_length=4000,
         description=(

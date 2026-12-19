@@ -232,7 +232,10 @@ async def resolve_tasks(
     saved_build_ref: str | None = None,
     selections: list[TaskProductSelectionV1] | None = None,
     mention_overrides: list[TaskMentionOverride] | None = None,
+    defer: bool = False,
 ) -> TaskResolution:
+    """Bind the task set. ``defer`` registers a comparison named in words by its mentions
+    alone; products are then read by the agent and looked up only to ask the user."""
     if len(tasks) > 8:
         raise ValueError("TASK_DRAFT_REQUIRED")
     tasks = [TaskDraft.model_validate(task.model_dump()) for task in tasks]
@@ -275,6 +278,18 @@ async def resolve_tasks(
                         kind="EXPLAIN_SAVED_BUILD", saved_build_ref=saved_build_ref
                     )
                 )
+        elif defer and not any(
+            (task_index, index) in selected or (task_index, index) in mentions
+            for index in range(len(task.subjects))
+        ):
+            # A comparison named in words registers its subjects and the obligation only.
+            # The agent reads the products; the answer is checked against these mentions
+            # at submit, so a lookup that matches nothing or too much cannot block it.
+            result.requirements.append(
+                CompletionRequirement(
+                    kind="COMPARE", subjects=[item.quote for item in task.subjects]
+                )
+            )
         else:
             identifiers: list[UUID] = []
             for subject_index, subject in enumerate(task.subjects):

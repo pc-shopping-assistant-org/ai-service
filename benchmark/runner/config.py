@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from dotenv import load_dotenv
 
@@ -99,9 +100,58 @@ class BenchmarkConfig:
         return errors
 
 
+_DATASET_MANIFESTS = {
+    "core_manifest_path": "core_suite.json",
+    "build_pc_manifest_path": "build_pc_suite.json",
+    "smoke_manifest_path": "smoke_suite.json",
+    "common_manifest_path": "common_regression_suite.json",
+    "unseen_holdout_manifest_path": "unseen_holdout_suite.json",
+}
+_CATALOG_FIXTURE = "catalog_snapshot.json"
+
+
+DATASET_VERSIONS = {"v1": None, "v2": "dataset_v2"}
+DEFAULT_DATASET_VERSION = "v2"
+
+
+def _dataset_overlay() -> dict[str, Any]:
+    """Pick the dataset version. ``v2`` (default) is the primary one; ``v1`` is the frozen
+    baseline kept for reproducing earlier results (``BENCHMARK_DATASET_VERSION=v1``).
+    ``BENCHMARK_DATASET_DIR`` names an explicit overlay directory and wins over the version.
+
+    An overlay replaces the suite manifests / ``catalog_snapshot.json`` it ships; any file it
+    does not ship falls back to the baseline, so a version only carries what it changes.
+    """
+    raw = os.getenv("BENCHMARK_DATASET_DIR", "").strip()
+    if raw:
+        root = Path(raw).expanduser().resolve()
+    else:
+        version = (
+            os.getenv("BENCHMARK_DATASET_VERSION", DEFAULT_DATASET_VERSION).strip().lower()
+        )
+        if version not in DATASET_VERSIONS:
+            raise ValueError(
+                f"BENCHMARK_DATASET_VERSION must be one of {sorted(DATASET_VERSIONS)}: {version!r}"
+            )
+        subdir = DATASET_VERSIONS[version]
+        if subdir is None:
+            return {}
+        root = BENCHMARK_ROOT / subdir
+    if not root.is_dir():
+        raise FileNotFoundError(f"Dataset directory not found: {root}")
+    overlay: dict[str, Any] = {"dataset_dir": root}
+    for field_name, filename in _DATASET_MANIFESTS.items():
+        if (root / filename).is_file():
+            overlay[field_name] = root / filename
+    if (root / _CATALOG_FIXTURE).is_file():
+        overlay["catalog_path"] = root / _CATALOG_FIXTURE
+    return overlay
+
+
 def load_config() -> BenchmarkConfig:
     _load_environment()
     return BenchmarkConfig(
+        **_dataset_overlay(),
         gemini_model=os.getenv("BENCHMARK_GEMINI_MODEL", "gemini-3.5-flash-lite"),
         gemini_base_url=os.getenv(
             "BENCHMARK_GEMINI_BASE_URL",
