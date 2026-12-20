@@ -354,6 +354,8 @@ def validate_negative_answer(
     Missing facts need canonical UNKNOWN/CONFLICT references; general readable
     prose does not certify absence. Optimizer reports use a separate boundary.
     """
+    from .evidence_requirements import catalog_lookup_verifies_nothing
+
     action = FinalAnswerAction.model_validate(action.model_dump())
     context = ToolContext.model_validate(context.model_dump())
     ledger = [ToolResult.model_validate(item.model_dump()) for item in ledger]
@@ -501,15 +503,27 @@ def validate_negative_answer(
                     )
                     else "SOURCE_UNAVAILABLE"
                 )
+            elif (
+                len(tasks) == 1 and tasks[0].kind == "ANSWER" and not tasks[0].product_ids
+                and len(selected) == 1
+                and catalog_lookup_verifies_nothing(item, context, context.task_message or "")
+            ):
+                # Typed, server-derived: the products this lookup returned do not verify the
+                # request. Honest about this lookup only; it never says the shop has none.
+                reasons.append("LOOKUP_UNVERIFIED")
             else:
                 raise ValueError("Tool result does not support the missing-data claim")
         reason = (
-            "FACT_UNKNOWN" if "FACT_UNKNOWN" in reasons
+            "FACT_UNKNOWN" if "FACT_UNKNOWN" in reasons or "LOOKUP_UNVERIFIED" in reasons
             else "SOURCE_UNAVAILABLE" if "SOURCE_UNAVAILABLE" in reasons
             else "NO_RESULTS"
         )
         text = (
-            "Lượt tìm kiếm trả về model khác. Chưa đủ dữ liệu để xác nhận đúng sản phẩm yêu cầu."
+            "Trong các kết quả đã tra cứu, chưa xác minh được sản phẩm phù hợp với yêu cầu. "
+            "Chưa thể kết luận cửa hàng không có sản phẩm này; bạn có thể bổ sung hoặc "
+            "nới điều kiện để mình tra cứu lại."
+            if "LOOKUP_UNVERIFIED" in reasons and "FACT_UNKNOWN" not in reasons
+            else "Lượt tìm kiếm trả về model khác. Chưa đủ dữ liệu để xác nhận đúng sản phẩm yêu cầu."
             if reason == "FACT_UNKNOWN"
             else "Chưa đọc được nội dung nguồn đã chọn. Yêu cầu chưa hoàn thành."
             if reason == "SOURCE_UNAVAILABLE"
@@ -685,7 +699,11 @@ def validate_final_answer(
     records: Sequence[ToolRecord] | None = None,
 ) -> FlexibleAnswer:
     """Canonical final-action policy shared by graph and publication preparation."""
-    from .evidence_requirements import needs_catalog, require_evidence
+    from .evidence_requirements import (
+        catalog_lookup_verifies_nothing,
+        needs_catalog,
+        require_evidence,
+    )
 
     if user_message:
         context = context.model_copy(update={"task_message": user_message})
@@ -749,6 +767,9 @@ def validate_final_answer(
                     if item is not None and (
                         is_negative_lookup_result(item)
                         or is_unavailable_tool_result(item)
+                        or catalog_lookup_verifies_nothing(
+                            item, context, context.task_message or ""
+                        )
                     ):
                         _add_unresolved(item)
             elif part.outcome in {"ANSWERED", "BUILT"}:

@@ -871,6 +871,38 @@ def recovery_read_tools(
     return frozenset(opened)
 
 
+def catalog_lookup_verifies_nothing(
+    item: ToolResult, context: ToolContext, message: str
+) -> bool:
+    """A completed catalog lookup that returned products, none of which verifies the request.
+
+    The server decides this itself with the identity checks a positive answer must pass (requested
+    model, resolved product, attributes the products' own data must carry), applied to every
+    returned product with all of its refs cited. It is a statement about this lookup only, never
+    about the catalog. Without a catalog need the server can read, nothing is waived.
+    """
+    payload = item.result
+    if (
+        item.status != "COMPLETED"
+        or not isinstance(payload, CatalogResult)
+        or not payload.products
+        or item.constraints_revision != context.requirements.revision
+    ):
+        return False
+    needs = [
+        need
+        for need in evidence_needs(message, context)
+        if need.tools & _CATALOG_READS and need.catalog_ok
+    ]
+    if not needs:
+        return False
+    everything = AnswerCandidate(text="-", evidence_refs=list(item.evidence_refs))
+    return not any(
+        _supports(need, item, everything, context, allow_missing_specs=True)
+        for need in needs
+    )
+
+
 def _unresolved_covers(
     need: EvidenceNeed,
     entry: ToolRecord | ToolResult,
@@ -891,6 +923,9 @@ def _unresolved_covers(
         return True
     payload = item.result
     if need.tools & _CATALOG_READS and isinstance(payload, CatalogResult):
+        if payload.products:
+            # Products came back: only a lookup the server finds verifying nothing is unresolved.
+            return catalog_lookup_verifies_nothing(item, context, context.task_message or "")
         if record is not None:
             return matches_lookup(need.subject, record)
         return same_tool_need_count == 1

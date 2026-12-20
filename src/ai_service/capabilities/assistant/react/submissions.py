@@ -850,13 +850,24 @@ def resolve_result_selection(
     if resolved_excerpts != selection.web_excerpts:
         updates["web_excerpts"] = resolved_excerpts
     resolved_selection = selection.model_copy(update=updates) if updates else selection
-    def _is_auto_expandable(payload: object) -> bool:
+    def _is_auto_expandable(result: ToolResult) -> bool:
+        from .evidence_requirements import catalog_lookup_verifies_nothing
+
+        payload = result.result
         if isinstance(payload, (BuildResult, DetailsResult, ComparisonResult)):
             return True
-        return isinstance(payload, CatalogResult) and len(payload.products) <= 1
+        # A lone product the server finds not to verify the request is not "the" answer.
+        return (
+            isinstance(payload, CatalogResult)
+            and len(payload.products) <= 1
+            and not (
+                context is not None
+                and catalog_lookup_verifies_nothing(result, context, context.task_message or "")
+            )
+        )
 
     if not resolved_selection.evidence_refs and any(
-        record.result and _is_auto_expandable(record.result.result)
+        record.result and _is_auto_expandable(record.result)
         for record in selected
     ):
         resolved_selection = resolved_selection.model_copy(
@@ -865,7 +876,7 @@ def resolve_result_selection(
                     dict.fromkeys(
                         ref
                         for record in selected
-                        if record.result and _is_auto_expandable(record.result.result)
+                        if record.result and _is_auto_expandable(record.result)
                         for ref in record.result.evidence_refs
                     )
                 )

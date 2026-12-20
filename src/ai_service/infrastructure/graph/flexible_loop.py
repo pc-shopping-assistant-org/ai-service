@@ -68,6 +68,7 @@ from ai_service.capabilities.assistant.react.control_actions import (
 )
 from ai_service.capabilities.assistant.react.dialogue import validate_response
 from ai_service.capabilities.assistant.react.evidence_requirements import (
+    catalog_lookup_verifies_nothing,
     evidence_needs,
     ledger_supports_evidence_needs,
     needs_catalog,
@@ -343,6 +344,13 @@ def build_loop_nodes(
                 is_negative_lookup_result(entry.result)
                 or is_unavailable_tool_result(entry.result)
             )
+        ] or [
+            # Only when no lookup is empty or unavailable: products came back but the server
+            # finds that none of them verifies the request (the validator's own check).
+            entry.call.call_id
+            for entry in transcript
+            if entry.result is not None
+            and catalog_lookup_verifies_nothing(entry.result, ctx, evidence_message(state))
         ]
         if not calls:
             return None

@@ -980,7 +980,9 @@ def test_failed_graph_turn_preserves_model_calls_tool_calls_and_repairs_telemetr
     )
     turn = {
         "turn_index": 1,
-        "user_input": "Tìm giá RTX 4060 đang bán ở shop",
+        # The lookup returns Gigabyte products that do verify this request: no typed empty or
+        # unverified lookup can end the turn honestly, so the repair budget exhausts.
+        "user_input": "Tìm giá mainboard Gigabyte đang bán ở shop",
         "expected": {"tools": ["search_catalog"]},
         "assertions": [],
     }
