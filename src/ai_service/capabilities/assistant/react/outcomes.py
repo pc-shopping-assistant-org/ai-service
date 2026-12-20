@@ -505,7 +505,6 @@ def validate_negative_answer(
                 )
             elif (
                 len(tasks) == 1 and tasks[0].kind == "ANSWER" and not tasks[0].product_ids
-                and len(selected) == 1
                 and catalog_lookup_verifies_nothing(item, context, context.task_message or "")
             ):
                 # Typed, server-derived: the products this lookup returned do not verify the

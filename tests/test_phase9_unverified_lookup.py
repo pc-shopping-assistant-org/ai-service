@@ -125,3 +125,36 @@ async def test_a_stalled_turn_publishes_what_the_unverified_lookup_proves() -> N
     assert answer["status"] == "UNRESOLVED"
     assert answer["evidence_refs"] == []
     assert "chưa xác minh được" in answer["text"]
+
+
+def test_several_unverified_lookups_of_one_task_end_honestly_together() -> None:
+    ctx, required, transcript = _load("SSD")
+    lookup = next(e for e in transcript if isinstance(e.result.result, CatalogResult))
+    twin = lookup.model_copy(
+        update={"call": lookup.call.model_copy(update={"call_id": "second-lookup"})}
+    )
+    twin = twin.model_copy(
+        update={"result": lookup.result.model_copy(update={"tool_call_id": "second-lookup"})}
+    )
+    action = derive_final_action(
+        SubmitResults(
+            results=[
+                ResultSelection(
+                    text="INSUFFICIENT_EVIDENCE",
+                    supporting_tool_call_ids=[lookup.call.call_id, "second-lookup"],
+                )
+            ]
+        ),
+        [*transcript, twin],
+        context=ctx,
+    )
+    answer = validate_final_answer(
+        action,
+        [e.result for e in (*transcript, twin) if e.result],
+        ctx,
+        required,
+        base.PCBuildApplicationService(),
+        user_message=ctx.task_message,
+        records=[*transcript, twin],
+    )
+    assert answer.status == "UNRESOLVED" and answer.outcome == "INSUFFICIENT_EVIDENCE"

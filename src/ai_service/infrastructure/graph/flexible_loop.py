@@ -377,7 +377,13 @@ def build_loop_nodes(
                 user_message=evidence_message(state),
                 records=transcript,
             )
-        except (ValueError, InvalidTaskAnswer):
+        except (ValueError, InvalidTaskAnswer) as exc:
+            logger.info(
+                "[%s] react.unresolved_lookup_fallback_declined calls=%s reason=%s",
+                str(ctx.run_id)[:8],
+                calls[:8],
+                str(exc)[:160],
+            )
             return None
         logger.warning(
             "[%s] react.repair_stalled_unresolved_lookup_fallback calls=%s repairs=%s/%s",
