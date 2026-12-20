@@ -413,7 +413,7 @@ async def test_constrained_mixed_answer_keeps_successful_task_and_scoped_price_e
     with pytest.raises(InvalidTaskAnswer) as error:
         validate_final_answer(bad, ledger, ctx, tasks, PCBuildApplicationService())
     assert error.value.task_indices == [0]
-    assert error.value.detail.missing_fields == ["submit_result.explanation"]
+    assert error.value.detail.missing_fields[0] == "submit_result.explanation"
     assert "exact catalog price" in error.value.detail.reason
     with pytest.raises(InvalidTaskAnswer) as missing_build:
         validate_final_answer(

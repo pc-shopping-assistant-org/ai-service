@@ -706,6 +706,16 @@ def _parse_decimal(raw: str) -> Decimal | None:
         return None
 
 
+REPAIR_FIGURES_SHOWN = 4
+
+
+def _figure_list(values: Sequence[Decimal | int] | set[Decimal] | set[int]) -> str:
+    """A few figures for repair feedback, smallest first (bounded, never a whole spec table)."""
+    ordered = sorted(values)
+    shown = ", ".join(f"{v:,}" if isinstance(v, int) else f"{v.normalize():f}" for v in ordered[:REPAIR_FIGURES_SHOWN])
+    return shown + (f" (+{len(ordered) - REPAIR_FIGURES_SHOWN} more)" if len(ordered) > REPAIR_FIGURES_SHOWN else "")
+
+
 def _canonical_attr_values(product: ProductEvidence, attr: str) -> set[Decimal]:
     values: set[Decimal] = set()
     keys = _CATALOG_ATTR_SPEC_KEYS[attr]
@@ -863,7 +873,13 @@ def _verify_catalog_explanation_grounding(
                 raise AnswerValidationError(
                     "Catalog explanation states a price that does not match the cited product",
                     repair_code="MISSING_EVIDENCE",
-                    missing_fields=["submit_result.explanation"],
+                    missing_fields=[
+                        "submit_result.explanation",
+                        (
+                            f"Stated price {stated_price:,} is not a verified price of the "
+                            f"cited product(s); verified: {_figure_list(allowed_prices)}"
+                        ),
+                    ],
                     reason=SubmissionReason.PRICE,
                 )
         # 2. Labeled attribute checks (cores, threads, tdp, vram, refresh_hz). A product's own
@@ -885,7 +901,16 @@ def _verify_catalog_explanation_grounding(
                     raise AnswerValidationError(
                         f"Catalog explanation states {attr}={min(stated_vals)} contradicting verified product specifications",
                         repair_code="MISSING_EVIDENCE",
-                        missing_fields=["submit_result.explanation"],
+                        missing_fields=[
+                            "submit_result.explanation",
+                            (
+                                f"A sentence states {attr} {_figure_list(stated_vals)}, which "
+                                "is not a verified value of the cited product(s); verified: "
+                                f"{_figure_list(allowed_vals)}. State each product's own "
+                                "verified value; a figure from the request is not a product "
+                                "value."
+                            ),
+                        ],
                         reason=SubmissionReason.SPEC,
                     )
             elif catalog_only and not any(per_target):

@@ -1516,7 +1516,7 @@ def test_comparison_does_not_authorize_derived_or_unverified_prices(amount, miss
             msg, ctx, records, explanation=f"RKX có giá {amount} đồng.",
             refs=[rkx.evidence_ref, g331.evidence_ref], specs=["1:price_vnd"],
         )
-    assert exc.value.missing_fields == ["submit_result.explanation"]
+    assert exc.value.missing_fields[0] == "submit_result.explanation"
 
 
 def test_catalog_explanation_grounding_errors_report_actionable_explanation_feedback() -> None:
@@ -1541,7 +1541,7 @@ def test_catalog_explanation_grounding_errors_report_actionable_explanation_feed
             specs=[],
         )
     assert price_exc.value.repair_code == "MISSING_EVIDENCE"
-    assert price_exc.value.missing_fields == ["submit_result.explanation"]
+    assert price_exc.value.missing_fields[0] == "submit_result.explanation"
     assert "exact catalog price" in price_exc.value.reason
     assert "submit_result.specs" not in price_exc.value.missing_fields
 
@@ -1632,7 +1632,7 @@ def test_user_stated_fps_target_may_be_restated_but_fabricated_fps_is_rejected()
             explanation="Tai nghe này giúp bạn đạt 240 FPS ổn định.",
             refs=[gprox.evidence_ref], specs=[],
         )
-    assert exc.value.missing_fields == ["submit_result.explanation"]
+    assert exc.value.missing_fields[0] == "submit_result.explanation"
     assert exc.value.reason is not None
 
     # Without a route the wording floor reads "144 FPS" as a workload question, which a catalog

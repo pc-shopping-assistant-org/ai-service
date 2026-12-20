@@ -1009,6 +1009,10 @@ def _missing_evidence_hint(
     )
 
 
+REJECTED_CLAIM_NAMES_SHOWN = 3
+REJECTED_CLAIM_NAME_CHARS = 60
+
+
 def rejected_claim_hint(
     cause: str, message: str, context: ToolContext, ledger: Sequence[ToolResult]
 ) -> str:
@@ -1022,6 +1026,20 @@ def rejected_claim_hint(
     needs = disclosed_needs(evidence_needs(message, context), list(ledger), context)
     open_need = next((n for n in needs if not _need_resolved(n, current, context)), None)
     reason = f"{cause[:120]}."
+    # What the lookups actually returned: a claim that nothing was found cannot stand next to
+    # products, and the next call should know what came back instead of guessing.
+    returned = [
+        product.name[:REJECTED_CLAIM_NAME_CHARS]
+        for item in current
+        if isinstance(item.result, CatalogResult)
+        for product in item.result.products
+    ]
+    if returned:
+        reason += (
+            f" The catalog lookup returned {len(returned)} product(s), e.g. "
+            f"{'; '.join(returned[:REJECTED_CLAIM_NAMES_SHOWN])}. Check them against the request; "
+            "if they do not match, look up again with different terms."
+        )
     if open_need is not None:
         return f"{reason} {_missing_evidence_hint(open_need, ledger, context, way_out=False)}"
     # No route, or a request the wording floor cannot read: the research sections still say

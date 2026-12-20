@@ -308,7 +308,7 @@ def test_phase1_compare_without_explanation_cannot_complete_as_bare_listing() ->
     with pytest.raises(AnswerValidationError, match="consultation") as exc_info:
         validate_answer(candidate, [rec.result], ctx, ctx.completion_requirements)
     assert exc_info.value.repair_code == "TASK_INCOMPLETE"
-    assert exc_info.value.missing_fields == ["submit_result.explanation"]
+    assert exc_info.value.missing_fields[0] == "submit_result.explanation"
 
 
 def test_phase1_catalog_grounding_rejects_wrong_price_swapped_specs_and_unsupported_claims() -> None:
