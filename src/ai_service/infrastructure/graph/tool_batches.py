@@ -17,6 +17,7 @@ from ai_service.capabilities.assistant.react.contracts import (
     ResearchSourceStatus,
     ToolCall,
     ToolContext,
+    ToolError,
     ToolName,
     ToolRecord,
     ToolResult,
@@ -153,8 +154,27 @@ async def execute_tool_batch(
             if isinstance(result.result, BuildResult)
             else limits.max_tool_bytes
         )
-        if len(result.model_dump_json().encode()) > byte_limit:
-            raise ValueError("REACT_TOOL_RESULT_TOO_LARGE")
+        size = len(result.model_dump_json().encode())
+        if size > byte_limit:
+            if not isinstance(result.result, ResearchResult):
+                raise ValueError("REACT_TOOL_RESULT_TOO_LARGE")
+            # A web research result is optional context: do not discard the whole run
+            # (and any build it already computed). Report the research as unavailable.
+            logger.warning(
+                "tool.result_too_large tool=%s bytes=%s limit=%s sections=%s",
+                result.tool,
+                size,
+                byte_limit,
+                len(result.result.sections),
+            )
+            result = ToolResult(
+                tool_call_id=result.tool_call_id,
+                tool=result.tool,
+                status="FAILED",
+                input_hash=result.input_hash,
+                constraints_revision=result.constraints_revision,
+                error=ToolError.WEB_SEARCH_UNAVAILABLE,
+            )
         return result.model_dump(mode="json")
 
     dispatch_task = task(dispatch)
