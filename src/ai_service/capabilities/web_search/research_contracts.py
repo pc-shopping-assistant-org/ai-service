@@ -12,6 +12,8 @@ from ai_service.capabilities.assistant.stateful_contracts import Contract, Text
 DEFAULT_RESEARCH_SOURCES = 1
 MAX_RESEARCH_SOURCES = 3
 RESEARCH_PAGE_CHARS = 16_000
+# A search hit is only a pointer to a page to read; ranking uses the full snippet before it is stored.
+RESEARCH_STORED_SNIPPET_CHARS = 200
 MAX_BUILD_RESEARCH_PARTS = len(ComponentCategory)
 MAX_WORKLOAD_HARDWARE = 3
 MAX_RESEARCH_SUBJECTS = MAX_WORKLOAD_HARDWARE + 1

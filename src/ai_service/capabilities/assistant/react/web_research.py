@@ -31,6 +31,7 @@ from ai_service.capabilities.web_search.research_contracts import (
     MAX_RESEARCH_SEARCH_RESULTS,
     MAX_RESEARCH_SOURCE_TIERS,
     MAX_RESEARCH_SOURCES,
+    RESEARCH_STORED_SNIPPET_CHARS,
     BenchmarkCondition,
     HardwareResearchFocus,
     ResearchCompatibilityArgs,
@@ -713,7 +714,7 @@ async def research_sources(
                         SearchWebItem(
                             title=item.title[:500],
                             url=item.url[:2000],
-                            snippet=item.snippet[:2000],
+                            snippet=item.snippet[:RESEARCH_STORED_SNIPPET_CHARS],
                         )
                     )
                     seen_urls.add(item.url)
@@ -960,7 +961,7 @@ async def research_sources(
                                 SearchWebItem(
                                     title=item.title[:500],
                                     url=item.url[:2000],
-                                    snippet=item.snippet[:2000],
+                                    snippet=item.snippet[:RESEARCH_STORED_SNIPPET_CHARS],
                                 )
                             )
                             seen_urls.add(item.url)

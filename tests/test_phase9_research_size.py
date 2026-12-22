@@ -74,6 +74,14 @@ async def _research():
     )
 
 
+@pytest.mark.asyncio
+async def test_whole_build_research_with_unreadable_pages_fits_the_tool_limit():
+    result = await _research()
+    results = sum(len(section.results) for section in result.sections)
+    assert results >= 100  # the regression only exists when many hits are kept
+    assert len(result.model_dump_json().encode()) <= ReactLimits().max_tool_bytes
+
+
 class _Dispatcher:
     def __init__(self, result):
         self.result = result
