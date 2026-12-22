@@ -602,5 +602,10 @@ async def test_v2_graph_builds_then_researches_that_exact_build(realistic_catalo
         conversation_revision=0,
     ).ainvoke({"message": "Build rồi tìm review từng linh kiện"})
     assert result["phase"] == "READY_TO_PUBLISH"
-    assert "Nguồn nghiên cứu đã tra" in result["answer"]["text"]
+    text = result["answer"]["text"]
+    # Cited pages are the "Nguồn tham khảo" links; no internal status enums reach the user.
+    assert "Nguồn tham khảo" in text
+    assert "Nguồn nghiên cứu đã tra" not in text
+    assert not any(raw in text for raw in ("READABLE", "OFFICIAL", "INDEPENDENT_REVIEW", "official domain"))
+    assert "chưa có bài đánh giá độc lập" in text  # the useful caveat is kept
     assert result["answer"]["build_ref"]

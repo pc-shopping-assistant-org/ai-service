@@ -1594,18 +1594,8 @@ def validate_answer(
     selected_web_refs = selected | {ex.evidence_ref for ex in candidate.web_excerpts}
     for payload in selected_results:
         if isinstance(payload, ResearchResult):
-            research_lines = [
-                "Nguồn nghiên cứu đã tra (READABLE chỉ xác nhận đọc được nguồn):",
-                *(
-                    f"- {', '.join(section.subjects)}: {section.status.value}; "
-                    f"official domain: {section.official_source_status.value}; "
-                    + "; ".join(
-                        f"{step.tier.value}: {step.status.value}"
-                        for step in section.search_steps
-                    )
-                    for section in payload.sections
-                ),
-            ]
+            # Cited pages are listed under "Nguồn tham khảo"; only the caveats below are added.
+            research_lines: list[str] = []
             for section in payload.sections:
                 if section.page_subjects is None:
                     continue
@@ -1679,7 +1669,8 @@ def validate_answer(
                     )
                     + ". Không suy ra FPS cho điều kiện chưa rõ."
                 )
-            canonical_blocks.append("\n".join(research_lines))
+            if research_lines:
+                canonical_blocks.append("\n".join(research_lines))
             has_verified_evidence = True
 
     if not has_verified_evidence and not canonical_blocks:
