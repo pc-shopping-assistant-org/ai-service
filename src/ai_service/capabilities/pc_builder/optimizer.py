@@ -30,6 +30,7 @@ from ai_service.capabilities.pc_builder.pruning import (
     get_candidate_pool,
     is_nvidia_gpu,
     pareto_prune_all_objectives,
+    partner_performance_scores,
     resolve_component_metric,
 )
 from ai_service.capabilities.pc_builder.schemas import (
@@ -625,7 +626,7 @@ def score_build(
     if spec.bottleneck_threshold is not None and "gpu_perf" in dimension_scores and "cpu_perf" in dimension_scores:
         gap = abs(dimension_scores["gpu_perf"] - dimension_scores["cpu_perf"])
         if gap > spec.bottleneck_threshold:
-            penalty = round(min(spec.bottleneck_max_penalty, (gap - spec.bottleneck_threshold) * spec.bottleneck_slope), 4)
+            penalty = spec.balance_penalty(dimension_scores["gpu_perf"], dimension_scores["cpu_perf"])
             total_score = max(0.0, total_score - penalty)
             dimensions.append(
                 ScoreDimension(
@@ -923,6 +924,21 @@ class DeterministicPCOptimizer:
         preferred_pools: dict[ComponentCategory, list[ComponentSpec]] = {}
         total_pruned_candidates = 0
 
+        def balance_partner_scores(cat: ComponentCategory) -> list[float] | None:
+            """Benchmark scores a CPU/GPU candidate can be paired with (balance-penalty proof)."""
+            partner = {
+                ComponentCategory.CPU: ComponentCategory.GPU,
+                ComponentCategory.GPU: ComponentCategory.CPU,
+            }.get(cat)
+            if partner is None:
+                return None
+            if partner in owned_map:
+                owned_part = owned_map[partner].component
+                return partner_performance_scores([owned_part] if owned_part is not None else [])
+            return partner_performance_scores(
+                item for item in categorized.get(partner, []) if item.price <= budget
+            )
+
         for cat, items in categorized.items():
             if cat in owned_map:
                 owned_comp = owned_map[cat].component
@@ -953,7 +969,10 @@ class DeterministicPCOptimizer:
             )
             if self.enable_pruning and not has_pref_scores and not has_soft_pref:
                 non_dominated = pareto_prune_all_objectives(
-                    pool.all_affordable, profile, profile_spec=effective_spec
+                    pool.all_affordable,
+                    profile,
+                    profile_spec=effective_spec,
+                    partner_scores=balance_partner_scores(cat),
                 )
                 total_pruned_candidates += len(pool.all_affordable) - len(non_dominated)
                 preferred_set = {stable_component_id(p) for p in pool.preferred}

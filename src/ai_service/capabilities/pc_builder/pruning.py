@@ -14,6 +14,7 @@ Pure Python, 100% deterministic, no external network or LLM dependencies.
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -21,6 +22,7 @@ from ai_service.application.ports.hardware import ComponentCategory, ComponentSp
 from ai_service.capabilities.pc_builder.compatibility import (
     case_supported_form_factors,
     is_registered_ecc_ram,
+    supports_registered_ecc_ram,
 )
 from ai_service.capabilities.pc_builder.profiles import (
     DEFAULT_ENVELOPES,
@@ -253,6 +255,102 @@ def resolve_component_metric(comp: ComponentSpec, key: str) -> float | None:
     return None
 
 
+def _clamp_score(value: float) -> float:
+    """Clamp a benchmark score exactly like the 0-100 dimension scores in score_build."""
+    return max(0.0, min(100.0, float(value)))
+
+
+def partner_performance_scores(components: Iterable[ComponentSpec]) -> list[float]:
+    """Clamped benchmark scores of the components a CPU/GPU candidate may be paired with.
+
+    Components without a score are skipped: score_build never applies the balance
+    penalty to a build that lacks either benchmark score.
+    """
+    return [
+        _clamp_score(component.performance_score)
+        for component in components
+        if component.performance_score is not None
+    ]
+
+
+# Absorbs float noise only; a strictly negative margin always keeps the candidate.
+_BALANCE_TOLERANCE = 1e-9
+
+
+def _preserves_cpu_gpu_balance(
+    better: ComponentSpec,
+    worse: ComponentSpec,
+    objective: BuildObjective,
+    spec: ProfileSpec,
+    partner_scores: Sequence[float] | None,
+) -> bool:
+    """Prove that swapping ``worse`` for ``better`` cannot lower the score after the balance penalty.
+
+    score_build subtracts ``penalty(|gpu_perf - cpu_perf|)`` (threshold, slope, cap). Raising
+    a CPU or GPU benchmark can widen that gap, so a higher ``performance_score`` is not
+    automatically an improvement. Writing ``w`` for the objective weight of the swapped
+    dimension, the swap is safe for a partner score ``p`` when
+
+        w * (better - worse) >= penalty(better, p) - penalty(worse, p)
+
+    (all other score terms are non-decreasing: cost efficiency, bonuses, headroom; the
+    final max(0, .) and min(100, .) clamps are monotone). Because the penalty is
+    ``slope``-Lipschitz in the gap, ``w >= slope`` proves it for every partner. Otherwise it
+    is checked against each partner score in the candidate pool; with unknown partners the
+    candidate is kept.
+    """
+    if spec.bottleneck_threshold is None:
+        return True
+    if better.category not in {ComponentCategory.CPU, ComponentCategory.GPU}:
+        return True
+    if better.performance_score is None or worse.performance_score is None:
+        return False
+
+    weights = spec.scoring_weights[objective]
+    better_perf = _clamp_score(better.performance_score)
+    worse_perf = _clamp_score(worse.performance_score)
+
+    if better.category == ComponentCategory.CPU and worse.has_integrated_graphics:
+        # The iGPU is a GPU option that always pairs with its own CPU.
+        if worse.integrated_graphics_score is None:
+            if better.integrated_graphics_score is not None:
+                return False
+        elif better.integrated_graphics_score is None:
+            return False
+        else:
+            better_igpu = _clamp_score(better.integrated_graphics_score)
+            worse_igpu = _clamp_score(worse.integrated_graphics_score)
+            gain = (
+                weights.get("cpu_perf", 0.0) * (better_perf - worse_perf)
+                + weights.get("gpu_perf", 0.0) * (better_igpu - worse_igpu)
+            )
+            loss = spec.balance_penalty(better_igpu, better_perf) - spec.balance_penalty(worse_igpu, worse_perf)
+            if gain + _BALANCE_TOLERANCE < loss:
+                return False
+
+    if better.category == ComponentCategory.GPU and better.is_integrated:
+        return better_perf == worse_perf
+    if better_perf == worse_perf:
+        return True
+
+    is_gpu = better.category == ComponentCategory.GPU
+    weight = weights.get("gpu_perf" if is_gpu else "cpu_perf", 0.0)
+    if weight >= spec.bottleneck_slope:
+        return True
+    if partner_scores is None:
+        return False
+
+    gain = weight * (better_perf - worse_perf)
+    for partner in partner_scores:
+        if is_gpu:
+            loss = spec.balance_penalty(better_perf, partner) - spec.balance_penalty(worse_perf, partner)
+        else:
+            loss = spec.balance_penalty(partner, better_perf) - spec.balance_penalty(partner, worse_perf)
+        if gain + _BALANCE_TOLERANCE < loss:
+            return False
+    return True
+
+
 def get_dominance_dimensions(
     category: ComponentCategory,
     profile: UseCaseProfile,
@@ -316,6 +414,7 @@ def dominates(
     profile: UseCaseProfile,
     objective: BuildObjective,
     profile_spec: ProfileSpec | None = None,
+    partner_scores: Sequence[float] | None = None,
 ) -> bool:
     """Check if component 'better' Pareto-dominates 'worse' under a specific profile and objective.
 
@@ -326,6 +425,10 @@ def dominates(
     4. In AT LEAST ONE dimension (price or a metric): 'better' is STRICTLY superior.
     5. Fail-Safe: If any relevant metric is None on either component, returns False (never prune on missing data).
     6. Non-empty dimensions: If no quality dimensions exist for this category, returns False (never prune purely on price).
+    7. CPU/GPU balance: when the profile penalizes CPU-GPU imbalance, a higher benchmark only dominates if
+       the weighted gain provably covers any extra penalty (see ``_preserves_cpu_gpu_balance``).
+       ``partner_scores`` are the benchmark scores of the opposite component class in the candidate pool;
+       when omitted the check is conservative.
     """
     if better.category != worse.category:
         return False
@@ -347,10 +450,25 @@ def dominates(
         return False
     if better.category == ComponentCategory.RAM and is_registered_ecc_ram(better) != is_registered_ecc_ram(worse):
         return False
+    if better.category == ComponentCategory.RAM:
+        # Module type (UDIMM/SO-DIMM/RDIMM...) is checked against the mainboard's supported types.
+        if better.dimm_type != worse.dimm_type:
+            return False
+        # Kit size is checked against the mainboard slots: an unknown size is not provably as small.
+        if (better.kit_modules is None) != (worse.kit_modules is None):
+            return False
+        if (
+            better.kit_modules is not None
+            and worse.kit_modules is not None
+            and better.kit_modules > worse.kit_modules
+        ):
+            return False
+
+    # CPU RDIMM/ECC support is part of RAM-CPU compatibility
     if (
-        better.category == ComponentCategory.RAM
-        and worse.kit_modules is not None
-        and (better.kit_modules is None or better.kit_modules > worse.kit_modules)
+        better.category == ComponentCategory.CPU
+        and supports_registered_ecc_ram(worse)
+        and not supports_registered_ecc_ram(better)
     ):
         return False
 
@@ -370,9 +488,11 @@ def dominates(
             better.radiator_mm is None or better.radiator_mm > worse.radiator_mm
         ):
             return False
-        if worse.tdp_watts is not None and (
-            better.tdp_watts is None or better.tdp_watts < worse.tdp_watts
-        ):
+        if worse.tdp_watts is None:
+            # No rated TDP means no CPU-TDP check; a rated cooler may be too weak for the CPU.
+            if better.tdp_watts is not None:
+                return False
+        elif better.tdp_watts is None or better.tdp_watts < worse.tdp_watts:
             return False
         if worse.supported_sockets:
             w_sockets = {_norm_str(s) for s in worse.supported_sockets}
@@ -438,7 +558,11 @@ def dominates(
             if val_better > val_worse:
                 strictly_better_count += 1
 
-    return strictly_better_count > 0
+    if strictly_better_count == 0:
+        return False
+
+    spec = profile_spec if profile_spec is not None else get_profile_spec(profile)
+    return _preserves_cpu_gpu_balance(better, worse, objective, spec, partner_scores)
 
 
 def pareto_prune(
@@ -446,6 +570,7 @@ def pareto_prune(
     profile: UseCaseProfile,
     objective: BuildObjective,
     profile_spec: ProfileSpec | None = None,
+    partner_scores: Sequence[float] | None = None,
 ) -> list[ComponentSpec]:
     """Prune dominated candidates for a specific objective.
 
@@ -463,7 +588,9 @@ def pareto_prune(
             if candidate is other or stable_component_key(candidate) == stable_component_key(other):
                 continue
 
-            if dominates(other, candidate, profile, objective, profile_spec=profile_spec):
+            if dominates(
+                other, candidate, profile, objective, profile_spec=profile_spec, partner_scores=partner_scores
+            ):
                 is_dominated = True
                 break
 
@@ -477,6 +604,7 @@ def pareto_prune_all_objectives(
     candidates: list[ComponentSpec],
     profile: UseCaseProfile,
     profile_spec: ProfileSpec | None = None,
+    partner_scores: Sequence[float] | None = None,
 ) -> list[ComponentSpec]:
     """Retain candidates that are non-dominated under AT LEAST ONE objective.
 
@@ -489,7 +617,9 @@ def pareto_prune_all_objectives(
     retained_candidates: list[ComponentSpec] = []
 
     for obj in BuildObjective:
-        pruned = pareto_prune(candidates, profile, obj, profile_spec=profile_spec)
+        pruned = pareto_prune(
+            candidates, profile, obj, profile_spec=profile_spec, partner_scores=partner_scores
+        )
         for c in pruned:
             c_key = stable_component_key(c)
             if c_key not in retained_keys:
@@ -513,6 +643,7 @@ __all__ = [
     "is_nvidia_gpu",
     "pareto_prune",
     "pareto_prune_all_objectives",
+    "partner_performance_scores",
     "preserves_cpu_optional_capabilities",
     "resolve_component_metric",
     "stable_component_key",

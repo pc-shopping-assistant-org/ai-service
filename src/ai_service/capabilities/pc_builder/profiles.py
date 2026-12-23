@@ -53,6 +53,23 @@ class ProfileSpec:
             for weights in self.scoring_weights.values()
         )
 
+    def balance_penalty(self, gpu_score: float, cpu_score: float) -> float:
+        """CPU-GPU imbalance penalty, shared by scoring and the Pareto dominance proof.
+
+        Scores are the clamped 0-100 dimension scores. The result is 0 without a
+        threshold or inside it, otherwise grows with ``bottleneck_slope`` up to
+        ``bottleneck_max_penalty`` and is rounded exactly as the score breakdown does.
+        """
+        if self.bottleneck_threshold is None:
+            return 0.0
+        gap = abs(gpu_score - cpu_score)
+        if gap <= self.bottleneck_threshold:
+            return 0.0
+        return round(
+            min(self.bottleneck_max_penalty, (gap - self.bottleneck_threshold) * self.bottleneck_slope),
+            4,
+        )
+
 
 def _parse_envelope(raw: Any) -> EnvelopeRange:
     if isinstance(raw, list) and len(raw) == 4:
