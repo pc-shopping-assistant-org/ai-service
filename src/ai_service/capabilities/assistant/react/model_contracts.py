@@ -82,6 +82,10 @@ OptionalTarget = Annotated[
 ]
 
 
+class RequirementContractError(ValueError):
+    """Static, model-safe explanation of a malformed requirement item (no user text)."""
+
+
 class RequirementInput(Contract):
     subject: Subject = Field(
         description="SETUP (budget/objective), WORKLOAD (use_case), component, or accessory.",
@@ -137,7 +141,9 @@ class RequirementInput(Contract):
         if value is None and unit is not None:
             unit = None
         if unit is not None and not isinstance(value, int):
-            raise ValueError("Only a numeric quantity can have a unit")
+            raise RequirementContractError(
+                "Only a numeric quantity can have a unit; omit unit for text values."
+            )
         projected = (
             {"kind": "QUANTITY", "amount": value, "unit": unit}
             if unit is not None
@@ -160,7 +166,7 @@ class RequirementInput(Contract):
                 if self.predicate == "use_case"
                 else ""
             )
-            raise ValueError(
+            raise RequirementContractError(
                 f"Invalid subject/predicate pair SETUP.{self.predicate}; "
                 f"SETUP accepts [{', '.join(SUBJECT_PREDICATE_REGISTRY['SETUP'])}].{hint}"
             )
@@ -177,7 +183,7 @@ class RequirementInput(Contract):
                 if self.predicate in ("budget", "accessory_budget")
                 else ""
             )
-            raise ValueError(
+            raise RequirementContractError(
                 f"Invalid subject/predicate pair WORKLOAD.{self.predicate}; "
                 f"WORKLOAD accepts [{', '.join(SUBJECT_PREDICATE_REGISTRY['WORKLOAD'])}].{hint}"
             )

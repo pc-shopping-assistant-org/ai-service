@@ -65,6 +65,7 @@ from ai_service.capabilities.assistant.react.evidence_requirements import (
     requests_catalog_specs,
 )
 from ai_service.capabilities.assistant.react.model_contracts import (
+    RequirementContractError,
     RequirementInput,
     RequirementProposalInput,
     ResultInput,
@@ -1409,6 +1410,8 @@ def parse_flexible_response(
             reason = _submission_error_hint(error)
         elif str(error) == "Source quote not found":
             reason = "Source quote not found"
+        elif isinstance(error, RequirementContractError):
+            reason = str(error)
         elif isinstance(error, ValidationError):
             reason = "Invalid arguments. Check the required fields and types in the offered schema."
         else:
@@ -1423,13 +1426,42 @@ def parse_flexible_response(
             prefix = f"{','.join(known_calls)}: " if known_calls and not reason.startswith("submit_result") else ""
             rejection_out.append(f"{prefix}{reason}{hint}"[:240])
         logger.warning(
-            "model.response_rejected calls=%s error_type=%s fields=%s reason=%s",
+            "model.response_rejected calls=%s error_type=%s fields=%s reason=%s where=%s shape=%s",
             call_names,
             type(error).__name__,
             locations,
             reason,
+            _raise_site(error),
+            _requirement_shape(calls if "calls" in locals() else []),
         )
         return None
+
+
+def _raise_site(error: BaseException) -> str:
+    """file:line where the rejection was raised; never includes message text."""
+    frame = error.__traceback__
+    while frame is not None and frame.tb_next is not None:
+        frame = frame.tb_next
+    if frame is None:
+        return "unknown"
+    return f"{frame.tb_frame.f_code.co_filename.rsplit('/', 1)[-1]}:{frame.tb_lineno}"
+
+
+def _requirement_shape(calls: list[ToolCall]) -> list[str]:
+    """Structure of rejected propose_requirements items (subject/predicate/unit/value type), no user text."""
+    shape: list[str] = []
+    for call in calls:
+        items = call.arguments.get("items") if isinstance(call.arguments, dict) else None
+        if call.name != ControlName.PROPOSE_REQUIREMENTS or not isinstance(items, list):
+            continue
+        for item in items[:8]:
+            if isinstance(item, dict):
+                predicate = str(item.get("predicate"))[:40]
+                shape.append(
+                    f"{str(item.get('subject'))[:20]}.{predicate}"
+                    f"/unit={str(item.get('unit'))[:12]}/value={type(item.get('value')).__name__}"
+                )
+    return shape
 
 
 class NativeFlexibleModel:
