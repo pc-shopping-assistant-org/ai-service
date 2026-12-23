@@ -30,6 +30,7 @@ from .submissions import ResultSelection, SubmitResults
 _QUANTITY_PREDICATES = frozenset(
     {"capacity", "wattage", "vram", "vram_gb", "budget", "accessory_budget", "fps"}
 )
+_TEXT_ONLY_PREDICATES = frozenset({"use_case", "objective", "scope"})
 _GOAL_PREDICATES = frozenset({"budget", "accessory_budget", "use_case", "objective"})
 _COMPACT_UNIT_MAP: dict[str, QuantityUnit] = {
     "gb": "GB",
@@ -143,10 +144,10 @@ class RequirementInput(Contract):
         if (
             unit is not None
             and not isinstance(value, int)
-            and self.predicate not in _QUANTITY_PREDICATES
+            and self.predicate in _TEXT_ONLY_PREDICATES
         ):
-            # Some providers fill the optional unit on text values (use_case + FPS). On a
-            # non-quantity predicate a unit carries no meaning, so drop it, keep the value.
+            # Some providers fill the optional unit on text values (use_case + FPS). These
+            # predicates never hold a quantity, so a unit carries no meaning: drop it, keep the value.
             unit = None
         if unit is not None and not isinstance(value, int):
             raise RequirementContractError(
