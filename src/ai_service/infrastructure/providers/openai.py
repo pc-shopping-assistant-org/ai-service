@@ -118,6 +118,11 @@ class OpenAIModelProvider(ModelProvider):
                 kwargs["reasoning_effort"] = "medium"
             else:
                 kwargs["reasoning_effort"] = self._thinking_mode.value
+        if kwargs.get("reasoning_effort") == "none":
+            # LangChain routes gpt-6 to the Responses API, where tools default to
+            # strict=true and every optional argument must be sent. Reasoning with
+            # tools is rejected by Chat Completions, so only force it when off.
+            kwargs["use_responses_api"] = False
         self._model = ChatOpenAI(**kwargs)  # type: ignore[arg-type]
         return self._model
 
