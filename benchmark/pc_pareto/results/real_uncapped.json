@@ -1,0 +1,133 @@
+{
+ "environment": {
+  "python": "3.12.13",
+  "platform": "Linux-7.3.4-300.fc45.x86_64-x86_64-with-glibc2.44",
+  "cpu": "AMD Ryzen 7 7840HS with Radeon 780M Graphics",
+  "logical_cpus": 16,
+  "git_commit": "2c4a56611afb80ef61bc165ea1bcbad48e65c9e4",
+  "git_dirty": true,
+  "default_max_evaluations": 250000,
+  "tie_tolerance": 1e-06
+ },
+ "rows": [
+  {
+   "profile": "GAMING_1440P",
+   "budget": 25000000,
+   "cap": 30000000,
+   "C_pruning_on": {
+    "status": "OK",
+    "evaluated": 315249,
+    "pruned": 461,
+    "complete": false,
+    "seconds": [
+     7.7927203970002665
+    ],
+    "scores": {
+     "PERFORMANCE": 53.2282,
+     "BALANCED": 58.5,
+     "UPGRADE_FRIENDLY": 69.53
+    },
+    "parts": {
+     "PERFORMANCE": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "H610M S2H V2 DDR4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "RTX 3060 EAGLE OC 12GD-V2",
+      "CASE": "V\u1ecf m\u00e1y t\u00ednh Xigmatek WIND M",
+      "COOLER": "T\u1ea2N NHI\u1ec6T CPU ID-COOLING SE-214-XT ARGB",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "VITA-850BD"
+     },
+     "BALANCED": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "H610M S2H V2 DDR4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "RTX 3060 EAGLE OC 12GD-V2",
+      "CASE": "V\u1ecf m\u00e1y t\u00ednh Xigmatek WIND M",
+      "COOLER": "T\u1ea2N NHI\u1ec6T CPU ID-COOLING SE-214-XT ARGB",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "UPGRADE_FRIENDLY": {
+      "CPU": "CPU Intel Core i5-10400 (2.9GHz turbo up to 4.3GHz, 6 nh\u00e2n 12 lu\u1ed3ng, 12MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "B560M DS3H V3",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "RTX 3060 EAGLE OC 12GD-V2",
+      "CASE": "V\u1ecf m\u00e1y t\u00ednh Xigmatek WIND M",
+      "COOLER": "T\u1ea2N NHI\u1ec6T CPU ID-COOLING SE-214-XT ARGB",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "VITA-850BD"
+     }
+    },
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 106,
+     "MAINBOARD": 277,
+     "RAM": 20,
+     "GPU": 120,
+     "PSU": 28,
+     "CASE": 33,
+     "COOLER": 161,
+     "STORAGE": 27
+    }
+   },
+   "B_pruning_off": {
+    "status": "OK",
+    "evaluated": 9040991,
+    "pruned": 0,
+    "complete": false,
+    "seconds": [
+     260.61408992900033
+    ],
+    "scores": {
+     "PERFORMANCE": 54.6729,
+     "BALANCED": 58.5,
+     "UPGRADE_FRIENDLY": 69.53
+    },
+    "parts": {
+     "PERFORMANCE": {
+      "CPU": "CPU Intel Core i5 14500 - TRAY NEW (Up To 5.0GHz, 14 Nh\u00e2n 20 Lu\u1ed3ng, 24MB Cache, LGA 1700)",
+      "MAINBOARD": "H610M S2H V2 DDR4",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "RTX 3060 EAGLE OC 12GD-V2",
+      "CASE": "CASE XIGMATEK AQUA ML BLACK",
+      "COOLER": "T\u1ea2N NHI\u1ec6T CPU ID-COOLING SE-214-XT ARGB",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "MIK C750B"
+     },
+     "BALANCED": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "H610M S2H V2 DDR4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "RTX 3060 EAGLE OC 12GD-V2",
+      "CASE": "CASE XIGMATEK AQUA ML BLACK",
+      "COOLER": "T\u1ea2N NHI\u1ec6T CPU ID-COOLING SE-214-XT ARGB",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "UPGRADE_FRIENDLY": {
+      "CPU": "CPU Intel Core i5-10400 (2.9GHz turbo up to 4.3GHz, 6 nh\u00e2n 12 lu\u1ed3ng, 12MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "B560M DS3H V3",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "RTX 3060 EAGLE OC 12GD-V2",
+      "CASE": "CASE XIGMATEK AQUA ML BLACK",
+      "COOLER": "T\u1ea2N NHI\u1ec6T CPU ID-COOLING SE-214-XT ARGB",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "MIK C750B"
+     }
+    },
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 125,
+     "MAINBOARD": 277,
+     "RAM": 54,
+     "GPU": 192,
+     "PSU": 112,
+     "CASE": 258,
+     "COOLER": 161,
+     "STORAGE": 54
+    }
+   }
+  }
+ ]
+}

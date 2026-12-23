@@ -1,0 +1,1880 @@
+{
+ "environment": {
+  "python": "3.12.13",
+  "platform": "Linux-7.3.4-300.fc45.x86_64-x86_64-with-glibc2.44",
+  "cpu": "AMD Ryzen 7 7840HS with Radeon 780M Graphics",
+  "logical_cpus": 16,
+  "git_commit": "2c4a56611afb80ef61bc165ea1bcbad48e65c9e4",
+  "git_dirty": true,
+  "default_max_evaluations": 250000,
+  "tie_tolerance": 1e-06
+ },
+ "rows": [
+  {
+   "case_id": "real_unscored-GAMING_1440P-15000000",
+   "family": "real_unscored",
+   "profile": "GAMING_1440P",
+   "budget": 15000000,
+   "B_pruning_off": {
+    "status": "OK",
+    "evaluated": 31203,
+    "pruned": 0,
+    "complete": false,
+    "seconds": [
+     1.2083611620000738,
+     1.1104741229996762,
+     1.498989237999922
+    ],
+    "scores": {
+     "PERFORMANCE": null,
+     "BALANCED": null,
+     "UPGRADE_FRIENDLY": null
+    },
+    "parts": {},
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 109,
+     "MAINBOARD": 260,
+     "RAM": 50,
+     "GPU": 110,
+     "PSU": 110,
+     "CASE": 257,
+     "COOLER": 161,
+     "STORAGE": 52
+    },
+    "seconds_median": 1.2083611620000738
+   },
+   "C_pruning_on": {
+    "status": "OK",
+    "evaluated": 11952,
+    "pruned": 307,
+    "complete": false,
+    "seconds": [
+     1.061413327000082,
+     1.0342047219996857,
+     1.0567854810001336
+    ],
+    "scores": {
+     "PERFORMANCE": null,
+     "BALANCED": null,
+     "UPGRADE_FRIENDLY": null
+    },
+    "parts": {},
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 109,
+     "MAINBOARD": 260,
+     "RAM": 50,
+     "GPU": 110,
+     "PSU": 27,
+     "CASE": 33,
+     "COOLER": 161,
+     "STORAGE": 52
+    },
+    "seconds_median": 1.0567854810001336
+   },
+   "C0_pre_fix_balance_defect": {
+    "status": "OK",
+    "evaluated": 11952,
+    "pruned": 307,
+    "complete": false,
+    "seconds": [
+     1.0361466320000545
+    ],
+    "scores": {
+     "PERFORMANCE": null,
+     "BALANCED": null,
+     "UPGRADE_FRIENDLY": null
+    },
+    "parts": {},
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 109,
+     "MAINBOARD": 260,
+     "RAM": 50,
+     "GPU": 110,
+     "PSU": 27,
+     "CASE": 33,
+     "COOLER": 161,
+     "STORAGE": 52
+    },
+    "seconds_median": 1.0361466320000545
+   },
+   "catalog_counts": {
+    "CPU": 126,
+    "MAINBOARD": 284,
+    "RAM": 63,
+    "GPU": 357,
+    "PSU": 113,
+    "CASE": 260,
+    "COOLER": 161,
+    "STORAGE": 55
+   },
+   "theoretical": 209381355829245600,
+   "scores_equal_when_both_complete": null,
+   "score_gap_pct_on_vs_off": {
+    "PERFORMANCE": null,
+    "BALANCED": null,
+    "UPGRADE_FRIENDLY": null
+   },
+   "speedup_median": 1.1434308889789915
+  },
+  {
+   "case_id": "real_unscored-GAMING_1440P-25000000",
+   "family": "real_unscored",
+   "profile": "GAMING_1440P",
+   "budget": 25000000,
+   "B_pruning_off": {
+    "status": "OK",
+    "evaluated": 250000,
+    "pruned": 0,
+    "complete": false,
+    "seconds": [
+     4.351889468999616,
+     4.359915768000064,
+     4.268346749999637
+    ],
+    "scores": {
+     "PERFORMANCE": null,
+     "BALANCED": null,
+     "UPGRADE_FRIENDLY": null
+    },
+    "parts": {},
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 125,
+     "MAINBOARD": 277,
+     "RAM": 54,
+     "GPU": 192,
+     "PSU": 112,
+     "CASE": 258,
+     "COOLER": 161,
+     "STORAGE": 54
+    },
+    "seconds_median": 4.351889468999616
+   },
+   "C_pruning_on": {
+    "status": "OK",
+    "evaluated": 250000,
+    "pruned": 309,
+    "complete": false,
+    "seconds": [
+     5.264936856000077,
+     5.289574153000103,
+     5.177347191000081
+    ],
+    "scores": {
+     "PERFORMANCE": null,
+     "BALANCED": null,
+     "UPGRADE_FRIENDLY": null
+    },
+    "parts": {},
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 125,
+     "MAINBOARD": 277,
+     "RAM": 54,
+     "GPU": 192,
+     "PSU": 28,
+     "CASE": 33,
+     "COOLER": 161,
+     "STORAGE": 54
+    },
+    "seconds_median": 5.264936856000077
+   },
+   "C0_pre_fix_balance_defect": {
+    "status": "OK",
+    "evaluated": 250000,
+    "pruned": 309,
+    "complete": false,
+    "seconds": [
+     5.31736720400022
+    ],
+    "scores": {
+     "PERFORMANCE": null,
+     "BALANCED": null,
+     "UPGRADE_FRIENDLY": null
+    },
+    "parts": {},
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 125,
+     "MAINBOARD": 277,
+     "RAM": 54,
+     "GPU": 192,
+     "PSU": 28,
+     "CASE": 33,
+     "COOLER": 161,
+     "STORAGE": 54
+    },
+    "seconds_median": 5.31736720400022
+   },
+   "catalog_counts": {
+    "CPU": 126,
+    "MAINBOARD": 284,
+    "RAM": 63,
+    "GPU": 357,
+    "PSU": 113,
+    "CASE": 260,
+    "COOLER": 161,
+    "STORAGE": 55
+   },
+   "theoretical": 209381355829245600,
+   "scores_equal_when_both_complete": null,
+   "score_gap_pct_on_vs_off": {
+    "PERFORMANCE": null,
+    "BALANCED": null,
+    "UPGRADE_FRIENDLY": null
+   },
+   "speedup_median": 0.8265796130185445
+  },
+  {
+   "case_id": "real_unscored-GAMING_1440P-40000000",
+   "family": "real_unscored",
+   "profile": "GAMING_1440P",
+   "budget": 40000000,
+   "B_pruning_off": {
+    "status": "OK",
+    "evaluated": 250000,
+    "pruned": 0,
+    "complete": false,
+    "seconds": [
+     4.101773296000374,
+     4.134397021000041,
+     4.125940011999774
+    ],
+    "scores": {
+     "PERFORMANCE": null,
+     "BALANCED": null,
+     "UPGRADE_FRIENDLY": null
+    },
+    "parts": {},
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 126,
+     "MAINBOARD": 282,
+     "RAM": 61,
+     "GPU": 265,
+     "PSU": 113,
+     "CASE": 259,
+     "COOLER": 161,
+     "STORAGE": 55
+    },
+    "seconds_median": 4.125940011999774
+   },
+   "C_pruning_on": {
+    "status": "OK",
+    "evaluated": 250000,
+    "pruned": 310,
+    "complete": false,
+    "seconds": [
+     5.873402723999789,
+     5.497470495000016,
+     5.436007308999251
+    ],
+    "scores": {
+     "PERFORMANCE": null,
+     "BALANCED": null,
+     "UPGRADE_FRIENDLY": null
+    },
+    "parts": {},
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 126,
+     "MAINBOARD": 282,
+     "RAM": 61,
+     "GPU": 265,
+     "PSU": 29,
+     "CASE": 33,
+     "COOLER": 161,
+     "STORAGE": 55
+    },
+    "seconds_median": 5.497470495000016
+   },
+   "C0_pre_fix_balance_defect": {
+    "status": "OK",
+    "evaluated": 250000,
+    "pruned": 310,
+    "complete": false,
+    "seconds": [
+     5.383793332000096
+    ],
+    "scores": {
+     "PERFORMANCE": null,
+     "BALANCED": null,
+     "UPGRADE_FRIENDLY": null
+    },
+    "parts": {},
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 126,
+     "MAINBOARD": 282,
+     "RAM": 61,
+     "GPU": 265,
+     "PSU": 29,
+     "CASE": 33,
+     "COOLER": 161,
+     "STORAGE": 55
+    },
+    "seconds_median": 5.383793332000096
+   },
+   "catalog_counts": {
+    "CPU": 126,
+    "MAINBOARD": 284,
+    "RAM": 63,
+    "GPU": 357,
+    "PSU": 113,
+    "CASE": 260,
+    "COOLER": 161,
+    "STORAGE": 55
+   },
+   "theoretical": 209381355829245600,
+   "scores_equal_when_both_complete": null,
+   "score_gap_pct_on_vs_off": {
+    "PERFORMANCE": null,
+    "BALANCED": null,
+    "UPGRADE_FRIENDLY": null
+   },
+   "speedup_median": 0.7505160811235535
+  },
+  {
+   "case_id": "real_unscored-OFFICE_BUDGET-15000000",
+   "family": "real_unscored",
+   "profile": "OFFICE_BUDGET",
+   "budget": 15000000,
+   "B_pruning_off": {
+    "status": "OK",
+    "evaluated": 250000,
+    "pruned": 0,
+    "complete": false,
+    "seconds": [
+     4.027205640999455,
+     4.098716670999238,
+     4.197738611999739
+    ],
+    "scores": {
+     "PERFORMANCE": null,
+     "BALANCED": null,
+     "UPGRADE_FRIENDLY": null
+    },
+    "parts": {},
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 109,
+     "MAINBOARD": 260,
+     "RAM": 50,
+     "GPU": 110,
+     "PSU": 110,
+     "CASE": 257,
+     "COOLER": 161,
+     "STORAGE": 52
+    },
+    "seconds_median": 4.098716670999238
+   },
+   "C_pruning_on": {
+    "status": "OK",
+    "evaluated": 33108,
+    "pruned": 307,
+    "complete": false,
+    "seconds": [
+     1.3496818160001567,
+     1.355681753000681,
+     1.3427174170001308
+    ],
+    "scores": {
+     "PERFORMANCE": null,
+     "BALANCED": null,
+     "UPGRADE_FRIENDLY": null
+    },
+    "parts": {},
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 109,
+     "MAINBOARD": 260,
+     "RAM": 50,
+     "GPU": 110,
+     "PSU": 27,
+     "CASE": 33,
+     "COOLER": 161,
+     "STORAGE": 52
+    },
+    "seconds_median": 1.3496818160001567
+   },
+   "C0_pre_fix_balance_defect": {
+    "status": "OK",
+    "evaluated": 33108,
+    "pruned": 307,
+    "complete": false,
+    "seconds": [
+     1.3499003219994847
+    ],
+    "scores": {
+     "PERFORMANCE": null,
+     "BALANCED": null,
+     "UPGRADE_FRIENDLY": null
+    },
+    "parts": {},
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 109,
+     "MAINBOARD": 260,
+     "RAM": 50,
+     "GPU": 110,
+     "PSU": 27,
+     "CASE": 33,
+     "COOLER": 161,
+     "STORAGE": 52
+    },
+    "seconds_median": 1.3499003219994847
+   },
+   "catalog_counts": {
+    "CPU": 126,
+    "MAINBOARD": 284,
+    "RAM": 63,
+    "GPU": 357,
+    "PSU": 113,
+    "CASE": 260,
+    "COOLER": 161,
+    "STORAGE": 55
+   },
+   "theoretical": 209381355829245600,
+   "scores_equal_when_both_complete": null,
+   "score_gap_pct_on_vs_off": {
+    "PERFORMANCE": null,
+    "BALANCED": null,
+    "UPGRADE_FRIENDLY": null
+   },
+   "speedup_median": 3.036802172489788
+  },
+  {
+   "case_id": "real_unscored-OFFICE_BUDGET-25000000",
+   "family": "real_unscored",
+   "profile": "OFFICE_BUDGET",
+   "budget": 25000000,
+   "B_pruning_off": {
+    "status": "OK",
+    "evaluated": 250000,
+    "pruned": 0,
+    "complete": false,
+    "seconds": [
+     4.049750063999454,
+     3.9766857069998878,
+     3.9803652690006857
+    ],
+    "scores": {
+     "PERFORMANCE": null,
+     "BALANCED": null,
+     "UPGRADE_FRIENDLY": null
+    },
+    "parts": {},
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 125,
+     "MAINBOARD": 277,
+     "RAM": 54,
+     "GPU": 192,
+     "PSU": 112,
+     "CASE": 258,
+     "COOLER": 161,
+     "STORAGE": 54
+    },
+    "seconds_median": 3.9803652690006857
+   },
+   "C_pruning_on": {
+    "status": "OK",
+    "evaluated": 250000,
+    "pruned": 309,
+    "complete": false,
+    "seconds": [
+     5.071987153000009,
+     5.001865483999609,
+     5.016300868999679
+    ],
+    "scores": {
+     "PERFORMANCE": null,
+     "BALANCED": null,
+     "UPGRADE_FRIENDLY": null
+    },
+    "parts": {},
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 125,
+     "MAINBOARD": 277,
+     "RAM": 54,
+     "GPU": 192,
+     "PSU": 28,
+     "CASE": 33,
+     "COOLER": 161,
+     "STORAGE": 54
+    },
+    "seconds_median": 5.016300868999679
+   },
+   "C0_pre_fix_balance_defect": {
+    "status": "OK",
+    "evaluated": 250000,
+    "pruned": 309,
+    "complete": false,
+    "seconds": [
+     5.040012233000198
+    ],
+    "scores": {
+     "PERFORMANCE": null,
+     "BALANCED": null,
+     "UPGRADE_FRIENDLY": null
+    },
+    "parts": {},
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 125,
+     "MAINBOARD": 277,
+     "RAM": 54,
+     "GPU": 192,
+     "PSU": 28,
+     "CASE": 33,
+     "COOLER": 161,
+     "STORAGE": 54
+    },
+    "seconds_median": 5.040012233000198
+   },
+   "catalog_counts": {
+    "CPU": 126,
+    "MAINBOARD": 284,
+    "RAM": 63,
+    "GPU": 357,
+    "PSU": 113,
+    "CASE": 260,
+    "COOLER": 161,
+    "STORAGE": 55
+   },
+   "theoretical": 209381355829245600,
+   "scores_equal_when_both_complete": null,
+   "score_gap_pct_on_vs_off": {
+    "PERFORMANCE": null,
+    "BALANCED": null,
+    "UPGRADE_FRIENDLY": null
+   },
+   "speedup_median": 0.7934861510399049
+  },
+  {
+   "case_id": "real_unscored-OFFICE_BUDGET-40000000",
+   "family": "real_unscored",
+   "profile": "OFFICE_BUDGET",
+   "budget": 40000000,
+   "B_pruning_off": {
+    "status": "OK",
+    "evaluated": 250000,
+    "pruned": 0,
+    "complete": false,
+    "seconds": [
+     4.070963191000374,
+     4.078290878000189,
+     3.9721194029998514
+    ],
+    "scores": {
+     "PERFORMANCE": null,
+     "BALANCED": null,
+     "UPGRADE_FRIENDLY": null
+    },
+    "parts": {},
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 126,
+     "MAINBOARD": 282,
+     "RAM": 61,
+     "GPU": 265,
+     "PSU": 113,
+     "CASE": 259,
+     "COOLER": 161,
+     "STORAGE": 55
+    },
+    "seconds_median": 4.070963191000374
+   },
+   "C_pruning_on": {
+    "status": "OK",
+    "evaluated": 250000,
+    "pruned": 310,
+    "complete": false,
+    "seconds": [
+     5.2108440929996505,
+     5.262253565999345,
+     5.168810219000079
+    ],
+    "scores": {
+     "PERFORMANCE": null,
+     "BALANCED": null,
+     "UPGRADE_FRIENDLY": null
+    },
+    "parts": {},
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 126,
+     "MAINBOARD": 282,
+     "RAM": 61,
+     "GPU": 265,
+     "PSU": 29,
+     "CASE": 33,
+     "COOLER": 161,
+     "STORAGE": 55
+    },
+    "seconds_median": 5.2108440929996505
+   },
+   "C0_pre_fix_balance_defect": {
+    "status": "OK",
+    "evaluated": 250000,
+    "pruned": 310,
+    "complete": false,
+    "seconds": [
+     5.304414890000771
+    ],
+    "scores": {
+     "PERFORMANCE": null,
+     "BALANCED": null,
+     "UPGRADE_FRIENDLY": null
+    },
+    "parts": {},
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 126,
+     "MAINBOARD": 282,
+     "RAM": 61,
+     "GPU": 265,
+     "PSU": 29,
+     "CASE": 33,
+     "COOLER": 161,
+     "STORAGE": 55
+    },
+    "seconds_median": 5.304414890000771
+   },
+   "catalog_counts": {
+    "CPU": 126,
+    "MAINBOARD": 284,
+    "RAM": 63,
+    "GPU": 357,
+    "PSU": 113,
+    "CASE": 260,
+    "COOLER": 161,
+    "STORAGE": 55
+   },
+   "theoretical": 209381355829245600,
+   "scores_equal_when_both_complete": null,
+   "score_gap_pct_on_vs_off": {
+    "PERFORMANCE": null,
+    "BALANCED": null,
+    "UPGRADE_FRIENDLY": null
+   },
+   "speedup_median": 0.7812483195322203
+  },
+  {
+   "case_id": "real_proxy_scored-GAMING_1440P-15000000",
+   "family": "real_proxy_scored",
+   "profile": "GAMING_1440P",
+   "budget": 15000000,
+   "B_pruning_off": {
+    "status": "OK",
+    "evaluated": 31203,
+    "pruned": 0,
+    "complete": false,
+    "seconds": [
+     1.0284275590001926,
+     1.0094300869996005,
+     0.995339144999889
+    ],
+    "scores": {
+     "PERFORMANCE": 37.9321,
+     "BALANCED": 48.445,
+     "UPGRADE_FRIENDLY": 67.315
+    },
+    "parts": {
+     "PERFORMANCE": {
+      "CPU": "CPU Intel Core i5-10400F (3.4GHz turbo up to 4.4Ghz, 6 nh\u00e2n 12 lu\u1ed3ng, 12MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "H470M-HDV",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "VGA OCPC GTX 1660 Super 6GB GDDR6",
+      "CASE": "V\u1ecf case SAMA 3305",
+      "COOLER": "Qu\u1ea1t T\u1ea3n Nhi\u1ec7t CPU Cooler Master T400i",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "NGU\u1ed2N JETEK  550 ELITE V2 550W"
+     },
+     "BALANCED": {
+      "CPU": "CPU Intel Core i5-10400F (3.4GHz turbo up to 4.4Ghz, 6 nh\u00e2n 12 lu\u1ed3ng, 12MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "H470M-HDV",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "VGA OCPC GTX 1660 Super 6GB GDDR6",
+      "CASE": "V\u1ecf case SAMA 3305",
+      "COOLER": "Qu\u1ea1t T\u1ea3n Nhi\u1ec7t CPU Cooler Master T400i",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n GIGABYTE P650SS 650w (80 plus Silver, ATX 3.0)"
+     },
+     "UPGRADE_FRIENDLY": {
+      "CPU": "CPU Intel Core i5-10400F (3.4GHz turbo up to 4.4Ghz, 6 nh\u00e2n 12 lu\u1ed3ng, 12MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "B560M DS3H V3",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "VGA OCPC GTX 1660 Super 6GB GDDR6",
+      "CASE": "V\u1ecf case SAMA 3305",
+      "COOLER": "Qu\u1ea1t T\u1ea3n Nhi\u1ec7t CPU Cooler Master T400i",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "NGU\u1ed2N JETEK  550 ELITE V2 550W"
+     }
+    },
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 109,
+     "MAINBOARD": 260,
+     "RAM": 50,
+     "GPU": 110,
+     "PSU": 110,
+     "CASE": 257,
+     "COOLER": 161,
+     "STORAGE": 52
+    },
+    "seconds_median": 1.0094300869996005
+   },
+   "C_pruning_on": {
+    "status": "OK",
+    "evaluated": 7605,
+    "pruned": 429,
+    "complete": false,
+    "seconds": [
+     1.0185040699998353,
+     0.9855382880004981,
+     0.9922530460007692
+    ],
+    "scores": {
+     "PERFORMANCE": 35.4332,
+     "BALANCED": 46.415,
+     "UPGRADE_FRIENDLY": 56.7
+    },
+    "parts": {
+     "PERFORMANCE": {
+      "CPU": "CPU Intel Core i5-10400F (3.4GHz turbo up to 4.4Ghz, 6 nh\u00e2n 12 lu\u1ed3ng, 12MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "H470M-HDV",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "CARD M\u00c0N H\u00ccNH ASUS DUAL RTX 3050 O6GB GDDR6",
+      "CASE": "V\u1ecf case SAMA 3305",
+      "COOLER": "Qu\u1ea1t T\u1ea3n Nhi\u1ec7t CPU Cooler Master T400i",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "META V550"
+     },
+     "BALANCED": {
+      "CPU": "CPU Intel Core i5-10400F (3.4GHz turbo up to 4.4Ghz, 6 nh\u00e2n 12 lu\u1ed3ng, 12MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "H470M-HDV",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card M\u00e0n H\u00ecnh INNO3D GEFORCE RTX 3050 6GB TWIN X2 V2 GDDR6",
+      "CASE": "V\u1ecf case SAMA 3305",
+      "COOLER": "Qu\u1ea1t T\u1ea3n Nhi\u1ec7t CPU Cooler Master T400i",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n GIGABYTE P650SS 650w (80 plus Silver, ATX 3.0)"
+     },
+     "UPGRADE_FRIENDLY": {
+      "CPU": "CPU Intel Core i5-10400F (3.4GHz turbo up to 4.4Ghz, 6 nh\u00e2n 12 lu\u1ed3ng, 12MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "H470M-HDV",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "CARD M\u00c0N H\u00ccNH ASUS DUAL RTX 3050 O6GB GDDR6",
+      "CASE": "V\u1ecf case SAMA 3305",
+      "COOLER": "Qu\u1ea1t T\u1ea3n Nhi\u1ec7t CPU Cooler Master T400i",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "META V550"
+     }
+    },
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 91,
+     "MAINBOARD": 260,
+     "RAM": 20,
+     "GPU": 63,
+     "PSU": 27,
+     "CASE": 33,
+     "COOLER": 161,
+     "STORAGE": 25
+    },
+    "seconds_median": 0.9922530460007692
+   },
+   "C0_pre_fix_balance_defect": {
+    "status": "OK",
+    "evaluated": 7605,
+    "pruned": 464,
+    "complete": false,
+    "seconds": [
+     0.957244121000258
+    ],
+    "scores": {
+     "PERFORMANCE": 35.4332,
+     "BALANCED": 46.415,
+     "UPGRADE_FRIENDLY": 56.7
+    },
+    "parts": {
+     "PERFORMANCE": {
+      "CPU": "CPU Intel Core i5-10400F (3.4GHz turbo up to 4.4Ghz, 6 nh\u00e2n 12 lu\u1ed3ng, 12MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "H470M-HDV",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "CARD M\u00c0N H\u00ccNH ASUS DUAL RTX 3050 O6GB GDDR6",
+      "CASE": "V\u1ecf case SAMA 3305",
+      "COOLER": "Qu\u1ea1t T\u1ea3n Nhi\u1ec7t CPU Cooler Master T400i",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "META V550"
+     },
+     "BALANCED": {
+      "CPU": "CPU Intel Core i5-10400F (3.4GHz turbo up to 4.4Ghz, 6 nh\u00e2n 12 lu\u1ed3ng, 12MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "H470M-HDV",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card M\u00e0n H\u00ecnh INNO3D GEFORCE RTX 3050 6GB TWIN X2 V2 GDDR6",
+      "CASE": "V\u1ecf case SAMA 3305",
+      "COOLER": "Qu\u1ea1t T\u1ea3n Nhi\u1ec7t CPU Cooler Master T400i",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n GIGABYTE P650SS 650w (80 plus Silver, ATX 3.0)"
+     },
+     "UPGRADE_FRIENDLY": {
+      "CPU": "CPU Intel Core i5-10400F (3.4GHz turbo up to 4.4Ghz, 6 nh\u00e2n 12 lu\u1ed3ng, 12MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "H470M-HDV",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "CARD M\u00c0N H\u00ccNH ASUS DUAL RTX 3050 O6GB GDDR6",
+      "CASE": "V\u1ecf case SAMA 3305",
+      "COOLER": "Qu\u1ea1t T\u1ea3n Nhi\u1ec7t CPU Cooler Master T400i",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "META V550"
+     }
+    },
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 59,
+     "MAINBOARD": 260,
+     "RAM": 20,
+     "GPU": 60,
+     "PSU": 27,
+     "CASE": 33,
+     "COOLER": 161,
+     "STORAGE": 25
+    },
+    "seconds_median": 0.957244121000258
+   },
+   "catalog_counts": {
+    "CPU": 126,
+    "MAINBOARD": 284,
+    "RAM": 63,
+    "GPU": 357,
+    "PSU": 113,
+    "CASE": 260,
+    "COOLER": 161,
+    "STORAGE": 55
+   },
+   "theoretical": 209381355829245600,
+   "scores_equal_when_both_complete": null,
+   "score_gap_pct_on_vs_off": {
+    "PERFORMANCE": 6.587824032943073,
+    "BALANCED": 4.19031891836103,
+    "UPGRADE_FRIENDLY": 15.769145064250159
+   },
+   "speedup_median": 1.0173111496790688
+  },
+  {
+   "case_id": "real_proxy_scored-GAMING_1440P-25000000",
+   "family": "real_proxy_scored",
+   "profile": "GAMING_1440P",
+   "budget": 25000000,
+   "B_pruning_off": {
+    "status": "OK",
+    "evaluated": 250000,
+    "pruned": 0,
+    "complete": false,
+    "seconds": [
+     8.946148105999782,
+     8.977700383999945,
+     8.895591735999915
+    ],
+    "scores": {
+     "PERFORMANCE": 49.347,
+     "BALANCED": 57.36,
+     "UPGRADE_FRIENDLY": 66.58
+    },
+    "parts": {
+     "PERFORMANCE": {
+      "CPU": "Ryzen 5 5600X",
+      "MAINBOARD": "A520M AORUS ELITE",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "RTX 3060 EAGLE OC 12GD-V2",
+      "CASE": "CASE XIGMATEK AQUA ML BLACK",
+      "COOLER": "T\u1ea2N NHI\u1ec6T CPU ID-COOLING SE-214-XT ARGB",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "MIK C750B"
+     },
+     "BALANCED": {
+      "CPU": "Ryzen 5 5600X",
+      "MAINBOARD": "A520M AORUS ELITE",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "RTX 3060 EAGLE OC 12GD-V2",
+      "CASE": "CASE XIGMATEK AQUA ML BLACK",
+      "COOLER": "T\u1ea2N NHI\u1ec6T CPU ID-COOLING SE-214-XT ARGB",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "GSK850 ATX3.1"
+     },
+     "UPGRADE_FRIENDLY": {
+      "CPU": "Ryzen 5 5600X",
+      "MAINBOARD": "Prime B550M-A",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "RTX 3060 EAGLE OC 12GD-V2",
+      "CASE": "CASE XIGMATEK AQUA ML BLACK",
+      "COOLER": "T\u1ea2N NHI\u1ec6T CPU ID-COOLING SE-214-XT ARGB",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "MIK C750B"
+     }
+    },
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 125,
+     "MAINBOARD": 277,
+     "RAM": 54,
+     "GPU": 192,
+     "PSU": 112,
+     "CASE": 258,
+     "COOLER": 161,
+     "STORAGE": 54
+    },
+    "seconds_median": 8.946148105999782
+   },
+   "C_pruning_on": {
+    "status": "OK",
+    "evaluated": 250000,
+    "pruned": 461,
+    "complete": false,
+    "seconds": [
+     6.449950193000404,
+     6.520340037000096,
+     6.446137410999654
+    ],
+    "scores": {
+     "PERFORMANCE": 53.2282,
+     "BALANCED": 58.5,
+     "UPGRADE_FRIENDLY": 69.53
+    },
+    "parts": {
+     "PERFORMANCE": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "H610M S2H V2 DDR4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "RTX 3060 EAGLE OC 12GD-V2",
+      "CASE": "V\u1ecf m\u00e1y t\u00ednh Xigmatek WIND M",
+      "COOLER": "T\u1ea2N NHI\u1ec6T CPU ID-COOLING SE-214-XT ARGB",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "VITA-850BD"
+     },
+     "BALANCED": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "H610M S2H V2 DDR4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "RTX 3060 EAGLE OC 12GD-V2",
+      "CASE": "V\u1ecf m\u00e1y t\u00ednh Xigmatek WIND M",
+      "COOLER": "T\u1ea2N NHI\u1ec6T CPU ID-COOLING SE-214-XT ARGB",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "UPGRADE_FRIENDLY": {
+      "CPU": "CPU Intel Core i5-10400 (2.9GHz turbo up to 4.3GHz, 6 nh\u00e2n 12 lu\u1ed3ng, 12MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "B560M DS3H V3",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "RTX 3060 EAGLE OC 12GD-V2",
+      "CASE": "V\u1ecf m\u00e1y t\u00ednh Xigmatek WIND M",
+      "COOLER": "T\u1ea2N NHI\u1ec6T CPU ID-COOLING SE-214-XT ARGB",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "VITA-850BD"
+     }
+    },
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 106,
+     "MAINBOARD": 277,
+     "RAM": 20,
+     "GPU": 120,
+     "PSU": 28,
+     "CASE": 33,
+     "COOLER": 161,
+     "STORAGE": 27
+    },
+    "seconds_median": 6.449950193000404
+   },
+   "C0_pre_fix_balance_defect": {
+    "status": "OK",
+    "evaluated": 250000,
+    "pruned": 544,
+    "complete": false,
+    "seconds": [
+     6.310415326999646
+    ],
+    "scores": {
+     "PERFORMANCE": 53.2282,
+     "BALANCED": 58.5,
+     "UPGRADE_FRIENDLY": 69.53
+    },
+    "parts": {
+     "PERFORMANCE": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "H610M S2H V2 DDR4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "RTX 3060 EAGLE OC 12GD-V2",
+      "CASE": "V\u1ecf m\u00e1y t\u00ednh Xigmatek WIND M",
+      "COOLER": "T\u1ea2N NHI\u1ec6T CPU ID-COOLING SE-214-XT ARGB",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "VITA-850BD"
+     },
+     "BALANCED": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "H610M S2H V2 DDR4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "RTX 3060 EAGLE OC 12GD-V2",
+      "CASE": "V\u1ecf m\u00e1y t\u00ednh Xigmatek WIND M",
+      "COOLER": "T\u1ea2N NHI\u1ec6T CPU ID-COOLING SE-214-XT ARGB",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "UPGRADE_FRIENDLY": {
+      "CPU": "CPU Intel Core i5-10400 (2.9GHz turbo up to 4.3GHz, 6 nh\u00e2n 12 lu\u1ed3ng, 12MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "B560M DS3H V3",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "RTX 3060 EAGLE OC 12GD-V2",
+      "CASE": "V\u1ecf m\u00e1y t\u00ednh Xigmatek WIND M",
+      "COOLER": "T\u1ea2N NHI\u1ec6T CPU ID-COOLING SE-214-XT ARGB",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "VITA-850BD"
+     }
+    },
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 68,
+     "MAINBOARD": 277,
+     "RAM": 20,
+     "GPU": 75,
+     "PSU": 28,
+     "CASE": 33,
+     "COOLER": 161,
+     "STORAGE": 27
+    },
+    "seconds_median": 6.310415326999646
+   },
+   "catalog_counts": {
+    "CPU": 126,
+    "MAINBOARD": 284,
+    "RAM": 63,
+    "GPU": 357,
+    "PSU": 113,
+    "CASE": 260,
+    "COOLER": 161,
+    "STORAGE": 55
+   },
+   "theoretical": 209381355829245600,
+   "scores_equal_when_both_complete": null,
+   "score_gap_pct_on_vs_off": {
+    "PERFORMANCE": -7.865118446916732,
+    "BALANCED": -1.987447698744771,
+    "UPGRADE_FRIENDLY": -4.430759987984384
+   },
+   "speedup_median": 1.3870104168724116
+  },
+  {
+   "case_id": "real_proxy_scored-GAMING_1440P-40000000",
+   "family": "real_proxy_scored",
+   "profile": "GAMING_1440P",
+   "budget": 40000000,
+   "B_pruning_off": {
+    "status": "OK",
+    "evaluated": 250000,
+    "pruned": 0,
+    "complete": false,
+    "seconds": [
+     13.27850859299997,
+     13.161577869000212,
+     13.391263460000118
+    ],
+    "scores": {
+     "PERFORMANCE": 60.7009,
+     "BALANCED": 65.6744,
+     "UPGRADE_FRIENDLY": 70.185
+    },
+    "parts": {
+     "PERFORMANCE": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf GIGABYTE C200 GLASS Gaming Case",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "BALANCED": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf GIGABYTE C200 GLASS Gaming Case",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n M\u00e1y T\u00ednh Super Flower Leadex VI Platinum Pro 850W PCIe 5.0 Black (80 Plus Platinum)"
+     },
+     "UPGRADE_FRIENDLY": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf GIGABYTE C200 GLASS Gaming Case",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n ANTEC 1000W CSK PRO EC (ATX 3.1, PCIE 5.1)"
+     }
+    },
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 126,
+     "MAINBOARD": 282,
+     "RAM": 61,
+     "GPU": 265,
+     "PSU": 113,
+     "CASE": 259,
+     "COOLER": 161,
+     "STORAGE": 55
+    },
+    "seconds_median": 13.27850859299997
+   },
+   "C_pruning_on": {
+    "status": "OK",
+    "evaluated": 250000,
+    "pruned": 462,
+    "complete": false,
+    "seconds": [
+     13.419284051999966,
+     13.202368234999994,
+     13.3086276490003
+    ],
+    "scores": {
+     "PERFORMANCE": 65.0793,
+     "BALANCED": 68.915,
+     "UPGRADE_FRIENDLY": 71.415
+    },
+    "parts": {
+     "PERFORMANCE": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "BALANCED": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n M\u00e1y T\u00ednh Super Flower Leadex VI Platinum Pro 850W PCIe 5.0 Black (80 Plus Platinum)"
+     },
+     "UPGRADE_FRIENDLY": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     }
+    },
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 107,
+     "MAINBOARD": 282,
+     "RAM": 27,
+     "GPU": 193,
+     "PSU": 29,
+     "CASE": 33,
+     "COOLER": 161,
+     "STORAGE": 28
+    },
+    "seconds_median": 13.3086276490003
+   },
+   "C0_pre_fix_balance_defect": {
+    "status": "OK",
+    "evaluated": 250000,
+    "pruned": 580,
+    "complete": false,
+    "seconds": [
+     11.730637661999936
+    ],
+    "scores": {
+     "PERFORMANCE": 69.9975,
+     "BALANCED": 71.5715,
+     "UPGRADE_FRIENDLY": 73.055
+    },
+    "parts": {
+     "PERFORMANCE": {
+      "CPU": "i5-14600KF",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "BALANCED": {
+      "CPU": "i5-14600KF",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n M\u00e1y T\u00ednh Super Flower Leadex VI Platinum Pro 850W PCIe 5.0 Black (80 Plus Platinum)"
+     },
+     "UPGRADE_FRIENDLY": {
+      "CPU": "i5-14600KF",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n ANTEC 1000W CSK PRO EC (ATX 3.1, PCIE 5.1)"
+     }
+    },
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 68,
+     "MAINBOARD": 282,
+     "RAM": 27,
+     "GPU": 114,
+     "PSU": 29,
+     "CASE": 33,
+     "COOLER": 161,
+     "STORAGE": 28
+    },
+    "seconds_median": 11.730637661999936
+   },
+   "catalog_counts": {
+    "CPU": 126,
+    "MAINBOARD": 284,
+    "RAM": 63,
+    "GPU": 357,
+    "PSU": 113,
+    "CASE": 260,
+    "COOLER": 161,
+    "STORAGE": 55
+   },
+   "theoretical": 209381355829245600,
+   "scores_equal_when_both_complete": null,
+   "score_gap_pct_on_vs_off": {
+    "PERFORMANCE": -7.213072623305432,
+    "BALANCED": -4.934342757604181,
+    "UPGRADE_FRIENDLY": -1.7525112203462332
+   },
+   "speedup_median": 0.997736877400534
+  },
+  {
+   "case_id": "real_proxy_scored-OFFICE_BUDGET-15000000",
+   "family": "real_proxy_scored",
+   "profile": "OFFICE_BUDGET",
+   "budget": 15000000,
+   "B_pruning_off": {
+    "status": "OK",
+    "evaluated": 250000,
+    "pruned": 0,
+    "complete": false,
+    "seconds": [
+     13.964508078000108,
+     13.839884046000407,
+     14.001035689999298
+    ],
+    "scores": {
+     "PERFORMANCE": 66.1727,
+     "BALANCED": 62.6907,
+     "UPGRADE_FRIENDLY": 74.36
+    },
+    "parts": {
+     "PERFORMANCE": {
+      "CPU": "CPU Intel Core i5-12600K - TRAY NEW (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W)",
+      "MAINBOARD": "H610M-K D4 CSM",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "\u0110\u1ed3 h\u1ecda t\u00edch h\u1ee3p CPU Intel Core i5-12600K - TRAY NEW (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W) (iGPU)",
+      "CASE": "CASE XIGMATEK AQUA ML BLACK",
+      "COOLER": "Qu\u1ea1t T\u1ea3n Nhi\u1ec7t CPU Cooler Master T400i",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "MIK C750B"
+     },
+     "BALANCED": {
+      "CPU": "CPU Intel Core i5-12600K - TRAY NEW (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W)",
+      "MAINBOARD": "H610M-K D4 CSM",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "\u0110\u1ed3 h\u1ecda t\u00edch h\u1ee3p CPU Intel Core i5-12600K - TRAY NEW (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W) (iGPU)",
+      "CASE": "CASE XIGMATEK AQUA ML BLACK",
+      "COOLER": "Qu\u1ea1t T\u1ea3n Nhi\u1ec7t CPU Cooler Master T400i",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "GSK850 ATX3.1"
+     },
+     "UPGRADE_FRIENDLY": {
+      "CPU": "CPU Intel Core i5-10400 (2.9GHz turbo up to 4.3GHz, 6 nh\u00e2n 12 lu\u1ed3ng, 12MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "B560M DS3H V3",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "\u0110\u1ed3 h\u1ecda t\u00edch h\u1ee3p CPU Intel Core i5-10400 (2.9GHz turbo up to 4.3GHz, 6 nh\u00e2n 12 lu\u1ed3ng, 12MB Cache, 65W) - Socket Intel LGA 1200 (iGPU)",
+      "CASE": "CASE XIGMATEK AQUA ML BLACK",
+      "COOLER": "T\u1ea2N NHI\u1ec6T KH\u00cd JONSBO CR-1200 ( K\u00c8M S\u1eb4N BACKPLATE 1700 JONSBO )",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "MIK C750B"
+     }
+    },
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 109,
+     "MAINBOARD": 260,
+     "RAM": 50,
+     "GPU": 110,
+     "PSU": 110,
+     "CASE": 257,
+     "COOLER": 161,
+     "STORAGE": 52
+    },
+    "seconds_median": 13.964508078000108
+   },
+   "C_pruning_on": {
+    "status": "OK",
+    "evaluated": 16341,
+    "pruned": 464,
+    "complete": false,
+    "seconds": [
+     1.6602375860002212,
+     1.6617923760004487,
+     1.679294745000334
+    ],
+    "scores": {
+     "PERFORMANCE": 66.1458,
+     "BALANCED": 62.869,
+     "UPGRADE_FRIENDLY": 75.26
+    },
+    "parts": {
+     "PERFORMANCE": {
+      "CPU": "CPU Intel Core i5-12600K (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W)",
+      "MAINBOARD": "H610M-K D4 CSM",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "\u0110\u1ed3 h\u1ecda t\u00edch h\u1ee3p CPU Intel Core i5-12600K (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W) (iGPU)",
+      "CASE": "V\u1ecf m\u00e1y t\u00ednh Xigmatek WIND M",
+      "COOLER": "Qu\u1ea1t T\u1ea3n Nhi\u1ec7t CPU Cooler Master T400i",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "BALANCED": {
+      "CPU": "CPU Intel Core i5-12600K (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W)",
+      "MAINBOARD": "H610M-K D4 CSM",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "\u0110\u1ed3 h\u1ecda t\u00edch h\u1ee3p CPU Intel Core i5-12600K (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W) (iGPU)",
+      "CASE": "V\u1ecf m\u00e1y t\u00ednh Xigmatek WIND M",
+      "COOLER": "Qu\u1ea1t T\u1ea3n Nhi\u1ec7t CPU Cooler Master T400i",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "GSK850 ATX3.1"
+     },
+     "UPGRADE_FRIENDLY": {
+      "CPU": "CPU Intel Core i5-12600K (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W)",
+      "MAINBOARD": "Mainboard Gigabyte B760M D2H DDR4",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "\u0110\u1ed3 h\u1ecda t\u00edch h\u1ee3p CPU Intel Core i5-12600K (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W) (iGPU)",
+      "CASE": "V\u1ecf m\u00e1y t\u00ednh Xigmatek WIND M",
+      "COOLER": "Qu\u1ea1t T\u1ea3n Nhi\u1ec7t CPU Cooler Master T400i",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     }
+    },
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 59,
+     "MAINBOARD": 260,
+     "RAM": 20,
+     "GPU": 60,
+     "PSU": 27,
+     "CASE": 33,
+     "COOLER": 161,
+     "STORAGE": 25
+    },
+    "seconds_median": 1.6617923760004487
+   },
+   "C0_pre_fix_balance_defect": {
+    "status": "OK",
+    "evaluated": 16341,
+    "pruned": 464,
+    "complete": false,
+    "seconds": [
+     1.6618158290002611
+    ],
+    "scores": {
+     "PERFORMANCE": 66.1458,
+     "BALANCED": 62.869,
+     "UPGRADE_FRIENDLY": 75.26
+    },
+    "parts": {
+     "PERFORMANCE": {
+      "CPU": "CPU Intel Core i5-12600K (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W)",
+      "MAINBOARD": "H610M-K D4 CSM",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "\u0110\u1ed3 h\u1ecda t\u00edch h\u1ee3p CPU Intel Core i5-12600K (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W) (iGPU)",
+      "CASE": "V\u1ecf m\u00e1y t\u00ednh Xigmatek WIND M",
+      "COOLER": "Qu\u1ea1t T\u1ea3n Nhi\u1ec7t CPU Cooler Master T400i",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "BALANCED": {
+      "CPU": "CPU Intel Core i5-12600K (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W)",
+      "MAINBOARD": "H610M-K D4 CSM",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "\u0110\u1ed3 h\u1ecda t\u00edch h\u1ee3p CPU Intel Core i5-12600K (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W) (iGPU)",
+      "CASE": "V\u1ecf m\u00e1y t\u00ednh Xigmatek WIND M",
+      "COOLER": "Qu\u1ea1t T\u1ea3n Nhi\u1ec7t CPU Cooler Master T400i",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "GSK850 ATX3.1"
+     },
+     "UPGRADE_FRIENDLY": {
+      "CPU": "CPU Intel Core i5-12600K (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W)",
+      "MAINBOARD": "Mainboard Gigabyte B760M D2H DDR4",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "\u0110\u1ed3 h\u1ecda t\u00edch h\u1ee3p CPU Intel Core i5-12600K (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W) (iGPU)",
+      "CASE": "V\u1ecf m\u00e1y t\u00ednh Xigmatek WIND M",
+      "COOLER": "Qu\u1ea1t T\u1ea3n Nhi\u1ec7t CPU Cooler Master T400i",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     }
+    },
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 59,
+     "MAINBOARD": 260,
+     "RAM": 20,
+     "GPU": 60,
+     "PSU": 27,
+     "CASE": 33,
+     "COOLER": 161,
+     "STORAGE": 25
+    },
+    "seconds_median": 1.6618158290002611
+   },
+   "catalog_counts": {
+    "CPU": 126,
+    "MAINBOARD": 284,
+    "RAM": 63,
+    "GPU": 357,
+    "PSU": 113,
+    "CASE": 260,
+    "COOLER": 161,
+    "STORAGE": 55
+   },
+   "theoretical": 209381355829245600,
+   "scores_equal_when_both_complete": null,
+   "score_gap_pct_on_vs_off": {
+    "PERFORMANCE": 0.04065120510423772,
+    "BALANCED": -0.2844122014908114,
+    "UPGRADE_FRIENDLY": -1.2103281334050642
+   },
+   "speedup_median": 8.40328086689714
+  },
+  {
+   "case_id": "real_proxy_scored-OFFICE_BUDGET-25000000",
+   "family": "real_proxy_scored",
+   "profile": "OFFICE_BUDGET",
+   "budget": 25000000,
+   "B_pruning_off": {
+    "status": "OK",
+    "evaluated": 250000,
+    "pruned": 0,
+    "complete": false,
+    "seconds": [
+     11.295738589000393,
+     10.777647881999656,
+     10.774923425999987
+    ],
+    "scores": {
+     "PERFORMANCE": 64.073,
+     "BALANCED": 60.9044,
+     "UPGRADE_FRIENDLY": 70.92
+    },
+    "parts": {
+     "PERFORMANCE": {
+      "CPU": "CPU Intel Core i5 14400F (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "B760M GAMING DDR4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "GTX 1650 NB 4GD6-V",
+      "CASE": "V\u1ecf GIGABYTE C200 GLASS Gaming Case",
+      "COOLER": "Qu\u1ea1t T\u1ea3n Nhi\u1ec7t CPU Cooler Master T400i",
+      "STORAGE": "HS-SSD-WAVE",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "BALANCED": {
+      "CPU": "CPU Intel Core i5 14400F (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "B760M GAMING DDR4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "GTX 1650 NB 4GD6-V",
+      "CASE": "V\u1ecf GIGABYTE C200 GLASS Gaming Case",
+      "COOLER": "Qu\u1ea1t T\u1ea3n Nhi\u1ec7t CPU Cooler Master T400i",
+      "STORAGE": "\u1ed4 C\u1ee8NG SSD PNY CS1031 500GB M.2 2280 PCIE NVME GEN 3X4 (\u0110\u1eccC 2200MB/S - GHI 1200MB/S)",
+      "PSU": "Ngu\u1ed3n M\u00e1y T\u00ednh Super Flower Leadex VI Platinum Pro 850W PCIe 5.0 Black (80 Plus Platinum)"
+     },
+     "UPGRADE_FRIENDLY": {
+      "CPU": "CPU Intel Core i5 14400F (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "B760M GAMING DDR4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Vga Card Gigabyte GV- N1030D4-2GI",
+      "CASE": "V\u1ecf GIGABYTE C200 GLASS Gaming Case",
+      "COOLER": "Qu\u1ea1t T\u1ea3n Nhi\u1ec7t CPU Cooler Master T400i",
+      "STORAGE": "\u1ed4 C\u1ee8NG SSD PNY CS1031 500GB M.2 2280 PCIE NVME GEN 3X4 (\u0110\u1eccC 2200MB/S - GHI 1200MB/S)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     }
+    },
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 125,
+     "MAINBOARD": 277,
+     "RAM": 54,
+     "GPU": 192,
+     "PSU": 112,
+     "CASE": 258,
+     "COOLER": 161,
+     "STORAGE": 54
+    },
+    "seconds_median": 10.777647881999656
+   },
+   "C_pruning_on": {
+    "status": "OK",
+    "evaluated": 250000,
+    "pruned": 544,
+    "complete": false,
+    "seconds": [
+     11.669822175999798,
+     11.704857610000545,
+     11.70343374499953
+    ],
+    "scores": {
+     "PERFORMANCE": 72.8708,
+     "BALANCED": 67.8089,
+     "UPGRADE_FRIENDLY": 77.12
+    },
+    "parts": {
+     "PERFORMANCE": {
+      "CPU": "i5-14600KF",
+      "MAINBOARD": "B760M GAMING DDR4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "GTX 1650 NB 4GD6-V",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "Qu\u1ea1t T\u1ea3n Nhi\u1ec7t CPU Cooler Master T400i",
+      "STORAGE": "HS-SSD-WAVE",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "BALANCED": {
+      "CPU": "i5-14600KF",
+      "MAINBOARD": "B760M GAMING DDR4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "GTX 1650 NB 4GD6-V",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "Qu\u1ea1t T\u1ea3n Nhi\u1ec7t CPU Cooler Master T400i",
+      "STORAGE": "HS-SSD-WAVE",
+      "PSU": "Ngu\u1ed3n M\u00e1y T\u00ednh Super Flower Leadex VI Platinum Pro 850W PCIe 5.0 Black (80 Plus Platinum)"
+     },
+     "UPGRADE_FRIENDLY": {
+      "CPU": "CPU Intel Core i5 14500 - TRAY NEW (Up To 5.0GHz, 14 Nh\u00e2n 20 Lu\u1ed3ng, 24MB Cache, LGA 1700)",
+      "MAINBOARD": "B760M GAMING DDR4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "\u0110\u1ed3 h\u1ecda t\u00edch h\u1ee3p CPU Intel Core i5 14500 - TRAY NEW (Up To 5.0GHz, 14 Nh\u00e2n 20 Lu\u1ed3ng, 24MB Cache, LGA 1700) (iGPU)",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "Qu\u1ea1t T\u1ea3n Nhi\u1ec7t CPU Cooler Master T400i",
+      "STORAGE": "HS-SSD-WAVE",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     }
+    },
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 68,
+     "MAINBOARD": 277,
+     "RAM": 20,
+     "GPU": 75,
+     "PSU": 28,
+     "CASE": 33,
+     "COOLER": 161,
+     "STORAGE": 27
+    },
+    "seconds_median": 11.70343374499953
+   },
+   "C0_pre_fix_balance_defect": {
+    "status": "OK",
+    "evaluated": 250000,
+    "pruned": 544,
+    "complete": false,
+    "seconds": [
+     11.552357376000145
+    ],
+    "scores": {
+     "PERFORMANCE": 72.8708,
+     "BALANCED": 67.8089,
+     "UPGRADE_FRIENDLY": 77.12
+    },
+    "parts": {
+     "PERFORMANCE": {
+      "CPU": "i5-14600KF",
+      "MAINBOARD": "B760M GAMING DDR4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "GTX 1650 NB 4GD6-V",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "Qu\u1ea1t T\u1ea3n Nhi\u1ec7t CPU Cooler Master T400i",
+      "STORAGE": "HS-SSD-WAVE",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "BALANCED": {
+      "CPU": "i5-14600KF",
+      "MAINBOARD": "B760M GAMING DDR4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "GTX 1650 NB 4GD6-V",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "Qu\u1ea1t T\u1ea3n Nhi\u1ec7t CPU Cooler Master T400i",
+      "STORAGE": "HS-SSD-WAVE",
+      "PSU": "Ngu\u1ed3n M\u00e1y T\u00ednh Super Flower Leadex VI Platinum Pro 850W PCIe 5.0 Black (80 Plus Platinum)"
+     },
+     "UPGRADE_FRIENDLY": {
+      "CPU": "CPU Intel Core i5 14500 - TRAY NEW (Up To 5.0GHz, 14 Nh\u00e2n 20 Lu\u1ed3ng, 24MB Cache, LGA 1700)",
+      "MAINBOARD": "B760M GAMING DDR4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "\u0110\u1ed3 h\u1ecda t\u00edch h\u1ee3p CPU Intel Core i5 14500 - TRAY NEW (Up To 5.0GHz, 14 Nh\u00e2n 20 Lu\u1ed3ng, 24MB Cache, LGA 1700) (iGPU)",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "Qu\u1ea1t T\u1ea3n Nhi\u1ec7t CPU Cooler Master T400i",
+      "STORAGE": "HS-SSD-WAVE",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     }
+    },
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 68,
+     "MAINBOARD": 277,
+     "RAM": 20,
+     "GPU": 75,
+     "PSU": 28,
+     "CASE": 33,
+     "COOLER": 161,
+     "STORAGE": 27
+    },
+    "seconds_median": 11.552357376000145
+   },
+   "catalog_counts": {
+    "CPU": 126,
+    "MAINBOARD": 284,
+    "RAM": 63,
+    "GPU": 357,
+    "PSU": 113,
+    "CASE": 260,
+    "COOLER": 161,
+    "STORAGE": 55
+   },
+   "theoretical": 209381355829245600,
+   "scores_equal_when_both_complete": null,
+   "score_gap_pct_on_vs_off": {
+    "PERFORMANCE": -13.73090069139889,
+    "BALANCED": -11.336619357550507,
+    "UPGRADE_FRIENDLY": -8.742244782853923
+   },
+   "speedup_median": 0.9208962187361953
+  },
+  {
+   "case_id": "real_proxy_scored-OFFICE_BUDGET-40000000",
+   "family": "real_proxy_scored",
+   "profile": "OFFICE_BUDGET",
+   "budget": 40000000,
+   "B_pruning_off": {
+    "status": "OK",
+    "evaluated": 250000,
+    "pruned": 0,
+    "complete": false,
+    "seconds": [
+     10.980136408000362,
+     10.998172531999444,
+     11.1878717590007
+    ],
+    "scores": {
+     "PERFORMANCE": 56.6504,
+     "BALANCED": 65.6599,
+     "UPGRADE_FRIENDLY": 93.84
+    },
+    "parts": {
+     "PERFORMANCE": {
+      "CPU": "CPU AMD RYZEN 7 7800X3D (4.2GHZ UP TO 5.0GHZ/105MB/8 CORES 16 THREADS/120W/SOCKET AM5)- TRAY",
+      "MAINBOARD": "PULSE\u00a0B850M WIFI",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "\u0110\u1ed3 h\u1ecda t\u00edch h\u1ee3p CPU AMD RYZEN 7 7800X3D (4.2GHZ UP TO 5.0GHZ/105MB/8 CORES 16 THREADS/120W/SOCKET AM5)- TRAY (iGPU)",
+      "CASE": "V\u1ecf m\u00e1y t\u00ednh NZXT H5 Flow White   (Mid Tower/M\u00e0u Tr\u1eafng)",
+      "COOLER": "AX120 R SE V2 RGB",
+      "STORAGE": "\u1ed4 c\u1ee9ng WD Caviar Blue 1TB 64MB Cache 5400 RPM (WD10EARZ)",
+      "PSU": "SF-850F14RG (BK)"
+     },
+     "BALANCED": {
+      "CPU": "CPU AMD RYZEN 7 7800X3D (4.2GHZ UP TO 5.0GHZ/105MB/8 CORES 16 THREADS/120W/SOCKET AM5)- TRAY",
+      "MAINBOARD": "PULSE\u00a0B850M WIFI",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "\u0110\u1ed3 h\u1ecda t\u00edch h\u1ee3p CPU AMD RYZEN 7 7800X3D (4.2GHZ UP TO 5.0GHZ/105MB/8 CORES 16 THREADS/120W/SOCKET AM5)- TRAY (iGPU)",
+      "CASE": "V\u1ecf m\u00e1y t\u00ednh NZXT H5 Flow White   (Mid Tower/M\u00e0u Tr\u1eafng)",
+      "COOLER": "AX120 R SE V2 RGB",
+      "STORAGE": "SNV3S/500G",
+      "PSU": "SF-1000F14SP(T)"
+     },
+     "UPGRADE_FRIENDLY": {
+      "CPU": "CPU AMD RYZEN 7 7800X3D (4.2GHZ UP TO 5.0GHZ/105MB/8 CORES 16 THREADS/120W/SOCKET AM5)- TRAY",
+      "MAINBOARD": "PULSE\u00a0B850M WIFI",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "\u0110\u1ed3 h\u1ecda t\u00edch h\u1ee3p CPU AMD RYZEN 7 7800X3D (4.2GHZ UP TO 5.0GHZ/105MB/8 CORES 16 THREADS/120W/SOCKET AM5)- TRAY (iGPU)",
+      "CASE": "V\u1ecf m\u00e1y t\u00ednh NZXT H5 Flow White   (Mid Tower/M\u00e0u Tr\u1eafng)",
+      "COOLER": "AX120 R SE V2 RGB",
+      "STORAGE": "SNV3S/500G",
+      "PSU": "SF-850F14RG (BK)"
+     }
+    },
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 126,
+     "MAINBOARD": 282,
+     "RAM": 61,
+     "GPU": 265,
+     "PSU": 113,
+     "CASE": 259,
+     "COOLER": 161,
+     "STORAGE": 55
+    },
+    "seconds_median": 10.998172531999444
+   },
+   "C_pruning_on": {
+    "status": "OK",
+    "evaluated": 250000,
+    "pruned": 580,
+    "complete": false,
+    "seconds": [
+     11.6475234669997,
+     11.587922175999665,
+     11.776616056999956
+    ],
+    "scores": {
+     "PERFORMANCE": 78.8536,
+     "BALANCED": 81.5125,
+     "UPGRADE_FRIENDLY": 98.34
+    },
+    "parts": {
+     "PERFORMANCE": {
+      "CPU": "Ultra 7 265K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "\u0110\u1ed3 h\u1ecda t\u00edch h\u1ee3p Ultra 7 265K (iGPU)",
+      "CASE": "V\u1ecf Case NZXT H710 MATTE (Mid Tower/M\u00e0u Tr\u1eafng)",
+      "COOLER": "AX120 R SE V2 RGB",
+      "STORAGE": "\u1ed4 c\u1ee9ng WD Caviar Blue 1TB 64MB Cache 5400 RPM (WD10EARZ)",
+      "PSU": "Ngu\u1ed3n m\u00e1y t\u00ednh DARKFLASH PMT1050 GOLD - 1050W (80 Plus Gold /ATX3.1/PCI-e 5.1/Full Modular)"
+     },
+     "BALANCED": {
+      "CPU": "Ultra 7 265K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "\u0110\u1ed3 h\u1ecda t\u00edch h\u1ee3p Ultra 7 265K (iGPU)",
+      "CASE": "V\u1ecf Case NZXT H710 MATTE (Mid Tower/M\u00e0u Tr\u1eafng)",
+      "COOLER": "AX120 R SE V2 RGB",
+      "STORAGE": "\u1ed4 c\u1ee9ng WD Caviar Blue 1TB 64MB Cache 5400 RPM (WD10EARZ)",
+      "PSU": "SF-1000F14SP(T)"
+     },
+     "UPGRADE_FRIENDLY": {
+      "CPU": "Ultra 7 265K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "\u0110\u1ed3 h\u1ecda t\u00edch h\u1ee3p Ultra 7 265K (iGPU)",
+      "CASE": "V\u1ecf Case NZXT H710 MATTE (Mid Tower/M\u00e0u Tr\u1eafng)",
+      "COOLER": "AX120 R SE V2 RGB",
+      "STORAGE": "\u1ed4 c\u1ee9ng WD Caviar Blue 1TB 64MB Cache 5400 RPM (WD10EARZ)",
+      "PSU": "Ngu\u1ed3n m\u00e1y t\u00ednh DARKFLASH PMT1050 GOLD - 1050W (80 Plus Gold /ATX3.1/PCI-e 5.1/Full Modular)"
+     }
+    },
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 68,
+     "MAINBOARD": 282,
+     "RAM": 27,
+     "GPU": 114,
+     "PSU": 29,
+     "CASE": 33,
+     "COOLER": 161,
+     "STORAGE": 28
+    },
+    "seconds_median": 11.6475234669997
+   },
+   "C0_pre_fix_balance_defect": {
+    "status": "OK",
+    "evaluated": 250000,
+    "pruned": 580,
+    "complete": false,
+    "seconds": [
+     11.744013241000175
+    ],
+    "scores": {
+     "PERFORMANCE": 78.8536,
+     "BALANCED": 81.5125,
+     "UPGRADE_FRIENDLY": 98.34
+    },
+    "parts": {
+     "PERFORMANCE": {
+      "CPU": "Ultra 7 265K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "\u0110\u1ed3 h\u1ecda t\u00edch h\u1ee3p Ultra 7 265K (iGPU)",
+      "CASE": "V\u1ecf Case NZXT H710 MATTE (Mid Tower/M\u00e0u Tr\u1eafng)",
+      "COOLER": "AX120 R SE V2 RGB",
+      "STORAGE": "\u1ed4 c\u1ee9ng WD Caviar Blue 1TB 64MB Cache 5400 RPM (WD10EARZ)",
+      "PSU": "Ngu\u1ed3n m\u00e1y t\u00ednh DARKFLASH PMT1050 GOLD - 1050W (80 Plus Gold /ATX3.1/PCI-e 5.1/Full Modular)"
+     },
+     "BALANCED": {
+      "CPU": "Ultra 7 265K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "\u0110\u1ed3 h\u1ecda t\u00edch h\u1ee3p Ultra 7 265K (iGPU)",
+      "CASE": "V\u1ecf Case NZXT H710 MATTE (Mid Tower/M\u00e0u Tr\u1eafng)",
+      "COOLER": "AX120 R SE V2 RGB",
+      "STORAGE": "\u1ed4 c\u1ee9ng WD Caviar Blue 1TB 64MB Cache 5400 RPM (WD10EARZ)",
+      "PSU": "SF-1000F14SP(T)"
+     },
+     "UPGRADE_FRIENDLY": {
+      "CPU": "Ultra 7 265K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "\u0110\u1ed3 h\u1ecda t\u00edch h\u1ee3p Ultra 7 265K (iGPU)",
+      "CASE": "V\u1ecf Case NZXT H710 MATTE (Mid Tower/M\u00e0u Tr\u1eafng)",
+      "COOLER": "AX120 R SE V2 RGB",
+      "STORAGE": "\u1ed4 c\u1ee9ng WD Caviar Blue 1TB 64MB Cache 5400 RPM (WD10EARZ)",
+      "PSU": "Ngu\u1ed3n m\u00e1y t\u00ednh DARKFLASH PMT1050 GOLD - 1050W (80 Plus Gold /ATX3.1/PCI-e 5.1/Full Modular)"
+     }
+    },
+    "violations": [],
+    "pool_sizes": {
+     "CPU": 68,
+     "MAINBOARD": 282,
+     "RAM": 27,
+     "GPU": 114,
+     "PSU": 29,
+     "CASE": 33,
+     "COOLER": 161,
+     "STORAGE": 28
+    },
+    "seconds_median": 11.744013241000175
+   },
+   "catalog_counts": {
+    "CPU": 126,
+    "MAINBOARD": 284,
+    "RAM": 63,
+    "GPU": 357,
+    "PSU": 113,
+    "CASE": 260,
+    "COOLER": 161,
+    "STORAGE": 55
+   },
+   "theoretical": 209381355829245600,
+   "scores_equal_when_both_complete": null,
+   "score_gap_pct_on_vs_off": {
+    "PERFORMANCE": -39.19336844929604,
+    "BALANCED": -24.143503112249658,
+    "UPGRADE_FRIENDLY": -4.79539641943734
+   },
+   "speedup_median": 0.9442498710700152
+  }
+ ]
+}

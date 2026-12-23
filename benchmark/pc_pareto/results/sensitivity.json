@@ -1,0 +1,4243 @@
+{
+ "environment": {
+  "python": "3.12.13",
+  "platform": "Linux-7.3.4-300.fc45.x86_64-x86_64-with-glibc2.44",
+  "cpu": "AMD Ryzen 7 7840HS with Radeon 780M Graphics",
+  "logical_cpus": 16,
+  "git_commit": "2c4a56611afb80ef61bc165ea1bcbad48e65c9e4",
+  "git_dirty": true,
+  "default_max_evaluations": 250000,
+  "tie_tolerance": 1e-06
+ },
+ "profile": "GAMING_1440P",
+ "baseline": {
+  "threshold": 25.0,
+  "slope": 0.4,
+  "max_penalty": 12.0,
+  "weights": {
+   "PERFORMANCE": {
+    "gpu_perf": 0.5,
+    "cpu_perf": 0.25,
+    "cost_efficiency": 0.15,
+    "ram_capacity": 0.1
+   },
+   "BALANCED": {
+    "gpu_perf": 0.35,
+    "cpu_perf": 0.2,
+    "psu_quality": 0.15,
+    "platform_longevity": 0.15,
+    "ram_capacity": 0.1,
+    "psu_headroom": 0.05
+   },
+   "UPGRADE_FRIENDLY": {
+    "platform_longevity": 0.35,
+    "ram_slots": 0.2,
+    "psu_headroom": 0.2,
+    "gpu_perf": 0.15,
+    "cpu_perf": 0.1
+   }
+  }
+ },
+ "rows": [
+  {
+   "budget": 20000000,
+   "threshold": 20.0,
+   "gpu_weight_shift": -0.1,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5-12600K - TRAY NEW (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 52.1629,
+     "total_price": 19698000,
+     "cpu_perf": 60.7,
+     "gpu_perf": 52.0,
+     "gap": 8.700000000000003,
+     "gpu_share": 0.4056249365417809,
+     "cpu_share": 0.24824855315260433
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 - Tray (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n GIGABYTE P650SS 650w (80 plus Silver, ATX 3.0)"
+     },
+     "score": 56.05,
+     "total_price": 19839000,
+     "cpu_perf": 58.5,
+     "gpu_perf": 52.0,
+     "gap": 6.5,
+     "gpu_share": 0.4027420736932305,
+     "cpu_share": 0.2515247744341953
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i5-10400 (2.9GHz turbo up to 4.3GHz, 6 nh\u00e2n 12 lu\u1ed3ng, 12MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "B560M DS3H V3",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 67.96,
+     "total_price": 19216000,
+     "cpu_perf": 39.3,
+     "gpu_perf": 52.0,
+     "gap": 12.700000000000003,
+     "gpu_share": 0.4157993338884263,
+     "cpu_share": 0.19769983347210657
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 20000000,
+   "threshold": 20.0,
+   "gpu_weight_shift": -0.05,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5-12600K - TRAY NEW (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 51.7279,
+     "total_price": 19698000,
+     "cpu_perf": 60.7,
+     "gpu_perf": 52.0,
+     "gap": 8.700000000000003,
+     "gpu_share": 0.4056249365417809,
+     "cpu_share": 0.24824855315260433
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 - Tray (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n GIGABYTE P650SS 650w (80 plus Silver, ATX 3.0)"
+     },
+     "score": 55.725,
+     "total_price": 19839000,
+     "cpu_perf": 58.5,
+     "gpu_perf": 52.0,
+     "gap": 6.5,
+     "gpu_share": 0.4027420736932305,
+     "cpu_share": 0.2515247744341953
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i5-10400 (2.9GHz turbo up to 4.3GHz, 6 nh\u00e2n 12 lu\u1ed3ng, 12MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "B560M DS3H V3",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 68.595,
+     "total_price": 19216000,
+     "cpu_perf": 39.3,
+     "gpu_perf": 52.0,
+     "gap": 12.700000000000003,
+     "gpu_share": 0.4157993338884263,
+     "cpu_share": 0.19769983347210657
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 20000000,
+   "threshold": 20.0,
+   "gpu_weight_shift": 0.0,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5-12600K - TRAY NEW (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 51.2929,
+     "total_price": 19698000,
+     "cpu_perf": 60.7,
+     "gpu_perf": 52.0,
+     "gap": 8.700000000000003,
+     "gpu_share": 0.4056249365417809,
+     "cpu_share": 0.24824855315260433
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 - Tray (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n GIGABYTE P650SS 650w (80 plus Silver, ATX 3.0)"
+     },
+     "score": 55.4,
+     "total_price": 19839000,
+     "cpu_perf": 58.5,
+     "gpu_perf": 52.0,
+     "gap": 6.5,
+     "gpu_share": 0.4027420736932305,
+     "cpu_share": 0.2515247744341953
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i5-10400 (2.9GHz turbo up to 4.3GHz, 6 nh\u00e2n 12 lu\u1ed3ng, 12MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "B560M DS3H V3",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 69.23,
+     "total_price": 19216000,
+     "cpu_perf": 39.3,
+     "gpu_perf": 52.0,
+     "gap": 12.700000000000003,
+     "gpu_share": 0.4157993338884263,
+     "cpu_share": 0.19769983347210657
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 20000000,
+   "threshold": 20.0,
+   "gpu_weight_shift": 0.05,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5-12600K - TRAY NEW (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 50.8579,
+     "total_price": 19698000,
+     "cpu_perf": 60.7,
+     "gpu_perf": 52.0,
+     "gap": 8.700000000000003,
+     "gpu_share": 0.4056249365417809,
+     "cpu_share": 0.24824855315260433
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 - Tray (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n GIGABYTE P650SS 650w (80 plus Silver, ATX 3.0)"
+     },
+     "score": 55.075,
+     "total_price": 19839000,
+     "cpu_perf": 58.5,
+     "gpu_perf": 52.0,
+     "gap": 6.5,
+     "gpu_share": 0.4027420736932305,
+     "cpu_share": 0.2515247744341953
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i5-10400 (2.9GHz turbo up to 4.3GHz, 6 nh\u00e2n 12 lu\u1ed3ng, 12MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "B560M DS3H V3",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 69.865,
+     "total_price": 19216000,
+     "cpu_perf": 39.3,
+     "gpu_perf": 52.0,
+     "gap": 12.700000000000003,
+     "gpu_share": 0.4157993338884263,
+     "cpu_share": 0.19769983347210657
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 20000000,
+   "threshold": 20.0,
+   "gpu_weight_shift": 0.1,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5-12600K - TRAY NEW (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 50.4229,
+     "total_price": 19698000,
+     "cpu_perf": 60.7,
+     "gpu_perf": 52.0,
+     "gap": 8.700000000000003,
+     "gpu_share": 0.4056249365417809,
+     "cpu_share": 0.24824855315260433
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 - Tray (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n GIGABYTE P650SS 650w (80 plus Silver, ATX 3.0)"
+     },
+     "score": 54.75,
+     "total_price": 19839000,
+     "cpu_perf": 58.5,
+     "gpu_perf": 52.0,
+     "gap": 6.5,
+     "gpu_share": 0.4027420736932305,
+     "cpu_share": 0.2515247744341953
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i3-10105 - Tray (3.7GHz turbo up to 4.4Ghz, 4 nh\u00e2n 8 lu\u1ed3ng, 6MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "B560M DS3H V3",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 70.5,
+     "total_price": 19007000,
+     "cpu_perf": 34.4,
+     "gpu_perf": 52.0,
+     "gap": 17.6,
+     "gpu_share": 0.4203714421002788,
+     "cpu_share": 0.18887778186983742
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": false
+   }
+  },
+  {
+   "budget": 20000000,
+   "threshold": 25.0,
+   "gpu_weight_shift": -0.1,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5-12600K - TRAY NEW (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 52.1629,
+     "total_price": 19698000,
+     "cpu_perf": 60.7,
+     "gpu_perf": 52.0,
+     "gap": 8.700000000000003,
+     "gpu_share": 0.4056249365417809,
+     "cpu_share": 0.24824855315260433
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 - Tray (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n GIGABYTE P650SS 650w (80 plus Silver, ATX 3.0)"
+     },
+     "score": 56.05,
+     "total_price": 19839000,
+     "cpu_perf": 58.5,
+     "gpu_perf": 52.0,
+     "gap": 6.5,
+     "gpu_share": 0.4027420736932305,
+     "cpu_share": 0.2515247744341953
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i5-10400 (2.9GHz turbo up to 4.3GHz, 6 nh\u00e2n 12 lu\u1ed3ng, 12MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "B560M DS3H V3",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 67.96,
+     "total_price": 19216000,
+     "cpu_perf": 39.3,
+     "gpu_perf": 52.0,
+     "gap": 12.700000000000003,
+     "gpu_share": 0.4157993338884263,
+     "cpu_share": 0.19769983347210657
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 20000000,
+   "threshold": 25.0,
+   "gpu_weight_shift": -0.05,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5-12600K - TRAY NEW (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 51.7279,
+     "total_price": 19698000,
+     "cpu_perf": 60.7,
+     "gpu_perf": 52.0,
+     "gap": 8.700000000000003,
+     "gpu_share": 0.4056249365417809,
+     "cpu_share": 0.24824855315260433
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 - Tray (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n GIGABYTE P650SS 650w (80 plus Silver, ATX 3.0)"
+     },
+     "score": 55.725,
+     "total_price": 19839000,
+     "cpu_perf": 58.5,
+     "gpu_perf": 52.0,
+     "gap": 6.5,
+     "gpu_share": 0.4027420736932305,
+     "cpu_share": 0.2515247744341953
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i5-10400 (2.9GHz turbo up to 4.3GHz, 6 nh\u00e2n 12 lu\u1ed3ng, 12MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "B560M DS3H V3",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 68.595,
+     "total_price": 19216000,
+     "cpu_perf": 39.3,
+     "gpu_perf": 52.0,
+     "gap": 12.700000000000003,
+     "gpu_share": 0.4157993338884263,
+     "cpu_share": 0.19769983347210657
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 20000000,
+   "threshold": 25.0,
+   "gpu_weight_shift": 0.0,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5-12600K - TRAY NEW (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 51.2929,
+     "total_price": 19698000,
+     "cpu_perf": 60.7,
+     "gpu_perf": 52.0,
+     "gap": 8.700000000000003,
+     "gpu_share": 0.4056249365417809,
+     "cpu_share": 0.24824855315260433
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 - Tray (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n GIGABYTE P650SS 650w (80 plus Silver, ATX 3.0)"
+     },
+     "score": 55.4,
+     "total_price": 19839000,
+     "cpu_perf": 58.5,
+     "gpu_perf": 52.0,
+     "gap": 6.5,
+     "gpu_share": 0.4027420736932305,
+     "cpu_share": 0.2515247744341953
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i5-10400 (2.9GHz turbo up to 4.3GHz, 6 nh\u00e2n 12 lu\u1ed3ng, 12MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "B560M DS3H V3",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 69.23,
+     "total_price": 19216000,
+     "cpu_perf": 39.3,
+     "gpu_perf": 52.0,
+     "gap": 12.700000000000003,
+     "gpu_share": 0.4157993338884263,
+     "cpu_share": 0.19769983347210657
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 20000000,
+   "threshold": 25.0,
+   "gpu_weight_shift": 0.05,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5-12600K - TRAY NEW (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 50.8579,
+     "total_price": 19698000,
+     "cpu_perf": 60.7,
+     "gpu_perf": 52.0,
+     "gap": 8.700000000000003,
+     "gpu_share": 0.4056249365417809,
+     "cpu_share": 0.24824855315260433
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 - Tray (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n GIGABYTE P650SS 650w (80 plus Silver, ATX 3.0)"
+     },
+     "score": 55.075,
+     "total_price": 19839000,
+     "cpu_perf": 58.5,
+     "gpu_perf": 52.0,
+     "gap": 6.5,
+     "gpu_share": 0.4027420736932305,
+     "cpu_share": 0.2515247744341953
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i5-10400 (2.9GHz turbo up to 4.3GHz, 6 nh\u00e2n 12 lu\u1ed3ng, 12MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "B560M DS3H V3",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 69.865,
+     "total_price": 19216000,
+     "cpu_perf": 39.3,
+     "gpu_perf": 52.0,
+     "gap": 12.700000000000003,
+     "gpu_share": 0.4157993338884263,
+     "cpu_share": 0.19769983347210657
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 20000000,
+   "threshold": 25.0,
+   "gpu_weight_shift": 0.1,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5-12600K - TRAY NEW (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 50.4229,
+     "total_price": 19698000,
+     "cpu_perf": 60.7,
+     "gpu_perf": 52.0,
+     "gap": 8.700000000000003,
+     "gpu_share": 0.4056249365417809,
+     "cpu_share": 0.24824855315260433
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 - Tray (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n GIGABYTE P650SS 650w (80 plus Silver, ATX 3.0)"
+     },
+     "score": 54.75,
+     "total_price": 19839000,
+     "cpu_perf": 58.5,
+     "gpu_perf": 52.0,
+     "gap": 6.5,
+     "gpu_share": 0.4027420736932305,
+     "cpu_share": 0.2515247744341953
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i3-10105 - Tray (3.7GHz turbo up to 4.4Ghz, 4 nh\u00e2n 8 lu\u1ed3ng, 6MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "B560M DS3H V3",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 70.5,
+     "total_price": 19007000,
+     "cpu_perf": 34.4,
+     "gpu_perf": 52.0,
+     "gap": 17.6,
+     "gpu_share": 0.4203714421002788,
+     "cpu_share": 0.18887778186983742
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": false
+   }
+  },
+  {
+   "budget": 20000000,
+   "threshold": 30.0,
+   "gpu_weight_shift": -0.1,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5-12600K - TRAY NEW (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 52.1629,
+     "total_price": 19698000,
+     "cpu_perf": 60.7,
+     "gpu_perf": 52.0,
+     "gap": 8.700000000000003,
+     "gpu_share": 0.4056249365417809,
+     "cpu_share": 0.24824855315260433
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 - Tray (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n GIGABYTE P650SS 650w (80 plus Silver, ATX 3.0)"
+     },
+     "score": 56.05,
+     "total_price": 19839000,
+     "cpu_perf": 58.5,
+     "gpu_perf": 52.0,
+     "gap": 6.5,
+     "gpu_share": 0.4027420736932305,
+     "cpu_share": 0.2515247744341953
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i5-10400 (2.9GHz turbo up to 4.3GHz, 6 nh\u00e2n 12 lu\u1ed3ng, 12MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "B560M DS3H V3",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 67.96,
+     "total_price": 19216000,
+     "cpu_perf": 39.3,
+     "gpu_perf": 52.0,
+     "gap": 12.700000000000003,
+     "gpu_share": 0.4157993338884263,
+     "cpu_share": 0.19769983347210657
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 20000000,
+   "threshold": 30.0,
+   "gpu_weight_shift": -0.05,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5-12600K - TRAY NEW (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 51.7279,
+     "total_price": 19698000,
+     "cpu_perf": 60.7,
+     "gpu_perf": 52.0,
+     "gap": 8.700000000000003,
+     "gpu_share": 0.4056249365417809,
+     "cpu_share": 0.24824855315260433
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 - Tray (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n GIGABYTE P650SS 650w (80 plus Silver, ATX 3.0)"
+     },
+     "score": 55.725,
+     "total_price": 19839000,
+     "cpu_perf": 58.5,
+     "gpu_perf": 52.0,
+     "gap": 6.5,
+     "gpu_share": 0.4027420736932305,
+     "cpu_share": 0.2515247744341953
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i5-10400 (2.9GHz turbo up to 4.3GHz, 6 nh\u00e2n 12 lu\u1ed3ng, 12MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "B560M DS3H V3",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 68.595,
+     "total_price": 19216000,
+     "cpu_perf": 39.3,
+     "gpu_perf": 52.0,
+     "gap": 12.700000000000003,
+     "gpu_share": 0.4157993338884263,
+     "cpu_share": 0.19769983347210657
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 20000000,
+   "threshold": 30.0,
+   "gpu_weight_shift": 0.0,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5-12600K - TRAY NEW (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 51.2929,
+     "total_price": 19698000,
+     "cpu_perf": 60.7,
+     "gpu_perf": 52.0,
+     "gap": 8.700000000000003,
+     "gpu_share": 0.4056249365417809,
+     "cpu_share": 0.24824855315260433
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 - Tray (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n GIGABYTE P650SS 650w (80 plus Silver, ATX 3.0)"
+     },
+     "score": 55.4,
+     "total_price": 19839000,
+     "cpu_perf": 58.5,
+     "gpu_perf": 52.0,
+     "gap": 6.5,
+     "gpu_share": 0.4027420736932305,
+     "cpu_share": 0.2515247744341953
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i5-10400 (2.9GHz turbo up to 4.3GHz, 6 nh\u00e2n 12 lu\u1ed3ng, 12MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "B560M DS3H V3",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 69.23,
+     "total_price": 19216000,
+     "cpu_perf": 39.3,
+     "gpu_perf": 52.0,
+     "gap": 12.700000000000003,
+     "gpu_share": 0.4157993338884263,
+     "cpu_share": 0.19769983347210657
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 20000000,
+   "threshold": 30.0,
+   "gpu_weight_shift": 0.05,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5-12600K - TRAY NEW (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 50.8579,
+     "total_price": 19698000,
+     "cpu_perf": 60.7,
+     "gpu_perf": 52.0,
+     "gap": 8.700000000000003,
+     "gpu_share": 0.4056249365417809,
+     "cpu_share": 0.24824855315260433
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 - Tray (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n GIGABYTE P650SS 650w (80 plus Silver, ATX 3.0)"
+     },
+     "score": 55.075,
+     "total_price": 19839000,
+     "cpu_perf": 58.5,
+     "gpu_perf": 52.0,
+     "gap": 6.5,
+     "gpu_share": 0.4027420736932305,
+     "cpu_share": 0.2515247744341953
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i5-10400 (2.9GHz turbo up to 4.3GHz, 6 nh\u00e2n 12 lu\u1ed3ng, 12MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "B560M DS3H V3",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 69.865,
+     "total_price": 19216000,
+     "cpu_perf": 39.3,
+     "gpu_perf": 52.0,
+     "gap": 12.700000000000003,
+     "gpu_share": 0.4157993338884263,
+     "cpu_share": 0.19769983347210657
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 20000000,
+   "threshold": 30.0,
+   "gpu_weight_shift": 0.1,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5-12600K - TRAY NEW (3.7GHz turbo up to 4.9Ghz, 10 nh\u00e2n 16 lu\u1ed3ng, 20MB Cache, 125W)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 50.4229,
+     "total_price": 19698000,
+     "cpu_perf": 60.7,
+     "gpu_perf": 52.0,
+     "gap": 8.700000000000003,
+     "gpu_share": 0.4056249365417809,
+     "cpu_share": 0.24824855315260433
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 - Tray (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard DarkFlash H610M-VGD-V1",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n GIGABYTE P650SS 650w (80 plus Silver, ATX 3.0)"
+     },
+     "score": 54.75,
+     "total_price": 19839000,
+     "cpu_perf": 58.5,
+     "gpu_perf": 52.0,
+     "gap": 6.5,
+     "gpu_share": 0.4027420736932305,
+     "cpu_share": 0.2515247744341953
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i3-10105 - Tray (3.7GHz turbo up to 4.4Ghz, 4 nh\u00e2n 8 lu\u1ed3ng, 6MB Cache, 65W) - Socket Intel LGA 1200",
+      "MAINBOARD": "B560M DS3H V3",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh Gigabyte Radeon RX 7600 Gaming OC 8GB",
+      "CASE": "Endorphin M II 3F",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed CPU RGB Jonsbo CR-1000",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD VSP 860G SATA III 2.5\" 256GB",
+      "PSU": "Ngu\u1ed3n Antec Zen 700-Non Modular"
+     },
+     "score": 70.5,
+     "total_price": 19007000,
+     "cpu_perf": 34.4,
+     "gpu_perf": 52.0,
+     "gap": 17.6,
+     "gpu_share": 0.4203714421002788,
+     "cpu_share": 0.18887778186983742
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": false
+   }
+  },
+  {
+   "budget": 30000000,
+   "threshold": 20.0,
+   "gpu_weight_shift": -0.1,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 59.6427,
+     "total_price": 29879000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.4916496536028649,
+     "cpu_share": 0.15361959904949965
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 62.1544,
+     "total_price": 29939000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.49066435084672166,
+     "cpu_share": 0.15331173385884633
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard Gigabyte B760M D2H DDR4",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh SAPPHIRE PULSE AMD RADEON RX 9060 XT GAMING 16GB",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 68.915,
+     "total_price": 29469000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 66.3,
+     "gap": 8.299999999999997,
+     "gpu_share": 0.5083307882859954,
+     "cpu_share": 0.15575689707828566
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 30000000,
+   "threshold": 20.0,
+   "gpu_weight_shift": -0.05,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 60.1677,
+     "total_price": 29879000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.4916496536028649,
+     "cpu_share": 0.15361959904949965
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 62.6794,
+     "total_price": 29939000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.49066435084672166,
+     "cpu_share": 0.15331173385884633
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard Gigabyte B760M D2H DDR4",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh SAPPHIRE PULSE AMD RADEON RX 9060 XT GAMING 16GB",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 69.33,
+     "total_price": 29469000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 66.3,
+     "gap": 8.299999999999997,
+     "gpu_share": 0.5083307882859954,
+     "cpu_share": 0.15575689707828566
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 30000000,
+   "threshold": 20.0,
+   "gpu_weight_shift": 0.0,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 60.6927,
+     "total_price": 29879000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.4916496536028649,
+     "cpu_share": 0.15361959904949965
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 63.2044,
+     "total_price": 29939000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.49066435084672166,
+     "cpu_share": 0.15331173385884633
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard Gigabyte B760M D2H DDR4",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh SAPPHIRE PULSE AMD RADEON RX 9060 XT GAMING 16GB",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 69.745,
+     "total_price": 29469000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 66.3,
+     "gap": 8.299999999999997,
+     "gpu_share": 0.5083307882859954,
+     "cpu_share": 0.15575689707828566
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 30000000,
+   "threshold": 20.0,
+   "gpu_weight_shift": 0.05,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 61.2177,
+     "total_price": 29879000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.4916496536028649,
+     "cpu_share": 0.15361959904949965
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 63.7294,
+     "total_price": 29939000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.49066435084672166,
+     "cpu_share": 0.15331173385884633
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard Gigabyte B760M D2H DDR4",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh SAPPHIRE PULSE AMD RADEON RX 9060 XT GAMING 16GB",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 70.16,
+     "total_price": 29469000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 66.3,
+     "gap": 8.299999999999997,
+     "gpu_share": 0.5083307882859954,
+     "cpu_share": 0.15575689707828566
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 30000000,
+   "threshold": 20.0,
+   "gpu_weight_shift": 0.1,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 61.7427,
+     "total_price": 29879000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.4916496536028649,
+     "cpu_share": 0.15361959904949965
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 64.2544,
+     "total_price": 29939000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.49066435084672166,
+     "cpu_share": 0.15331173385884633
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard Gigabyte B760M D2H DDR4",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh SAPPHIRE PULSE AMD RADEON RX 9060 XT GAMING 16GB",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 70.575,
+     "total_price": 29469000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 66.3,
+     "gap": 8.299999999999997,
+     "gpu_share": 0.5083307882859954,
+     "cpu_share": 0.15575689707828566
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 30000000,
+   "threshold": 25.0,
+   "gpu_weight_shift": -0.1,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 59.6427,
+     "total_price": 29879000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.4916496536028649,
+     "cpu_share": 0.15361959904949965
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 62.1544,
+     "total_price": 29939000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.49066435084672166,
+     "cpu_share": 0.15331173385884633
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard Gigabyte B760M D2H DDR4",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh SAPPHIRE PULSE AMD RADEON RX 9060 XT GAMING 16GB",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 68.915,
+     "total_price": 29469000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 66.3,
+     "gap": 8.299999999999997,
+     "gpu_share": 0.5083307882859954,
+     "cpu_share": 0.15575689707828566
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 30000000,
+   "threshold": 25.0,
+   "gpu_weight_shift": -0.05,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 60.1677,
+     "total_price": 29879000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.4916496536028649,
+     "cpu_share": 0.15361959904949965
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 62.6794,
+     "total_price": 29939000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.49066435084672166,
+     "cpu_share": 0.15331173385884633
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard Gigabyte B760M D2H DDR4",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh SAPPHIRE PULSE AMD RADEON RX 9060 XT GAMING 16GB",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 69.33,
+     "total_price": 29469000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 66.3,
+     "gap": 8.299999999999997,
+     "gpu_share": 0.5083307882859954,
+     "cpu_share": 0.15575689707828566
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 30000000,
+   "threshold": 25.0,
+   "gpu_weight_shift": 0.0,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 60.6927,
+     "total_price": 29879000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.4916496536028649,
+     "cpu_share": 0.15361959904949965
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 63.2044,
+     "total_price": 29939000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.49066435084672166,
+     "cpu_share": 0.15331173385884633
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard Gigabyte B760M D2H DDR4",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh SAPPHIRE PULSE AMD RADEON RX 9060 XT GAMING 16GB",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 69.745,
+     "total_price": 29469000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 66.3,
+     "gap": 8.299999999999997,
+     "gpu_share": 0.5083307882859954,
+     "cpu_share": 0.15575689707828566
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 30000000,
+   "threshold": 25.0,
+   "gpu_weight_shift": 0.05,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 61.2177,
+     "total_price": 29879000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.4916496536028649,
+     "cpu_share": 0.15361959904949965
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 63.7294,
+     "total_price": 29939000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.49066435084672166,
+     "cpu_share": 0.15331173385884633
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard Gigabyte B760M D2H DDR4",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh SAPPHIRE PULSE AMD RADEON RX 9060 XT GAMING 16GB",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 70.16,
+     "total_price": 29469000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 66.3,
+     "gap": 8.299999999999997,
+     "gpu_share": 0.5083307882859954,
+     "cpu_share": 0.15575689707828566
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 30000000,
+   "threshold": 25.0,
+   "gpu_weight_shift": 0.1,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 61.7427,
+     "total_price": 29879000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.4916496536028649,
+     "cpu_share": 0.15361959904949965
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 64.2544,
+     "total_price": 29939000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.49066435084672166,
+     "cpu_share": 0.15331173385884633
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard Gigabyte B760M D2H DDR4",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh SAPPHIRE PULSE AMD RADEON RX 9060 XT GAMING 16GB",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 70.575,
+     "total_price": 29469000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 66.3,
+     "gap": 8.299999999999997,
+     "gpu_share": 0.5083307882859954,
+     "cpu_share": 0.15575689707828566
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 30000000,
+   "threshold": 30.0,
+   "gpu_weight_shift": -0.1,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 59.6427,
+     "total_price": 29879000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.4916496536028649,
+     "cpu_share": 0.15361959904949965
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 62.1544,
+     "total_price": 29939000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.49066435084672166,
+     "cpu_share": 0.15331173385884633
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard Gigabyte B760M D2H DDR4",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh SAPPHIRE PULSE AMD RADEON RX 9060 XT GAMING 16GB",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 68.915,
+     "total_price": 29469000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 66.3,
+     "gap": 8.299999999999997,
+     "gpu_share": 0.5083307882859954,
+     "cpu_share": 0.15575689707828566
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 30000000,
+   "threshold": 30.0,
+   "gpu_weight_shift": -0.05,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 60.1677,
+     "total_price": 29879000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.4916496536028649,
+     "cpu_share": 0.15361959904949965
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 62.6794,
+     "total_price": 29939000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.49066435084672166,
+     "cpu_share": 0.15331173385884633
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard Gigabyte B760M D2H DDR4",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh SAPPHIRE PULSE AMD RADEON RX 9060 XT GAMING 16GB",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 69.33,
+     "total_price": 29469000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 66.3,
+     "gap": 8.299999999999997,
+     "gpu_share": 0.5083307882859954,
+     "cpu_share": 0.15575689707828566
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 30000000,
+   "threshold": 30.0,
+   "gpu_weight_shift": 0.0,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 60.6927,
+     "total_price": 29879000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.4916496536028649,
+     "cpu_share": 0.15361959904949965
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 63.2044,
+     "total_price": 29939000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.49066435084672166,
+     "cpu_share": 0.15331173385884633
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard Gigabyte B760M D2H DDR4",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh SAPPHIRE PULSE AMD RADEON RX 9060 XT GAMING 16GB",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 69.745,
+     "total_price": 29469000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 66.3,
+     "gap": 8.299999999999997,
+     "gpu_share": 0.5083307882859954,
+     "cpu_share": 0.15575689707828566
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 30000000,
+   "threshold": 30.0,
+   "gpu_weight_shift": 0.05,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 61.2177,
+     "total_price": 29879000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.4916496536028649,
+     "cpu_share": 0.15361959904949965
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 63.7294,
+     "total_price": 29939000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.49066435084672166,
+     "cpu_share": 0.15331173385884633
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard Gigabyte B760M D2H DDR4",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh SAPPHIRE PULSE AMD RADEON RX 9060 XT GAMING 16GB",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 70.16,
+     "total_price": 29469000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 66.3,
+     "gap": 8.299999999999997,
+     "gpu_share": 0.5083307882859954,
+     "cpu_share": 0.15575689707828566
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 30000000,
+   "threshold": 30.0,
+   "gpu_weight_shift": 0.1,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 61.7427,
+     "total_price": 29879000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.4916496536028649,
+     "cpu_share": 0.15361959904949965
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "PRIME B760M-F D4",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh NEO FORZA GeForce RTX 3080 10GB LHR GDDR6X",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 64.2544,
+     "total_price": 29939000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 68.5,
+     "gap": 10.5,
+     "gpu_share": 0.49066435084672166,
+     "cpu_share": 0.15331173385884633
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core i5 14400F - TRAY (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "Mainboard Gigabyte B760M D2H DDR4",
+      "RAM": "TLZGD48G3200HC16F01",
+      "GPU": "Card m\u00e0n h\u00ecnh SAPPHIRE PULSE AMD RADEON RX 9060 XT GAMING 16GB",
+      "CASE": "V\u1ecf case AIGO C218M WHITE (mATX/m\u00e0u tr\u1eafng/kh\u00f4ng fan)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed ID-Cooling CPU SE-224-XT ARGB V3",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "VITA-850BD"
+     },
+     "score": 70.575,
+     "total_price": 29469000,
+     "cpu_perf": 58.0,
+     "gpu_perf": 66.3,
+     "gap": 8.299999999999997,
+     "gpu_share": 0.5083307882859954,
+     "cpu_share": 0.15575689707828566
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 40000000,
+   "threshold": 20.0,
+   "gpu_weight_shift": -0.1,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 63.3193,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n M\u00e1y T\u00ednh Super Flower Leadex VI Platinum Pro 850W PCIe 5.0 Black (80 Plus Platinum)"
+     },
+     "score": 67.155,
+     "total_price": 36159000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.43391686716999917,
+     "cpu_share": 0.1742028264055975
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 69.655,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 40000000,
+   "threshold": 20.0,
+   "gpu_weight_shift": -0.05,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 64.1993,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n M\u00e1y T\u00ednh Super Flower Leadex VI Platinum Pro 850W PCIe 5.0 Black (80 Plus Platinum)"
+     },
+     "score": 68.035,
+     "total_price": 36159000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.43391686716999917,
+     "cpu_share": 0.1742028264055975
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 70.535,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 40000000,
+   "threshold": 20.0,
+   "gpu_weight_shift": 0.0,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 65.0793,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n M\u00e1y T\u00ednh Super Flower Leadex VI Platinum Pro 850W PCIe 5.0 Black (80 Plus Platinum)"
+     },
+     "score": 68.915,
+     "total_price": 36159000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.43391686716999917,
+     "cpu_share": 0.1742028264055975
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 71.415,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 40000000,
+   "threshold": 20.0,
+   "gpu_weight_shift": 0.05,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 65.9593,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n M\u00e1y T\u00ednh Super Flower Leadex VI Platinum Pro 850W PCIe 5.0 Black (80 Plus Platinum)"
+     },
+     "score": 69.795,
+     "total_price": 36159000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.43391686716999917,
+     "cpu_share": 0.1742028264055975
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 72.295,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 40000000,
+   "threshold": 20.0,
+   "gpu_weight_shift": 0.1,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 66.8393,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n M\u00e1y T\u00ednh Super Flower Leadex VI Platinum Pro 850W PCIe 5.0 Black (80 Plus Platinum)"
+     },
+     "score": 70.675,
+     "total_price": 36159000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.43391686716999917,
+     "cpu_share": 0.1742028264055975
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 73.175,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 40000000,
+   "threshold": 25.0,
+   "gpu_weight_shift": -0.1,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 63.3193,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n M\u00e1y T\u00ednh Super Flower Leadex VI Platinum Pro 850W PCIe 5.0 Black (80 Plus Platinum)"
+     },
+     "score": 67.155,
+     "total_price": 36159000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.43391686716999917,
+     "cpu_share": 0.1742028264055975
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 69.655,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 40000000,
+   "threshold": 25.0,
+   "gpu_weight_shift": -0.05,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 64.1993,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n M\u00e1y T\u00ednh Super Flower Leadex VI Platinum Pro 850W PCIe 5.0 Black (80 Plus Platinum)"
+     },
+     "score": 68.035,
+     "total_price": 36159000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.43391686716999917,
+     "cpu_share": 0.1742028264055975
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 70.535,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 40000000,
+   "threshold": 25.0,
+   "gpu_weight_shift": 0.0,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 65.0793,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n M\u00e1y T\u00ednh Super Flower Leadex VI Platinum Pro 850W PCIe 5.0 Black (80 Plus Platinum)"
+     },
+     "score": 68.915,
+     "total_price": 36159000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.43391686716999917,
+     "cpu_share": 0.1742028264055975
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 71.415,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 40000000,
+   "threshold": 25.0,
+   "gpu_weight_shift": 0.05,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 65.9593,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n M\u00e1y T\u00ednh Super Flower Leadex VI Platinum Pro 850W PCIe 5.0 Black (80 Plus Platinum)"
+     },
+     "score": 69.795,
+     "total_price": 36159000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.43391686716999917,
+     "cpu_share": 0.1742028264055975
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 72.295,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 40000000,
+   "threshold": 25.0,
+   "gpu_weight_shift": 0.1,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 66.8393,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n M\u00e1y T\u00ednh Super Flower Leadex VI Platinum Pro 850W PCIe 5.0 Black (80 Plus Platinum)"
+     },
+     "score": 70.675,
+     "total_price": 36159000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.43391686716999917,
+     "cpu_share": 0.1742028264055975
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 73.175,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 40000000,
+   "threshold": 30.0,
+   "gpu_weight_shift": -0.1,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 63.3193,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n M\u00e1y T\u00ednh Super Flower Leadex VI Platinum Pro 850W PCIe 5.0 Black (80 Plus Platinum)"
+     },
+     "score": 67.155,
+     "total_price": 36159000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.43391686716999917,
+     "cpu_share": 0.1742028264055975
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 69.655,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 40000000,
+   "threshold": 30.0,
+   "gpu_weight_shift": -0.05,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 64.1993,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n M\u00e1y T\u00ednh Super Flower Leadex VI Platinum Pro 850W PCIe 5.0 Black (80 Plus Platinum)"
+     },
+     "score": 68.035,
+     "total_price": 36159000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.43391686716999917,
+     "cpu_share": 0.1742028264055975
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 70.535,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 40000000,
+   "threshold": 30.0,
+   "gpu_weight_shift": 0.0,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 65.0793,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n M\u00e1y T\u00ednh Super Flower Leadex VI Platinum Pro 850W PCIe 5.0 Black (80 Plus Platinum)"
+     },
+     "score": 68.915,
+     "total_price": 36159000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.43391686716999917,
+     "cpu_share": 0.1742028264055975
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 71.415,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 40000000,
+   "threshold": 30.0,
+   "gpu_weight_shift": 0.05,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 65.9593,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n M\u00e1y T\u00ednh Super Flower Leadex VI Platinum Pro 850W PCIe 5.0 Black (80 Plus Platinum)"
+     },
+     "score": 69.795,
+     "total_price": 36159000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.43391686716999917,
+     "cpu_share": 0.1742028264055975
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 72.295,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 40000000,
+   "threshold": 30.0,
+   "gpu_weight_shift": 0.1,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 66.8393,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n M\u00e1y T\u00ednh Super Flower Leadex VI Platinum Pro 850W PCIe 5.0 Black (80 Plus Platinum)"
+     },
+     "score": 70.675,
+     "total_price": 36159000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.43391686716999917,
+     "cpu_share": 0.1742028264055975
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "CPU Intel Core I5 14400 (Up To 4.70GHz, 10 Nh\u00e2n 16 Lu\u1ed3ng, 20MB Cache, LGA 1700)",
+      "MAINBOARD": "BATTLE-AX B760M-PLUS WIFI V21",
+      "RAM": "Ram SSTC 16GB DDR4 3200MHz AMD/Intel (U3200A-C22)",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7800 XT Phantom Gaming 16GB OC",
+      "CASE": "Jonsbo D400 White",
+      "COOLER": "T\u1ea3n nhi\u1ec7t kh\u00ed Deepcool AG620 ARGB Dual Tower WH",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD HIKSEMI HS-SSD-WAVE(S) 512G (SATA3/ 2.5Inch/ 530MB/s/ 450MB/s)",
+      "PSU": "Ngu\u1ed3n Gamdias Helious M2-850B 850W Black - 80 Plus Silver (PSUHELIM2850GA)"
+     },
+     "score": 73.175,
+     "total_price": 34319000,
+     "cpu_perf": 59.1,
+     "gpu_perf": 76.7,
+     "gap": 17.6,
+     "gpu_share": 0.4571811532970075,
+     "cpu_share": 0.18354264401643405
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 60000000,
+   "threshold": 20.0,
+   "gpu_weight_shift": -0.1,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n m\u00e1y t\u00ednh DARKFLASH PMT1050 GOLD - 1050W (80 Plus Gold /ATX3.1/PCI-e 5.1/Full Modular)"
+     },
+     "score": 74.2355,
+     "total_price": 53029000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.49010918553998756,
+     "cpu_share": 0.1374719493107545
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "SF-1000F14SP(T)"
+     },
+     "score": 83.245,
+     "total_price": 55429000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.468888127153656,
+     "cpu_share": 0.13151960165256454
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7900 XTX Phantom Gaming 24GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n Thermaltake TOUGHPOWER GT 1200W (80 Plus Gold | ATX 3.1 | PCIe 5.1 | Full Modular)"
+     },
+     "score": 90.88,
+     "total_price": 57629000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 92.0,
+     "gap": 18.700000000000003,
+     "gpu_share": 0.5203977164274931,
+     "cpu_share": 0.12649881136233493
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 60000000,
+   "threshold": 20.0,
+   "gpu_weight_shift": -0.05,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n m\u00e1y t\u00ednh DARKFLASH PMT1050 GOLD - 1050W (80 Plus Gold /ATX3.1/PCI-e 5.1/Full Modular)"
+     },
+     "score": 75.1255,
+     "total_price": 53029000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.49010918553998756,
+     "cpu_share": 0.1374719493107545
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "SF-1000F14SP(T)"
+     },
+     "score": 84.135,
+     "total_price": 55429000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.468888127153656,
+     "cpu_share": 0.13151960165256454
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7900 XTX Phantom Gaming 24GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n Thermaltake TOUGHPOWER GT 1200W (80 Plus Gold | ATX 3.1 | PCIe 5.1 | Full Modular)"
+     },
+     "score": 91.785,
+     "total_price": 57629000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 92.0,
+     "gap": 18.700000000000003,
+     "gpu_share": 0.5203977164274931,
+     "cpu_share": 0.12649881136233493
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 60000000,
+   "threshold": 20.0,
+   "gpu_weight_shift": 0.0,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n m\u00e1y t\u00ednh DARKFLASH PMT1050 GOLD - 1050W (80 Plus Gold /ATX3.1/PCI-e 5.1/Full Modular)"
+     },
+     "score": 76.0155,
+     "total_price": 53029000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.49010918553998756,
+     "cpu_share": 0.1374719493107545
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "SF-1000F14SP(T)"
+     },
+     "score": 85.025,
+     "total_price": 55429000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.468888127153656,
+     "cpu_share": 0.13151960165256454
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7900 XTX Phantom Gaming 24GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n Thermaltake TOUGHPOWER GT 1200W (80 Plus Gold | ATX 3.1 | PCIe 5.1 | Full Modular)"
+     },
+     "score": 92.69,
+     "total_price": 57629000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 92.0,
+     "gap": 18.700000000000003,
+     "gpu_share": 0.5203977164274931,
+     "cpu_share": 0.12649881136233493
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 60000000,
+   "threshold": 20.0,
+   "gpu_weight_shift": 0.05,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n m\u00e1y t\u00ednh DARKFLASH PMT1050 GOLD - 1050W (80 Plus Gold /ATX3.1/PCI-e 5.1/Full Modular)"
+     },
+     "score": 76.9055,
+     "total_price": 53029000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.49010918553998756,
+     "cpu_share": 0.1374719493107545
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "SF-1000F14SP(T)"
+     },
+     "score": 85.915,
+     "total_price": 55429000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.468888127153656,
+     "cpu_share": 0.13151960165256454
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7900 XTX Phantom Gaming 24GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n Thermaltake TOUGHPOWER GT 1200W (80 Plus Gold | ATX 3.1 | PCIe 5.1 | Full Modular)"
+     },
+     "score": 93.595,
+     "total_price": 57629000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 92.0,
+     "gap": 18.700000000000003,
+     "gpu_share": 0.5203977164274931,
+     "cpu_share": 0.12649881136233493
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 60000000,
+   "threshold": 20.0,
+   "gpu_weight_shift": 0.1,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n m\u00e1y t\u00ednh DARKFLASH PMT1050 GOLD - 1050W (80 Plus Gold /ATX3.1/PCI-e 5.1/Full Modular)"
+     },
+     "score": 77.7955,
+     "total_price": 53029000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.49010918553998756,
+     "cpu_share": 0.1374719493107545
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "SF-1000F14SP(T)"
+     },
+     "score": 86.805,
+     "total_price": 55429000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.468888127153656,
+     "cpu_share": 0.13151960165256454
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7900 XTX Phantom Gaming 24GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n Thermaltake TOUGHPOWER GT 1200W (80 Plus Gold | ATX 3.1 | PCIe 5.1 | Full Modular)"
+     },
+     "score": 94.5,
+     "total_price": 57629000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 92.0,
+     "gap": 18.700000000000003,
+     "gpu_share": 0.5203977164274931,
+     "cpu_share": 0.12649881136233493
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 60000000,
+   "threshold": 25.0,
+   "gpu_weight_shift": -0.1,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n m\u00e1y t\u00ednh DARKFLASH PMT1050 GOLD - 1050W (80 Plus Gold /ATX3.1/PCI-e 5.1/Full Modular)"
+     },
+     "score": 74.2355,
+     "total_price": 53029000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.49010918553998756,
+     "cpu_share": 0.1374719493107545
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "SF-1000F14SP(T)"
+     },
+     "score": 83.245,
+     "total_price": 55429000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.468888127153656,
+     "cpu_share": 0.13151960165256454
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7900 XTX Phantom Gaming 24GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n Thermaltake TOUGHPOWER GT 1200W (80 Plus Gold | ATX 3.1 | PCIe 5.1 | Full Modular)"
+     },
+     "score": 90.88,
+     "total_price": 57629000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 92.0,
+     "gap": 18.700000000000003,
+     "gpu_share": 0.5203977164274931,
+     "cpu_share": 0.12649881136233493
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 60000000,
+   "threshold": 25.0,
+   "gpu_weight_shift": -0.05,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n m\u00e1y t\u00ednh DARKFLASH PMT1050 GOLD - 1050W (80 Plus Gold /ATX3.1/PCI-e 5.1/Full Modular)"
+     },
+     "score": 75.1255,
+     "total_price": 53029000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.49010918553998756,
+     "cpu_share": 0.1374719493107545
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "SF-1000F14SP(T)"
+     },
+     "score": 84.135,
+     "total_price": 55429000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.468888127153656,
+     "cpu_share": 0.13151960165256454
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7900 XTX Phantom Gaming 24GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n Thermaltake TOUGHPOWER GT 1200W (80 Plus Gold | ATX 3.1 | PCIe 5.1 | Full Modular)"
+     },
+     "score": 91.785,
+     "total_price": 57629000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 92.0,
+     "gap": 18.700000000000003,
+     "gpu_share": 0.5203977164274931,
+     "cpu_share": 0.12649881136233493
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 60000000,
+   "threshold": 25.0,
+   "gpu_weight_shift": 0.0,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n m\u00e1y t\u00ednh DARKFLASH PMT1050 GOLD - 1050W (80 Plus Gold /ATX3.1/PCI-e 5.1/Full Modular)"
+     },
+     "score": 76.0155,
+     "total_price": 53029000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.49010918553998756,
+     "cpu_share": 0.1374719493107545
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "SF-1000F14SP(T)"
+     },
+     "score": 85.025,
+     "total_price": 55429000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.468888127153656,
+     "cpu_share": 0.13151960165256454
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7900 XTX Phantom Gaming 24GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n Thermaltake TOUGHPOWER GT 1200W (80 Plus Gold | ATX 3.1 | PCIe 5.1 | Full Modular)"
+     },
+     "score": 92.69,
+     "total_price": 57629000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 92.0,
+     "gap": 18.700000000000003,
+     "gpu_share": 0.5203977164274931,
+     "cpu_share": 0.12649881136233493
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 60000000,
+   "threshold": 25.0,
+   "gpu_weight_shift": 0.05,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n m\u00e1y t\u00ednh DARKFLASH PMT1050 GOLD - 1050W (80 Plus Gold /ATX3.1/PCI-e 5.1/Full Modular)"
+     },
+     "score": 76.9055,
+     "total_price": 53029000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.49010918553998756,
+     "cpu_share": 0.1374719493107545
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "SF-1000F14SP(T)"
+     },
+     "score": 85.915,
+     "total_price": 55429000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.468888127153656,
+     "cpu_share": 0.13151960165256454
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7900 XTX Phantom Gaming 24GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n Thermaltake TOUGHPOWER GT 1200W (80 Plus Gold | ATX 3.1 | PCIe 5.1 | Full Modular)"
+     },
+     "score": 93.595,
+     "total_price": 57629000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 92.0,
+     "gap": 18.700000000000003,
+     "gpu_share": 0.5203977164274931,
+     "cpu_share": 0.12649881136233493
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 60000000,
+   "threshold": 25.0,
+   "gpu_weight_shift": 0.1,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n m\u00e1y t\u00ednh DARKFLASH PMT1050 GOLD - 1050W (80 Plus Gold /ATX3.1/PCI-e 5.1/Full Modular)"
+     },
+     "score": 77.7955,
+     "total_price": 53029000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.49010918553998756,
+     "cpu_share": 0.1374719493107545
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "SF-1000F14SP(T)"
+     },
+     "score": 86.805,
+     "total_price": 55429000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.468888127153656,
+     "cpu_share": 0.13151960165256454
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7900 XTX Phantom Gaming 24GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n Thermaltake TOUGHPOWER GT 1200W (80 Plus Gold | ATX 3.1 | PCIe 5.1 | Full Modular)"
+     },
+     "score": 94.5,
+     "total_price": 57629000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 92.0,
+     "gap": 18.700000000000003,
+     "gpu_share": 0.5203977164274931,
+     "cpu_share": 0.12649881136233493
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 60000000,
+   "threshold": 30.0,
+   "gpu_weight_shift": -0.1,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n m\u00e1y t\u00ednh DARKFLASH PMT1050 GOLD - 1050W (80 Plus Gold /ATX3.1/PCI-e 5.1/Full Modular)"
+     },
+     "score": 74.2355,
+     "total_price": 53029000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.49010918553998756,
+     "cpu_share": 0.1374719493107545
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "SF-1000F14SP(T)"
+     },
+     "score": 83.245,
+     "total_price": 55429000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.468888127153656,
+     "cpu_share": 0.13151960165256454
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7900 XTX Phantom Gaming 24GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n Thermaltake TOUGHPOWER GT 1200W (80 Plus Gold | ATX 3.1 | PCIe 5.1 | Full Modular)"
+     },
+     "score": 90.88,
+     "total_price": 57629000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 92.0,
+     "gap": 18.700000000000003,
+     "gpu_share": 0.5203977164274931,
+     "cpu_share": 0.12649881136233493
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 60000000,
+   "threshold": 30.0,
+   "gpu_weight_shift": -0.05,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n m\u00e1y t\u00ednh DARKFLASH PMT1050 GOLD - 1050W (80 Plus Gold /ATX3.1/PCI-e 5.1/Full Modular)"
+     },
+     "score": 75.1255,
+     "total_price": 53029000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.49010918553998756,
+     "cpu_share": 0.1374719493107545
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "SF-1000F14SP(T)"
+     },
+     "score": 84.135,
+     "total_price": 55429000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.468888127153656,
+     "cpu_share": 0.13151960165256454
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7900 XTX Phantom Gaming 24GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n Thermaltake TOUGHPOWER GT 1200W (80 Plus Gold | ATX 3.1 | PCIe 5.1 | Full Modular)"
+     },
+     "score": 91.785,
+     "total_price": 57629000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 92.0,
+     "gap": 18.700000000000003,
+     "gpu_share": 0.5203977164274931,
+     "cpu_share": 0.12649881136233493
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 60000000,
+   "threshold": 30.0,
+   "gpu_weight_shift": 0.0,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n m\u00e1y t\u00ednh DARKFLASH PMT1050 GOLD - 1050W (80 Plus Gold /ATX3.1/PCI-e 5.1/Full Modular)"
+     },
+     "score": 76.0155,
+     "total_price": 53029000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.49010918553998756,
+     "cpu_share": 0.1374719493107545
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "SF-1000F14SP(T)"
+     },
+     "score": 85.025,
+     "total_price": 55429000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.468888127153656,
+     "cpu_share": 0.13151960165256454
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7900 XTX Phantom Gaming 24GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n Thermaltake TOUGHPOWER GT 1200W (80 Plus Gold | ATX 3.1 | PCIe 5.1 | Full Modular)"
+     },
+     "score": 92.69,
+     "total_price": 57629000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 92.0,
+     "gap": 18.700000000000003,
+     "gpu_share": 0.5203977164274931,
+     "cpu_share": 0.12649881136233493
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 60000000,
+   "threshold": 30.0,
+   "gpu_weight_shift": 0.05,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n m\u00e1y t\u00ednh DARKFLASH PMT1050 GOLD - 1050W (80 Plus Gold /ATX3.1/PCI-e 5.1/Full Modular)"
+     },
+     "score": 76.9055,
+     "total_price": 53029000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.49010918553998756,
+     "cpu_share": 0.1374719493107545
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "SF-1000F14SP(T)"
+     },
+     "score": 85.915,
+     "total_price": 55429000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.468888127153656,
+     "cpu_share": 0.13151960165256454
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7900 XTX Phantom Gaming 24GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n Thermaltake TOUGHPOWER GT 1200W (80 Plus Gold | ATX 3.1 | PCIe 5.1 | Full Modular)"
+     },
+     "score": 93.595,
+     "total_price": 57629000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 92.0,
+     "gap": 18.700000000000003,
+     "gpu_share": 0.5203977164274931,
+     "cpu_share": 0.12649881136233493
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  },
+  {
+   "budget": 60000000,
+   "threshold": 30.0,
+   "gpu_weight_shift": 0.1,
+   "status": "OK",
+   "builds": {
+    "PERFORMANCE": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n m\u00e1y t\u00ednh DARKFLASH PMT1050 GOLD - 1050W (80 Plus Gold /ATX3.1/PCI-e 5.1/Full Modular)"
+     },
+     "score": 77.7955,
+     "total_price": 53029000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.49010918553998756,
+     "cpu_share": 0.1374719493107545
+    },
+    "BALANCED": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 9070 XT Taichi 16GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "SF-1000F14SP(T)"
+     },
+     "score": 86.805,
+     "total_price": 55429000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 91.7,
+     "gap": 18.400000000000006,
+     "gpu_share": 0.468888127153656,
+     "cpu_share": 0.13151960165256454
+    },
+    "UPGRADE_FRIENDLY": {
+     "parts": {
+      "CPU": "Ultra 5 245K",
+      "MAINBOARD": "Mainboard Gigabyte B860M EAGLE PLUS WIFI 6E DDR5",
+      "RAM": "RAM APACER NOX 16GB DDR5 bus 5200Mhz \u2013 Black",
+      "GPU": "Card m\u00e0n h\u00ecnh ASROCK AMD Radeon RX 7900 XTX Phantom Gaming 24GB OC",
+      "CASE": "V\u1ecf Case Darkflash Floatron F1 Black (M-ATX / M\u00e0u \u0110en)",
+      "COOLER": "T\u1ea3n nhi\u1ec7t n\u01b0\u1edbc AIO EINAREX VERTEX Lite 240mm Black",
+      "STORAGE": "\u1ed4 c\u1ee9ng SSD Samsung 980 PRO 2TB PCIe NVMe 4.0x4 (\u0110\u1ecdc 7000MB/s - Ghi 5100MB/s)",
+      "PSU": "Ngu\u1ed3n Thermaltake TOUGHPOWER GT 1200W (80 Plus Gold | ATX 3.1 | PCIe 5.1 | Full Modular)"
+     },
+     "score": 94.5,
+     "total_price": 57629000,
+     "cpu_perf": 73.3,
+     "gpu_perf": 92.0,
+     "gap": 18.700000000000003,
+     "gpu_share": 0.5203977164274931,
+     "cpu_share": 0.12649881136233493
+    }
+   },
+   "same_as_baseline": {
+    "PERFORMANCE": true,
+    "BALANCED": true,
+    "UPGRADE_FRIENDLY": true
+   }
+  }
+ ]
+}

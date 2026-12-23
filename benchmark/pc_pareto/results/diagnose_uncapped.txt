@@ -1,0 +1,13 @@
+on 53.2282 off 54.6729 9040991
+off best ('COMPATIBLE', 24689000, 54.6729)
+CPU in on-pool: True
+MAINBOARD in on-pool: True
+RAM in on-pool: True
+GPU in on-pool: True
+CASE in on-pool: False
+  swap -> 699000 vs 790000 ('COMPATIBLE', 24598000, 54.6868)
+COOLER in on-pool: True
+STORAGE in on-pool: True
+PSU in on-pool: False
+  swap -> 1190000 vs 1250000 ('COMPATIBLE', 24629000, 54.6821)
+on best ('COMPATIBLE', 24939000, 53.2282)
