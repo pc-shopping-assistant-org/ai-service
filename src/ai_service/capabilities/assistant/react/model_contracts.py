@@ -140,6 +140,14 @@ class RequirementInput(Contract):
                 unit = _COMPACT_UNIT_MAP[match.group(2).casefold()]
         if value is None and unit is not None:
             unit = None
+        if (
+            unit is not None
+            and not isinstance(value, int)
+            and self.predicate not in _QUANTITY_PREDICATES
+        ):
+            # Some providers fill the optional unit on text values (use_case + FPS). On a
+            # non-quantity predicate a unit carries no meaning, so drop it, keep the value.
+            unit = None
         if unit is not None and not isinstance(value, int):
             raise RequirementContractError(
                 "Only a numeric quantity can have a unit; omit unit for text values."

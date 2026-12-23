@@ -59,3 +59,24 @@ def test_contract_violation_reaches_the_model_and_log_has_no_user_text(
     assert f"{item['subject']}.{item['predicate']}/unit=" in log
     assert "triệu" not in log
     assert "GAMING_1080P" not in log
+
+
+def test_unit_on_a_text_use_case_is_dropped_instead_of_rejected(realistic_catalog):
+    """GPT fills the optional unit (observed: use_case + FPS); it means nothing on a text value."""
+    trusted = context(state(), rows(realistic_catalog))
+    trusted.build_proposal_allowed = True
+    decision = parse_flexible_response(
+        _call(
+            [
+                {"subject": "SETUP", "predicate": "budget", "value": 20000000, "unit": "VND", "quote": "20 triệu"},
+                {"subject": "WORKLOAD", "predicate": "use_case", "value": "GAMING_1080P", "unit": "FPS", "quote": "chơi game 1080p"},
+            ]
+        ),
+        tuple(ToolName),
+        message=MESSAGE,
+        context=trusted,
+        rejection_out=[],
+    )
+    assert decision is not None
+    use_case = next(i for i in decision.action.draft.items if i.predicate == "use_case")
+    assert use_case.value.text == "GAMING_1080P"
