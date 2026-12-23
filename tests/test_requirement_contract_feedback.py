@@ -109,13 +109,18 @@ async def test_gpt_shaped_proposal_with_extra_unit_does_not_fail_the_run(realist
     from test_react_graph import Budget
     from test_react_tools import Catalog
 
-    from ai_service.capabilities.assistant.react.snapshot_publication import FlexiblePublicationInput
+    from ai_service.capabilities.assistant.react.snapshot_publication import (
+        FlexiblePublicationInput,
+    )
     from ai_service.capabilities.assistant.react.tools import ToolDispatcher
-    from ai_service.capabilities.pc_builder.application.service import PCBuildApplicationService
+    from ai_service.capabilities.assistant.requirements.contracts import (
+        CanonicalRequirementState,
+    )
+    from ai_service.capabilities.pc_builder.application.service import (
+        PCBuildApplicationService,
+    )
     from ai_service.infrastructure.graph.flexible import build_flexible_graph
     from ai_service.infrastructure.providers.react_model import NativeFlexibleModel
-
-    from ai_service.capabilities.assistant.requirements.contracts import CanonicalRequirementState
 
     # A fresh conversation, like the failing trace: no existing requirements to replace.
     trusted = context(CanonicalRequirementState(), rows(realistic_catalog))
